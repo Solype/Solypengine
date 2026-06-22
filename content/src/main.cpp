@@ -1,5 +1,5 @@
 #include <iostream>
-#include <Entity.hpp>
+#include <Object.hpp>
 
 int hello(void)
 {

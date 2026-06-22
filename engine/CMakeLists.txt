@@ -20,11 +20,10 @@ add_executable(engine
 )
 
 target_include_directories(engine
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/includes/private
-
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/includes/public
+PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/includes/private
+PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/includes/public
 )
 
 target_link_libraries(engine
