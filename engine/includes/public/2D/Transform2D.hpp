@@ -23,8 +23,12 @@ public:
     float get_world_rotation() const;
     Vector2 get_world_scale() const;
 
+protected:
+    Matrix build_local_matrix() const override;
+
 private:
-    Vector2 localPosition;
-    float localRotation;
-    Vector2 localScale;
+
+    Vector2 localPosition{0.0f, 0.0f};
+    float localRotation = 0.0f;
+    Vector2 localScale{1.0f, 1.0f};
 };

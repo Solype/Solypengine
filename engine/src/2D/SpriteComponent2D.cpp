@@ -20,8 +20,9 @@ void SpriteComponent2D::tick(float deltaTime)
     if (!loaded) {
         return;
     }
-
+    
     Vector2 position = get_world_position();
+    printf("coucou %f %f\n", position.x, position.y);
 
     DrawTextureEx(
         texture,

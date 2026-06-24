@@ -1,6 +1,6 @@
 #pragma once
 
-#include <memory>
+#include <raymath.h>
 #include <vector>
 
 #include "Component.hpp"
@@ -12,13 +12,24 @@ public:
     virtual ~SpaceComponent() = default;
 
     SpaceComponent* get_parent() const;
+    const std::vector<SpaceComponent*>& get_children() const;
 
     void attach_to(SpaceComponent* parent);
     void detach();
 
-    const std::vector<SpaceComponent*>& get_children() const;
+    Matrix get_local_matrix() const;
+    Matrix get_world_matrix() const;
 
 protected:
+    void mark_dirty();
+    virtual Matrix build_local_matrix() const = 0;
+
+private:
+    mutable bool dirty = true;
+    mutable Matrix localMatrix = MatrixIdentity();
+    mutable Matrix worldMatrix = MatrixIdentity();
+
+
     SpaceComponent* parent = nullptr;
     std::vector<SpaceComponent*> children;
 };
