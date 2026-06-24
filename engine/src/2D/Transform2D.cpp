@@ -54,9 +54,11 @@ void Transform2D::set_local_scale(const Vector2& scale)
 
 Vector2 Transform2D::get_world_position() const
 {
-    Matrix world = get_world_matrix();
-
-    return { world.m12, world.m13 };
+    Vector3 p = Vector3Transform(
+        {0.0f, 0.0f, 0.0f},
+        get_world_matrix()
+    );
+    return { p.x, p.y };
 }
 
 float Transform2D::get_world_rotation() const
@@ -84,30 +86,32 @@ Vector2 Transform2D::get_world_scale() const
 
 Matrix Transform2D::build_local_matrix() const
 {
-    Matrix translation =
-        MatrixTranslate(
-            localPosition.x,
-            localPosition.y,
-            0.0f
-        );
+    Matrix scale = MatrixScale(localScale.x, localScale.y, 1.0f);
+    Matrix rotation = MatrixRotateZ(localRotation * DEG2RAD);
+    Matrix translation = MatrixTranslate(localPosition.x, localPosition.y, 0.0f);
 
-    Matrix rotation =
-        MatrixRotateZ(
-            localRotation * DEG2RAD
-        );
+    return MatrixMultiply(MatrixMultiply(scale, rotation), translation);
+}
 
-    Matrix scale =
-        MatrixScale(
-            localScale.x,
-            localScale.y,
-            1.0f
-        );
+// Transform2D.cpp
 
-    return MatrixMultiply(
-        translation,
-        MatrixMultiply(
-            rotation,
-            scale
-        )
+#include <raylib.h>
+#include <string>
+
+void Transform2D::tick(float delta)
+{
+    Vector2 worldPos = get_world_position();
+
+    DrawText(
+        TextFormat(
+            "(%.1f, %.1f)",
+            worldPos.x,
+            worldPos.y
+        ),
+        static_cast<int>(worldPos.x),
+        static_cast<int>(worldPos.y),
+        16,
+        RED
     );
 }
+

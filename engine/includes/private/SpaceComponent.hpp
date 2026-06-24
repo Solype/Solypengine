@@ -25,7 +25,9 @@ protected:
     virtual Matrix build_local_matrix() const = 0;
 
 private:
-    mutable bool dirty = true;
+    mutable bool localDirty = true;
+    mutable bool worldDirty = true;
+
     mutable Matrix localMatrix = MatrixIdentity();
     mutable Matrix worldMatrix = MatrixIdentity();
 

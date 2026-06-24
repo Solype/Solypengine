@@ -1,6 +1,9 @@
-#include "SpaceComponent.hpp"
 
+#include <raymath.h>
 #include <algorithm>
+#include <cstdio>
+
+#include "SpaceComponent.hpp"
 
 SpaceComponent::SpaceComponent()
 {
@@ -21,71 +24,67 @@ void SpaceComponent::attach_to(
     SpaceComponent* newParent)
 {
     detach();
-
     parent = newParent;
-
     if (parent) {
         parent->children.push_back(this);
     }
-
     mark_dirty();
 }
 
 void SpaceComponent::detach()
 {
-    if (!parent)
-    {
+    if (!parent) {
         return;
     }
 
     auto& siblings = parent->children;
 
     siblings.erase(
-        std::remove(
-            siblings.begin(),
-            siblings.end(),
-            this
-        ),
+        std::remove(siblings.begin(),siblings.end(),this),
         siblings.end()
     );
-
     parent = nullptr;
-
     mark_dirty();
 }
 
 void SpaceComponent::mark_dirty()
 {
-    dirty = true;   
-    for (auto child : children)
+    localDirty = true;
+    worldDirty = true;
+
+    for (auto* child : children)
     {
         child->mark_dirty();
     }
 }
 
-#include "SpaceComponent.hpp"
-#include <raymath.h>
-
 Matrix SpaceComponent::get_local_matrix() const
 {
-    if (dirty) {
+    if (localDirty) {
         localMatrix = build_local_matrix();
+        localDirty = false;
     }
     return localMatrix;
 }
 
 Matrix SpaceComponent::get_world_matrix() const
 {
-    if (!dirty) {
+    if (!worldDirty) {
         return worldMatrix;
     }
+
     Matrix local = get_local_matrix();
-    
+
     if (parent) {
-        worldMatrix = MatrixMultiply( parent->get_world_matrix(), local );
+        worldMatrix = MatrixMultiply(
+            local,
+            parent->get_world_matrix()
+        );
     } else {
         worldMatrix = local;
     }
-    dirty = false;
+
+    worldDirty = false;
+
     return worldMatrix;
 }
