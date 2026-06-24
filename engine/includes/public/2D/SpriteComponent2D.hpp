@@ -9,12 +9,8 @@
 class SpriteComponent2D : public Transform2D
 {
 public:
-    SpriteComponent2D();
     virtual ~SpriteComponent2D();
-
-    virtual void begin_to_play() override;
     virtual void tick(float deltaTime) override;
-
     bool load_texture(const std::string& path);
 
     Texture2D& get_texture();

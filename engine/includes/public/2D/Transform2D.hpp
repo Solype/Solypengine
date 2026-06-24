@@ -7,7 +7,6 @@
 class Transform2D : public SpaceComponent
 {
 public:
-    Transform2D();
     virtual ~Transform2D() = default;
 
     virtual void tick(float deltaTime) override;

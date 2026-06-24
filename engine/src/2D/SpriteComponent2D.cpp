@@ -1,18 +1,10 @@
 #include "public/2D/SpriteComponent2D.hpp"
 
-SpriteComponent2D::SpriteComponent2D()
-{
-}
-
 SpriteComponent2D::~SpriteComponent2D()
 {
     if (loaded) {
         UnloadTexture(texture);
     }
-}
-
-void SpriteComponent2D::begin_to_play()
-{
 }
 
 void SpriteComponent2D::tick(float deltaTime)
@@ -22,7 +14,6 @@ void SpriteComponent2D::tick(float deltaTime)
     }
     
     Vector2 position = get_world_position();
-    printf("coucou %f %f\n", position.x, position.y);
 
     DrawTextureEx(
         texture,
