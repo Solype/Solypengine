@@ -1,4 +1,6 @@
 #include "public/2D/Transform2D.hpp"
+#include "public/utils/VectorUtils.hpp"
+#include <raymath.h>
 
 Transform2D::Transform2D()
     : localPosition{0.0f, 0.0f},
@@ -12,79 +14,100 @@ Vector2 Transform2D::get_local_position() const
     return localPosition;
 }
 
-void Transform2D::set_local_position(const Vector2& newlocal_Position)
-{
-    localPosition = newlocal_Position;
-}
-
 float Transform2D::get_local_rotation() const
 {
     return localRotation;
 }
-
-void Transform2D::set_local_rotation(float newlocal_Rotation)
-{
-    localRotation = newlocal_Rotation;
-}
-
 Vector2 Transform2D::get_local_scale() const
 {
     return localScale;
 }
 
-void Transform2D::set_local_scale(const Vector2& newScale)
+
+void Transform2D::set_local_position(const Vector2& position)
 {
-    localScale = newScale;
+    if (Vector2Equals(localPosition, position))
+        return;
+
+    localPosition = position;
+    mark_dirty();
 }
+
+void Transform2D::set_local_rotation(float rotation)
+{
+    if (FloatEquals(localRotation, rotation))
+        return;
+
+    localRotation = rotation;
+    mark_dirty();
+}
+
+void Transform2D::set_local_scale(const Vector2& scale)
+{
+    if (Vector2Equals(localScale, scale))
+        return;
+
+    localScale = scale;
+    mark_dirty();
+}
+
 
 Vector2 Transform2D::get_world_position() const
 {
-    auto parent =
-        dynamic_cast<Transform2D*>(get_parent());
+    Matrix world = get_world_matrix();
 
-    if (!parent)
-    {
-        return localPosition;
-    }
-
-    Vector2 parentWorld =
-        parent->get_world_position();
-
-    return {
-        parentWorld.x + localPosition.x,
-        parentWorld.y + localPosition.y
-    };
+    return { world.m12, world.m13 };
 }
 
 float Transform2D::get_world_rotation() const
 {
-    auto parent =
-        dynamic_cast<Transform2D*>(get_parent());
+    Matrix world = get_world_matrix();
 
-    if (!parent)
-    {
-        return localRotation;
-    }
-
-    return parent->get_world_rotation()
-         + localRotation;
+    return atan2f( world.m1, world.m0 ) * RAD2DEG;
 }
 
 Vector2 Transform2D::get_world_scale() const
 {
-    auto parent =
-        dynamic_cast<Transform2D*>(get_parent());
-
-    if (!parent)
-    {
-        return localScale;
-    }
-
-    Vector2 parentScale =
-        parent->get_world_scale();
+    Matrix world = get_world_matrix();
 
     return {
-        parentScale.x * localScale.x,
-        parentScale.y * localScale.y
+        sqrtf(
+            world.m0 * world.m0 +
+            world.m1 * world.m1
+        ),
+        sqrtf(
+            world.m4 * world.m4 +
+            world.m5 * world.m5
+        )
     };
+}
+
+Matrix Transform2D::build_local_matrix() const
+{
+    Matrix translation =
+        MatrixTranslate(
+            localPosition.x,
+            localPosition.y,
+            0.0f
+        );
+
+    Matrix rotation =
+        MatrixRotateZ(
+            localRotation * DEG2RAD
+        );
+
+    Matrix scale =
+        MatrixScale(
+            localScale.x,
+            localScale.y,
+            1.0f
+        );
+
+    return MatrixMultiply(
+        translation,
+        MatrixMultiply(
+            rotation,
+            scale
+        )
+    );
 }
