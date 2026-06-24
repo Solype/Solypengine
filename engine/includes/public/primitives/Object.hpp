@@ -10,10 +10,10 @@ class Object
         Object(const Object&) = delete;
         Object& operator=(const Object&) = delete;
 
-
-    protected:
         virtual void begin_to_play() = 0;
         virtual void tick(float deltaTime) = 0;
+
+    protected:
         bool has_authority(void) const;
 
 

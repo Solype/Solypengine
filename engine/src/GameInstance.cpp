@@ -3,6 +3,7 @@
 
 #include "public/primitives/Actor.hpp"
 #include "public/2D/SpriteComponent2D.hpp"
+#include "public/Common.hpp"
 
 #include <raylib.h>
 #include <chrono>
@@ -14,23 +15,16 @@ void GameInstance::Run()
 {
     InitWindow(1280, 720, "Engine");
 
-    auto actor = std::make_unique<Actor>();
+    auto actor = create_actor<Actor>();
 
-    auto sprite = std::make_unique<SpriteComponent2D>();
-    auto transform = std::make_unique<Transform2D>();
+    Transform2D* transformPtr = create_component<Transform2D>(actor.get());
+    SpriteComponent2D* spritePtr = create_component<SpriteComponent2D>(actor.get());
 
-    transform->set_local_position({400.0f, 300.0f});
+    transformPtr->set_local_position({400.0f, 300.0f});
+    spritePtr->load_texture("content/player.png");
+    spritePtr->set_local_position({ 100.0f, 100.0f });
+    spritePtr->attach_to(transformPtr);
 
-    sprite->load_texture("content/player.png");
-    sprite->set_local_position({ 100.0f, 100.0f });
-    sprite->attach_to(transform.get());
-
-
-    Transform2D* transformPtr = transform.get();
-    Transform2D* spritePtr = sprite.get();
-
-    actor->add_component(std::move(transform));
-    actor->add_component(std::move(sprite));
     actors.push_back(std::move(actor));
 
     for (auto& actor : actors) {
@@ -162,55 +156,12 @@ void GameInstance::Run()
         {
             actor->tick(dt);
         }
-
-        DrawText(
-            "WASD = Move Parent",
-            10,
-            10,
-            20,
-            WHITE
-        );
-
-        DrawText(
-            "Q/E = Rotate Parent",
-            10,
-            35,
-            20,
-            WHITE
-        );
-
-        DrawText(
-            "R/F = Scale Parent",
-            10,
-            60,
-            20,
-            WHITE
-        );
-
-        DrawText(
-            "Arrows = Move Sprite",
-            10,
-            100,
-            20,
-            WHITE
-        );
-
-        DrawText(
-            "NumPad 4/6 = Rotate Sprite",
-            10,
-            125,
-            20,
-            WHITE
-        );
-
-        DrawText(
-            "NumPad 8/2 = Scale Sprite",
-            10,
-            150,
-            20,
-            WHITE
-        );
-
+        DrawText("WASD = Move Parent", 10, 10, 20, WHITE);
+        DrawText("Q/E = Rotate Parent", 10, 35, 20, WHITE);
+        DrawText("R/F = Scale Parent", 10, 60, 20, WHITE);
+        DrawText("Arrows = Move Sprite", 10, 100, 20, WHITE);
+        DrawText("NumPad 4/6 = Rotate Sprite", 10, 125, 20, WHITE);
+        DrawText("NumPad 8/2 = Scale Sprite", 10, 150, 20, WHITE);
         EndDrawing();
     }
 

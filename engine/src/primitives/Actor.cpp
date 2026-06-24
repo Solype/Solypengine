@@ -18,5 +18,6 @@ void Actor::tick(float deltatime)
 
 void Actor::add_component(std::unique_ptr<Component> component)
 {
+    component->owner = this;
     this->components.push_back(std::move(component));
 }
