@@ -1,4 +1,4 @@
-#include "Object.hpp"
+#include "public/primitives/Object.hpp"
 #include "Globals.hpp"
 
 bool Object::has_authority() const

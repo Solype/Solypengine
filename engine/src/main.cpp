@@ -2,6 +2,6 @@
 
 int main()
 {
-    Game app;
+    GameInstance app;
     app.Run();
 }

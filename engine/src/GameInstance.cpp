@@ -1,7 +1,7 @@
 #include "private/GameInstance.hpp"
 #include "utils/Tick.hpp"
 
-#include "Actor.hpp"
+#include "public/primitives/Actor.hpp"
 #include "public/2D/SpriteComponent2D.hpp"
 
 #include <raylib.h>
@@ -10,7 +10,7 @@
 
 using Clock = std::chrono::steady_clock;
 
-void Game::Run()
+void GameInstance::Run()
 {
     InitWindow(1280, 720, "Engine");
 
