@@ -1,13 +1,9 @@
 #include "public/2D/Transform2D.hpp"
 #include "public/utils/VectorUtils.hpp"
 #include <raymath.h>
+#include <raylib.h>
+#include <string>
 
-Transform2D::Transform2D()
-    : localPosition{0.0f, 0.0f},
-      localRotation(0.0f),
-      localScale{1.0f, 1.0f}
-{
-}
 
 Vector2 Transform2D::get_local_position() const
 {
@@ -92,11 +88,6 @@ Matrix Transform2D::build_local_matrix() const
 
     return MatrixMultiply(MatrixMultiply(scale, rotation), translation);
 }
-
-// Transform2D.cpp
-
-#include <raylib.h>
-#include <string>
 
 void Transform2D::tick(float delta)
 {
