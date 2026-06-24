@@ -1,4 +1,4 @@
-#include "Component.hpp"
+#include "public/primitives/Component.hpp"
 
 void Component::begin_to_play()
 {}

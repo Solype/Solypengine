@@ -2,9 +2,9 @@
 
 #include <memory>
 #include <unordered_set>
-#include "Actor.hpp"
+#include "public/primitives/Actor.hpp"
 
-class Game
+class GameInstance
 {
     public:
         void Run();

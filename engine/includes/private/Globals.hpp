@@ -1,3 +1,3 @@
 #pragma once
 
-int player_id = 0;
+extern int player_id;

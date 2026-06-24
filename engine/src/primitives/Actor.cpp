@@ -1,4 +1,4 @@
-#include "Actor.hpp"
+#include "public/primitives/Actor.hpp"
 
 void Actor::begin_to_play(void)
 {
