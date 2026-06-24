@@ -11,12 +11,12 @@ void Actor::tick(float deltatime)
 {
     for (auto &component : this->components) {
         if (component->is_enabled()) {
-            component->begin_to_play();
+            component->tick(deltatime);
         }
     }
 }
 
-void Actor::add_component(std::unique_ptr<Component> &component)
+void Actor::add_component(std::unique_ptr<Component> component)
 {
     this->components.push_back(std::move(component));
 }

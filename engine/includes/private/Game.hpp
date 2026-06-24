@@ -4,7 +4,7 @@
 #include <unordered_set>
 #include "Actor.hpp"
 
-class Application
+class Game
 {
     public:
         void Run();
