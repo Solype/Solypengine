@@ -12,22 +12,67 @@ using Clock = std::chrono::steady_clock;
 
 void Game::Run()
 {
-    InitWindow(1280, 720, "Engine");
 
     auto actor = std::make_unique<Actor>();
 
-    auto sprite = std::make_unique<SpriteComponent2D>();
+    auto sprite = std::make_unique<Transform2D>();
     auto transform = std::make_unique<Transform2D>();
 
     transform->set_local_position({400.0f, 300.0f});
 
-    sprite->load_texture("content/player.png");
-    sprite->set_local_position({ 400.0f, 300.0f });
+    // sprite->load_texture("content/player.png");
+    sprite->set_local_position({ 100.0f, 100.0f });
     sprite->attach_to(transform.get());
 
+    Transform2D parent;
+    Transform2D child;
+    parent.set_local_position({100,0});
+    parent.set_local_rotation(90);
+
+    child.set_local_position({50,0});
+    child.attach_to(&parent);
+
+    printf(
+        "child = %f %f\n",
+        child.get_world_position().x,
+        child.get_world_position().y
+    );
+
+    Matrix m = parent.get_world_matrix();
+
+    printf(
+        "m0=%f m1=%f m4=%f m5=%f\n",
+        m.m0,
+        m.m1,
+        m.m4,
+        m.m5
+    );
+
+    Matrix parentWorld = parent.get_world_matrix();
+    Matrix childLocal  = child.get_local_matrix();
+
+    Matrix combined =
+        MatrixMultiply(
+            childLocal,
+            parentWorld
+        );
+
+    Vector3 p =
+        Vector3Transform(
+            {0,0,0},
+            combined
+        );
+
+    printf(
+        "combined = %f %f\n",
+        p.x,
+        p.y
+    );
+    // return;
+    InitWindow(1280, 720, "Engine");
 
     Transform2D* transformPtr = transform.get();
-    SpriteComponent2D* spritePtr = sprite.get();
+    Transform2D* spritePtr = sprite.get();
 
     actor->add_component(std::move(transform));
     actor->add_component(std::move(sprite));
