@@ -16,7 +16,7 @@ public:
     void begin_to_play() override;
     void tick(float deltaTime) override;
 
-    void add_component(std::unique_ptr<Component> component);
+    void add_component(std::unique_ptr<Component> &component);
 
     template<typename T>
     T* get_component() const;

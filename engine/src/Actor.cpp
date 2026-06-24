@@ -16,10 +16,7 @@ void Actor::tick(float deltatime)
     }
 }
 
-void Actor::tick(float deltaTime)
-{}
-
-void Actor::add_component(std::unique_ptr<Component> component)
+void Actor::add_component(std::unique_ptr<Component> &component)
 {
-    this->components.push_back(component);
+    this->components.push_back(std::move(component));
 }
