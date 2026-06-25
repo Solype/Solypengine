@@ -1,4 +1,4 @@
-#include "AssetManager.hpp"
+#include "game/AssetManager.hpp"
 
 void AssetManager::clear()
 {

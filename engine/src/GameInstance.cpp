@@ -1,5 +1,5 @@
-#include "private/GameInstance.hpp"
-#include "utils/Tick.hpp"
+#include "GameInstance.hpp"
+#include "game/utils/Tick.hpp"
 
 #include "public/primitives/Actor.hpp"
 #include "public/2D/SpriteComponent2D.hpp"

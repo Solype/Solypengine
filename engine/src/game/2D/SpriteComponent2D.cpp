@@ -1,5 +1,5 @@
 #include "public/2D/SpriteComponent2D.hpp"
-#include "private/Renderer.hpp"
+#include "private/game/Renderer.hpp"
 
 SpriteComponent2D::~SpriteComponent2D()
 {

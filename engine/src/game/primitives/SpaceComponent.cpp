@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 
-#include "SpaceComponent.hpp"
+#include "game/SpaceComponent.hpp"
 
 SpaceComponent::SpaceComponent()
 {

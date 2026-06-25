@@ -1,4 +1,4 @@
-#include "private/assetsclass/RenderTextureAsset.hpp"
+#include "private/game/assetsclass/RenderTextureAsset.hpp"
 
 RenderTextureAsset::RenderTextureAsset(int width, int height)
 {

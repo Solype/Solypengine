@@ -1,4 +1,4 @@
-#include "private/Renderer.hpp"
+#include "private/game/Renderer.hpp"
 #include <raylib.h>
 #include <cstdio>
 

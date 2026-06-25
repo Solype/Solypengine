@@ -1,4 +1,4 @@
-#include "private/utils/Tick.hpp"
+#include "private/game/utils/Tick.hpp"
 
 GameTime::GameTime()
 {

@@ -5,7 +5,7 @@
 ** IDirectoryLister
 */
 
-#include "DirectoryLister/IDirectoryLister.hpp"
+#include "private/environment/directorylister/IDirectoryLister.hpp"
 #include <exception>
 #include <string>
 #include <cstring>
