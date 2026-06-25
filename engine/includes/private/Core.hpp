@@ -5,14 +5,19 @@
 #include "public/World.hpp"
 #include "private/game/Renderer.hpp"
 
-class GameInstance
+class Core
 {
     public:
-        GameInstance();
+        Core();
         void Run();
 
     private:
-        size_t myonlineid;
+        // ----------- GLOB ----------- // 
+        bool should_stop_game = false;
+        std::vector<std::string> available_library;
+
+        // ----------- GAME ----------- //
+        size_t my_online_id;
         Renderer game_renderer;
         World current_world;
 };

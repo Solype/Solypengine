@@ -1,7 +1,9 @@
-#include "private/GameInstance.hpp"
+#include "Core.hpp"
+#include "environment/MainParams.hpp"
 
-int main()
+int main(int ac, char **av, char **env)
 {
-    GameInstance app;
+    MainParams params(ac, av, env);
+    Core app;
     app.Run();
 }

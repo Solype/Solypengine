@@ -1,5 +1,6 @@
-#include "GameInstance.hpp"
+#include "Core.hpp"
 #include "game/utils/Tick.hpp"
+#include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "public/primitives/Actor.hpp"
 #include "public/2D/SpriteComponent2D.hpp"
@@ -11,11 +12,22 @@
 
 using Clock = std::chrono::steady_clock;
 
-GameInstance::GameInstance()
+Core::Core()
 {
     getRenderer = [this](){ return &this->game_renderer; };
     getWorld = [this]() { return &this->current_world; };
-    whoami = [this](){ return this->myonlineid; };
+    whoami = [this](){ return this->my_online_id; };
+    Quit = [this]() { return this->should_stop_game = true; };
+
+    SafeDirectoryLister list;
+    list.open(".", false);
+    while (list.isGood()) {
+        available_library.push_back(list.get());
+    }
+    printf("coucou !!!!\n");
+    for (auto &str : available_library) {
+        printf("%s\n", str.c_str());
+    }
 }
 
 void text_test_render(void)
@@ -28,7 +40,7 @@ void text_test_render(void)
     DrawText("NumPad 8/2 = Scale Sprite", 10, 150, 20, WHITE);
 }
 
-void GameInstance::Run()
+void Core::Run()
 {
     InitWindow(1280, 720, "Engine");
 
@@ -45,7 +57,7 @@ void GameInstance::Run()
     GameTime time;
 
     game_renderer.register_to_render(text_test_render);
-    while (!WindowShouldClose())
+    while (!WindowShouldClose() && !should_stop_game)
     {
         time.Tick();
 
@@ -68,6 +80,10 @@ void GameInstance::Run()
 
         if (IsKeyDown(KEY_D))
             parentPos.x += 300.0f * dt;
+
+        if (IsKeyDown(KEY_Y)) {
+            Quit();
+        }
 
         transformPtr->set_local_position(parentPos);
 
