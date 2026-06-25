@@ -9,9 +9,6 @@ class Transform2D : public SpaceComponent
 public:
     virtual ~Transform2D() = default;
 
-    virtual void tick(float deltaTime) override;
-
-
     Vector2 get_local_position() const;
     void set_local_position(const Vector2& position);
 

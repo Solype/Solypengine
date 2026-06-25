@@ -21,7 +21,7 @@ public:
     template<typename T>
     T* get_component() const;
 
-protected:
+private:
     std::vector<std::unique_ptr<Component>> components;
 };
 

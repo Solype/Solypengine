@@ -13,7 +13,8 @@ using Clock = std::chrono::steady_clock;
 
 GameInstance::GameInstance()
 {
-    renderer = &myrenderer;
+    getRenderer = [this](){ return &this->game_renderer; };
+    whoami = [this](){ return this->myonlineid; };
 }
 
 void text_test_render(void)
@@ -48,7 +49,7 @@ void GameInstance::Run()
 
     GameTime time;
 
-    myrenderer.register_to_render(text_test_render);
+    game_renderer.register_to_render(text_test_render);
     while (!WindowShouldClose())
     {
         time.Tick();
@@ -164,11 +165,11 @@ void GameInstance::Run()
             spritePtr->set_local_scale(scale);
         }
 
-        // for (auto& actor : actors)
-        // {
-        //     actor->tick(dt);
-        // }
-        myrenderer.render();
+        for (auto& actor : actors)
+        {
+            actor->tick(dt);
+        }
+        game_renderer.render();
 
     }
 

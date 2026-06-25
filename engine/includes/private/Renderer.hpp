@@ -26,4 +26,4 @@ class Renderer
         size_t last_id = 0;
 };
 
-extern Renderer *renderer;
+extern std::function<Renderer *(void)> getRenderer;

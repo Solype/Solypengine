@@ -1,7 +1,7 @@
 
 #include "primitives/Actor.hpp"
 
-bool is_server();
+extern std::function<size_t(void)> whoami;
 
 template <typename T, typename... Args>
 std::unique_ptr<T> create_actor(Args&&... args);
