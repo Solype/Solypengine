@@ -1,10 +1,10 @@
 #include <iostream>
 #include <primitives/Object.hpp>
 #include <Common.hpp>
+#include <GameInterface.hpp>
 
-int hello(void)
+extern "C"
+std::unique_ptr<GameInterface> starter()
 {
-    getWorld()->tick(12);
-    return 0;
+    return std::make_unique<GameInterface>();
 }
-
