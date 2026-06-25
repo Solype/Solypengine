@@ -2,7 +2,7 @@
 
 #include <memory>
 #include <unordered_set>
-#include "public/primitives/Actor.hpp"
+#include "public/World.hpp"
 #include "private/Renderer.hpp"
 
 class GameInstance
@@ -12,9 +12,7 @@ class GameInstance
         void Run();
 
     private:
-        std::vector<std::unique_ptr<Actor>> actors;
-        std::unordered_set<unsigned int> unused_actors;
-
         size_t myonlineid;
         Renderer game_renderer;
+        World current_world;
 };

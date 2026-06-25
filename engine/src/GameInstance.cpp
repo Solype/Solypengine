@@ -14,6 +14,7 @@ using Clock = std::chrono::steady_clock;
 GameInstance::GameInstance()
 {
     getRenderer = [this](){ return &this->game_renderer; };
+    getWorld = [this]() { return &this->current_world; };
     whoami = [this](){ return this->myonlineid; };
 }
 
@@ -31,21 +32,15 @@ void GameInstance::Run()
 {
     InitWindow(1280, 720, "Engine");
 
-    auto actor = create_actor<Actor>();
+    auto actor = getWorld()->spawn_actor<Actor>();
 
-    Transform2D* transformPtr = create_component<Transform2D>(actor.get());
-    SpriteComponent2D* spritePtr = create_component<SpriteComponent2D>(actor.get());
+    Transform2D* transformPtr = create_component<Transform2D>(actor);
+    SpriteComponent2D* spritePtr = create_component<SpriteComponent2D>(actor);
 
     transformPtr->set_local_position({400.0f, 300.0f});
     spritePtr->load_texture("content/player.png");
     spritePtr->set_local_position({ 100.0f, 100.0f });
     spritePtr->attach_to(transformPtr);
-
-    actors.push_back(std::move(actor));
-
-    for (auto& actor : actors) {
-        actor->begin_to_play();
-    }
 
     GameTime time;
 
@@ -165,10 +160,7 @@ void GameInstance::Run()
             spritePtr->set_local_scale(scale);
         }
 
-        for (auto& actor : actors)
-        {
-            actor->tick(dt);
-        }
+        getWorld()->tick(dt);
         game_renderer.render();
 
     }
