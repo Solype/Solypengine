@@ -2,7 +2,7 @@
 
 #include <raylib.h>
 
-#include "SpaceComponent.hpp"
+#include "game/SpaceComponent.hpp"
 
 class Transform2D : public SpaceComponent
 {
