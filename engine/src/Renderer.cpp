@@ -53,4 +53,4 @@ void Renderer::render(void) const
     EndDrawing();
 }
 
-Renderer *renderer = nullptr;
+std::function<Renderer *()>getRenderer;

@@ -10,7 +10,7 @@ SpriteComponent2D::~SpriteComponent2D()
 
 void SpriteComponent2D::begin_to_play()
 {
-    renderer_id = renderer->register_to_render([this](){
+    renderer_id = getRenderer()->register_to_render([this](){
         if (!this->loaded) {
             return;
         }

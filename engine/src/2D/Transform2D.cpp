@@ -88,21 +88,3 @@ Matrix Transform2D::build_local_matrix() const
 
     return MatrixMultiply(MatrixMultiply(scale, rotation), translation);
 }
-
-void Transform2D::tick(float delta)
-{
-    Vector2 worldPos = get_world_position();
-
-    DrawText(
-        TextFormat(
-            "(%.1f, %.1f)",
-            worldPos.x,
-            worldPos.y
-        ),
-        static_cast<int>(worldPos.x),
-        static_cast<int>(worldPos.y),
-        16,
-        RED
-    );
-}
-

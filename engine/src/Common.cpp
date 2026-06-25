@@ -1,9 +1,3 @@
+#include <functional>
 
-int player_id = 0;
-
-bool is_server()
-{
-    player_id == 0;
-}
-
-
+std::function<size_t(void)> whoami;

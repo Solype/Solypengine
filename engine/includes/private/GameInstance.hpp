@@ -14,5 +14,7 @@ class GameInstance
     private:
         std::vector<std::unique_ptr<Actor>> actors;
         std::unordered_set<unsigned int> unused_actors;
-        Renderer myrenderer;
+
+        size_t myonlineid;
+        Renderer game_renderer;
 };

@@ -4,6 +4,7 @@ class World
 {
 private:
 public:
-    World(/* args */);
-    ~World();
+    ~World() = default;
 };
+
+
