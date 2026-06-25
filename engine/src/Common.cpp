@@ -1,4 +1,3 @@
-#include "private/Globals.hpp"
 
 int player_id = 0;
 

@@ -1,4 +1,5 @@
 #include "public/2D/SpriteComponent2D.hpp"
+#include "private/Renderer.hpp"
 
 SpriteComponent2D::~SpriteComponent2D()
 {
@@ -7,21 +8,23 @@ SpriteComponent2D::~SpriteComponent2D()
     }
 }
 
-void SpriteComponent2D::tick(float deltaTime)
-{  
-    if (!loaded) {
-        return;
-    }
-    
-    Vector2 position = get_world_position();
+void SpriteComponent2D::begin_to_play()
+{
+    renderer_id = renderer->register_to_render([this](){
+        if (!this->loaded) {
+            return;
+        }
+        
+        Vector2 position = this->get_world_position();
 
-    DrawTextureEx(
-        texture,
-        position,
-        get_world_rotation(),
-        get_world_scale().x,
-        WHITE
-    );
+        DrawTextureEx(
+            this->texture,
+            position,
+            this->get_world_rotation(),
+            this->get_world_scale().x,
+            WHITE
+        );
+    });
 }
 
 bool SpriteComponent2D::load_texture(const std::string& path)
