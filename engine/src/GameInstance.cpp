@@ -11,6 +11,21 @@
 
 using Clock = std::chrono::steady_clock;
 
+GameInstance::GameInstance()
+{
+    renderer = &myrenderer;
+}
+
+void text_test_render(void)
+{
+    DrawText("WASD = Move Parent", 10, 10, 20, WHITE);
+    DrawText("Q/E = Rotate Parent", 10, 35, 20, WHITE);
+    DrawText("R/F = Scale Parent", 10, 60, 20, WHITE);
+    DrawText("Arrows = Move Sprite", 10, 100, 20, WHITE);
+    DrawText("NumPad 4/6 = Rotate Sprite", 10, 125, 20, WHITE);
+    DrawText("NumPad 8/2 = Scale Sprite", 10, 150, 20, WHITE);
+}
+
 void GameInstance::Run()
 {
     InitWindow(1280, 720, "Engine");
@@ -33,6 +48,7 @@ void GameInstance::Run()
 
     GameTime time;
 
+    myrenderer.register_to_render(text_test_render);
     while (!WindowShouldClose())
     {
         time.Tick();
@@ -148,21 +164,12 @@ void GameInstance::Run()
             spritePtr->set_local_scale(scale);
         }
 
-        BeginDrawing();
+        // for (auto& actor : actors)
+        // {
+        //     actor->tick(dt);
+        // }
+        myrenderer.render();
 
-        ClearBackground(BLACK);
-
-        for (auto& actor : actors)
-        {
-            actor->tick(dt);
-        }
-        DrawText("WASD = Move Parent", 10, 10, 20, WHITE);
-        DrawText("Q/E = Rotate Parent", 10, 35, 20, WHITE);
-        DrawText("R/F = Scale Parent", 10, 60, 20, WHITE);
-        DrawText("Arrows = Move Sprite", 10, 100, 20, WHITE);
-        DrawText("NumPad 4/6 = Rotate Sprite", 10, 125, 20, WHITE);
-        DrawText("NumPad 8/2 = Scale Sprite", 10, 150, 20, WHITE);
-        EndDrawing();
     }
 
     CloseWindow();
