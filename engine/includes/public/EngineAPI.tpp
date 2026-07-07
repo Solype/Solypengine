@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Common.hpp"
+#include "EngineAPI.hpp"
 
 template <typename T, typename... Args>
 T* create_component(Actor* owner, Args&&... args)
@@ -11,12 +11,8 @@ T* create_component(Actor* owner, Args&&... args)
         return nullptr;
 
     std::unique_ptr<T> component = std::make_unique<T>(std::forward<Args>(args)...);
-
     T* rawPtr = component.get();
-
     owner->add_component(std::move(component));
-
     rawPtr->begin_to_play();
-
     return rawPtr;
 }

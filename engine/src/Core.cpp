@@ -3,8 +3,8 @@
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "public/primitives/Actor.hpp"
-#include "public/2D/SpriteComponent2D.hpp"
-#include "public/Common.hpp"
+#include "public/2D/rendering/SpriteComponent2D.hpp"
+#include "public/EngineAPI.hpp"
 
 #include <raylib.h>
 #include <chrono>
