@@ -3,6 +3,8 @@
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "public/EngineAPI.hpp"
+#include "private/ecs/Registry.hpp"
+#include "private/ecs/SystemContext.hpp"
 
 #include <raylib.h>
 #include <chrono>

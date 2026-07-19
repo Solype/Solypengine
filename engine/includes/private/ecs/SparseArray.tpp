@@ -1,66 +1,210 @@
 #pragma once
-
+#include <algorithm>
 #include "SparseArray.hpp"
-#include "Entity.hpp"
 
-template<typename T>
-template<typename... Args>
-T& ecs::sparse_array<T>::emplace_at(entity e, Args&&... args)
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+//
+// CONSTRUCTORS & DESTRUCTORS
+//
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+
+template <typename Component>
+sparse_array<Component>::sparse_array() :
+    _data()
+{}
+
+template <typename Component>
+sparse_array<Component>::sparse_array(sparse_array const& other) :
+    _data(other._data)
+{}
+
+template <typename Component>
+sparse_array<Component>::sparse_array(sparse_array&& other) noexcept :
+    _data(std::move(other._data))
+{}
+
+template <typename Component>
+sparse_array<Component>::~sparse_array()
+{}
+
+
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+//
+// OPERATORS OVERLOAD
+//
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+
+template <typename Component>
+sparse_array<Component>& sparse_array<Component>::operator=(sparse_array const& other)
 {
-    if(e >= components.size())
-        components.resize(e + 1);
-
-    if(!components[e].has_value()) {
-        active_entities.push_back(e);
+    if (this != &other) {
+        _data = other._data;
     }
-
-    components[e].emplace(std::forward<Args>(args)...);
-    return components[e].value();
+    return *this;
 }
 
-template<typename T>
-void ecs::sparse_array<T>::remove(entity e)
+template <typename Component>
+sparse_array<Component>& sparse_array<Component>::operator=(sparse_array&& other) noexcept
 {
-    if(!contains(e))
-        return;
-
-    components[e].reset();
-    auto it = std::find(active_entities.begin(), active_entities.end(), e);
-
-    if(it != active_entities.end())
-        active_entities.erase(it);
-}
-
-template<typename T>
-bool ecs::sparse_array<T>::contains(entity e) const
-{
-    return e < components.size()
-        && components[e].has_value();
-}
-
-template<typename T>
-T& ecs::sparse_array<T>::get(entity e)
-{
-    return components[e].value();
-}
-
-template<typename T>
-const T& ecs::sparse_array<T>::get(entity e) const
-{
-    return components[e].value();
-}
-
-template<typename T>
-void ecs::sparse_array<T>::clear()
-{
-    for (auto it : active_entities) {
-        components[it].reset();
+    if (this != &other) {
+        _data = std::move(other._data);
     }
-    active_entities.clear();
+    return *this;
 }
 
-template<typename T>
-const std::vector<ecs::entity>& ecs::sparse_array<T>::entities() const
+template <typename Component>
+typename sparse_array<Component>::reference_type sparse_array<Component>::operator[](size_t idx)
 {
-    return active_entities;
+    ensure_size(idx);
+    return _data.at(idx);
+}
+
+template <typename Component>
+typename sparse_array<Component>::const_reference_type sparse_array<Component>::operator[](size_t idx) const
+{
+    return _data.at(idx);
+}
+
+
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+//
+// ITERATORS
+//
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+
+
+template <typename Component>
+typename sparse_array<Component>::iterator sparse_array<Component>::begin()
+{
+    return _data.begin();
+}
+
+template <typename Component>
+typename sparse_array<Component>::const_iterator sparse_array<Component>::begin() const
+{
+    return _data.begin();
+}
+
+template <typename Component>
+typename sparse_array<Component>::const_iterator sparse_array<Component>::cbegin() const
+{
+    return _data.cbegin();
+}
+
+template <typename Component>
+typename sparse_array<Component>::iterator sparse_array<Component>::end()
+{
+    return _data.end();
+}
+
+template <typename Component>
+typename sparse_array<Component>::const_iterator sparse_array<Component>::end() const
+{
+    return _data.end();
+}
+
+template <typename Component>
+typename sparse_array<Component>::const_iterator sparse_array<Component>::cend() const
+{
+    return _data.cend();
+}
+
+
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+//
+// SIZE
+//
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+
+
+template <typename Component>
+typename sparse_array<Component>::size_type sparse_array<Component>::size() const
+{
+    return _data.size();
+}
+
+template <typename Component>
+void sparse_array<Component>::ensure_size(size_type size)
+{
+    if (_data.size() <= size) {
+        _data.resize(size + 1);
+    }
+}
+
+
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+//
+// INSERTION
+//
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+
+
+template <typename Component>
+typename sparse_array<Component>::reference_type sparse_array<Component>::insert_at(size_type pos, Component const& value)
+{
+    ensure_size(pos);
+    _data[pos] = value;
+    return _data[pos];
+}
+
+template <typename Component>
+typename sparse_array<Component>::reference_type sparse_array<Component>::insert_at(size_type pos, Component&& value)
+{
+    ensure_size(pos);
+    _data[pos] = std::move(value);
+    return _data[pos];
+}
+
+template <typename Component>
+template <class... Params>
+typename sparse_array<Component>::reference_type sparse_array<Component>::emplace_at(size_type pos, Params&&... params)
+{
+    ensure_size(pos);
+    _data[pos].emplace(std::forward<Params>(params)...);
+    return _data[pos];
+}
+
+
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+//
+// ERASE
+//
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+
+
+template <typename Component>
+void sparse_array<Component>::erase(size_type pos)
+{
+    if (pos < _data.size()) {
+        _data[pos].reset();
+    }
+}
+
+
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+//
+// GETTER
+//
+///////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////
+
+
+template <typename Component>
+typename sparse_array<Component>::size_type sparse_array<Component>::get_index(value_type const& opt) const
+{
+    auto it = std::find(_data.begin(), _data.end(), opt);
+    return it != _data.end() ? std::distance(_data.begin(), it) : _data.size();
 }
