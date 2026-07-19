@@ -1,0 +1,56 @@
+#pragma once
+
+#include "SparseArray.hpp"
+#include "Entity.hpp"
+#include <unordered_map>
+#include <any>
+#include <typeindex>
+#include <typeinfo>
+#include <set>
+#include <functional>
+#include <list>
+#include <vector>
+
+
+namespace ecs {
+
+class registry {
+    public :
+
+        template <class Component>
+        sparse_array<Component> &register_component();
+
+        template <class Component>
+        sparse_array<Component> &get_components();
+
+        template <class Component>
+        sparse_array<Component> const &get_components() const;
+
+        entity create_entity();
+        entity entity_from_index(std::size_t idx);
+
+        void delete_entity(entity const &e);
+
+        template<typename Component, typename ...Params>
+        Component &emplace_component(entity const &to, Params &&...p);
+
+        template<typename Component>
+        void remove_component(entity const &from);
+
+    private :
+
+        std::unordered_map<std::type_index, std::any> _components_arrays;
+
+        using destructor_t = std::function<void(registry &, entity const &)>;
+        std::unordered_map<std::type_index, destructor_t> _destructors;
+
+        std::set<entity> _unused_entities;
+        std::size_t _total_entity_count = 0;
+
+        std::list<std::function<void(registry &)>> _systems;
+};
+
+
+}
+
+#include "Registry.tpp"
