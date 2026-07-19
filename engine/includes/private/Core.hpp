@@ -2,8 +2,7 @@
 
 #include <memory>
 #include <unordered_set>
-#include "public/World.hpp"
-#include "private/game/Renderer.hpp"
+#include <vector>
 
 class Core
 {
@@ -18,6 +17,4 @@ class Core
 
         // ----------- GAME ----------- //
         size_t my_online_id;
-        Renderer game_renderer;
-        World current_world;
 };

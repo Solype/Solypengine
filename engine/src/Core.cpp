@@ -2,8 +2,6 @@
 #include "game/utils/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
-#include "public/primitives/Actor.hpp"
-#include "public/2D/rendering/SpriteComponent2D.hpp"
 #include "public/EngineAPI.hpp"
 
 #include <raylib.h>
@@ -14,10 +12,10 @@ using Clock = std::chrono::steady_clock;
 
 Core::Core()
 {
-    getRenderer = [this](){ return &this->game_renderer; };
-    getWorld = [this]() { return &this->current_world; };
-    whoami = [this](){ return this->my_online_id; };
-    Quit = [this]() { return this->should_stop_game = true; };
+    // getRenderer = [this](){ return &this->game_renderer; };
+    // getWorld = [this]() { return &this->current_world; };
+    // whoami = [this](){ return this->my_online_id; };
+    // Quit = [this]() { return this->should_stop_game = true; };
 
     SafeDirectoryLister list;
     list.open(".", false);
@@ -44,19 +42,19 @@ void Core::Run()
 {
     InitWindow(1280, 720, "Engine");
 
-    auto actor = getWorld()->spawn_actor<Actor>();
+    // auto actor = getWorld()->spawn_actor<Actor>();
 
-    Transform2D* transformPtr = create_component<Transform2D>(actor);
-    SpriteComponent2D* spritePtr = create_component<SpriteComponent2D>(actor);
+    // EngineTransform* EngineTransformPtr = create_component<EngineTransform>(actor);
+    // SpriteComponent2D* spritePtr = create_component<SpriteComponent2D>(actor);
 
-    transformPtr->set_local_position({400.0f, 300.0f});
-    spritePtr->load_texture("content/player.png");
-    spritePtr->set_local_position({ 100.0f, 100.0f });
-    spritePtr->attach_to(transformPtr);
+    // EngineTransformPtr->set_local_position({400.0f, 300.0f});
+    // spritePtr->load_texture("content/player.png");
+    // spritePtr->set_local_position({ 100.0f, 100.0f });
+    // spritePtr->attach_to(EngineTransformPtr);
 
     GameTime time;
 
-    game_renderer.register_to_render(text_test_render);
+    // game_renderer.register_to_render(text_test_render);
     while (!WindowShouldClose() && !should_stop_game)
     {
         time.Tick();
@@ -64,120 +62,120 @@ void Core::Run()
         float dt = time.DeltaTime();
 
         //
-        // Parent Transform
+        // Parent EngineTransform
         //
 
-        Vector2 parentPos = transformPtr->get_local_position();
+        // Vector2 parentPos = EngineTransformPtr->get_local_position();
 
-        if (IsKeyDown(KEY_W))
-            parentPos.y -= 300.0f * dt;
+        // if (IsKeyDown(KEY_W))
+        //     parentPos.y -= 300.0f * dt;
 
-        if (IsKeyDown(KEY_S))
-            parentPos.y += 300.0f * dt;
+        // if (IsKeyDown(KEY_S))
+        //     parentPos.y += 300.0f * dt;
 
-        if (IsKeyDown(KEY_A))
-            parentPos.x -= 300.0f * dt;
+        // if (IsKeyDown(KEY_A))
+        //     parentPos.x -= 300.0f * dt;
 
-        if (IsKeyDown(KEY_D))
-            parentPos.x += 300.0f * dt;
+        // if (IsKeyDown(KEY_D))
+        //     parentPos.x += 300.0f * dt;
 
-        if (IsKeyDown(KEY_Y)) {
-            Quit();
-        }
+        // if (IsKeyDown(KEY_Y)) {
+        //     Quit();
+        // }
 
-        transformPtr->set_local_position(parentPos);
+        // EngineTransformPtr->set_local_position(parentPos);
 
-        if (IsKeyDown(KEY_Q))
-            transformPtr->set_local_rotation(
-                transformPtr->get_local_rotation()
-                - 90.0f * dt
-            );
+        // if (IsKeyDown(KEY_Q))
+        //     EngineTransformPtr->set_local_rotation(
+        //         EngineTransformPtr->get_local_rotation()
+        //         - 90.0f * dt
+        //     );
 
-        if (IsKeyDown(KEY_E))
-            transformPtr->set_local_rotation(
-                transformPtr->get_local_rotation()
-                + 90.0f * dt
-            );
+        // if (IsKeyDown(KEY_E))
+        //     EngineTransformPtr->set_local_rotation(
+        //         EngineTransformPtr->get_local_rotation()
+        //         + 90.0f * dt
+        //     );
 
-        if (IsKeyDown(KEY_R))
-        {
-            Vector2 scale =
-                transformPtr->get_local_scale();
+        // if (IsKeyDown(KEY_R))
+        // {
+        //     Vector2 scale =
+        //         EngineTransformPtr->get_local_scale();
 
-            scale.x += dt;
-            scale.y += dt;
+        //     scale.x += dt;
+        //     scale.y += dt;
 
-            transformPtr->set_local_scale(scale);
-        }
+        //     EngineTransformPtr->set_local_scale(scale);
+        // }
 
-        if (IsKeyDown(KEY_F))
-        {
-            Vector2 scale =
-                transformPtr->get_local_scale();
+        // if (IsKeyDown(KEY_F))
+        // {
+        //     Vector2 scale =
+        //         EngineTransformPtr->get_local_scale();
 
-            scale.x -= dt;
-            scale.y -= dt;
+        //     scale.x -= dt;
+        //     scale.y -= dt;
 
-            transformPtr->set_local_scale(scale);
-        }
+        //     EngineTransformPtr->set_local_scale(scale);
+        // }
 
-        //
-        // Child Transform (Sprite)
-        //
+        // //
+        // // Child EngineTransform (Sprite)
+        // //
 
-        Vector2 spritePos =
-            spritePtr->get_local_position();
+        // Vector2 spritePos =
+        //     spritePtr->get_local_position();
 
-        if (IsKeyDown(KEY_UP))
-            spritePos.y -= 300.0f * dt;
+        // if (IsKeyDown(KEY_UP))
+        //     spritePos.y -= 300.0f * dt;
 
-        if (IsKeyDown(KEY_DOWN))
-            spritePos.y += 300.0f * dt;
+        // if (IsKeyDown(KEY_DOWN))
+        //     spritePos.y += 300.0f * dt;
 
-        if (IsKeyDown(KEY_LEFT))
-            spritePos.x -= 300.0f * dt;
+        // if (IsKeyDown(KEY_LEFT))
+        //     spritePos.x -= 300.0f * dt;
 
-        if (IsKeyDown(KEY_RIGHT))
-            spritePos.x += 300.0f * dt;
+        // if (IsKeyDown(KEY_RIGHT))
+        //     spritePos.x += 300.0f * dt;
 
-        spritePtr->set_local_position(spritePos);
+        // spritePtr->set_local_position(spritePos);
 
-        if (IsKeyDown(KEY_KP_4))
-            spritePtr->set_local_rotation(
-                spritePtr->get_local_rotation()
-                - 90.0f * dt
-            );
+        // if (IsKeyDown(KEY_KP_4))
+        //     spritePtr->set_local_rotation(
+        //         spritePtr->get_local_rotation()
+        //         - 90.0f * dt
+        //     );
 
-        if (IsKeyDown(KEY_KP_6))
-            spritePtr->set_local_rotation(
-                spritePtr->get_local_rotation()
-                + 90.0f * dt
-            );
+        // if (IsKeyDown(KEY_KP_6))
+        //     spritePtr->set_local_rotation(
+        //         spritePtr->get_local_rotation()
+        //         + 90.0f * dt
+        //     );
 
-        if (IsKeyDown(KEY_KP_8))
-        {
-            Vector2 scale =
-                spritePtr->get_local_scale();
+        // if (IsKeyDown(KEY_KP_8))
+        // {
+        //     Vector2 scale =
+        //         spritePtr->get_local_scale();
 
-            scale.x += dt;
-            scale.y += dt;
+        //     scale.x += dt;
+        //     scale.y += dt;
 
-            spritePtr->set_local_scale(scale);
-        }
+        //     spritePtr->set_local_scale(scale);
+        // }
 
-        if (IsKeyDown(KEY_KP_2))
-        {
-            Vector2 scale =
-                spritePtr->get_local_scale();
+        // if (IsKeyDown(KEY_KP_2))
+        // {
+        //     Vector2 scale =
+        //         spritePtr->get_local_scale();
 
-            scale.x -= dt;
-            scale.y -= dt;
+        //     scale.x -= dt;
+        //     scale.y -= dt;
 
-            spritePtr->set_local_scale(scale);
-        }
+        //     spritePtr->set_local_scale(scale);
+        // }
 
-        getWorld()->tick(dt);
-        game_renderer.render();
+        // getWorld()->tick(dt);
+        // game_renderer.render();
 
     }
 

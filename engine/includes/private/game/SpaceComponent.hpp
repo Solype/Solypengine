@@ -3,9 +3,7 @@
 #include <raymath.h>
 #include <vector>
 
-#include "public/primitives/Component.hpp"
-
-class SpaceComponent : public Component
+class SpaceComponent
 {
 public:
     SpaceComponent();
