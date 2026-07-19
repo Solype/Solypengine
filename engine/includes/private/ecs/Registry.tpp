@@ -4,11 +4,11 @@
 #include "SparseArray.hpp"
 
 template <class Component>
-ecs::sparse_array<Component> &ecs::registry::register_component()
+sparse_array<Component> &ecs::registry::register_component()
 {
     std::type_index type = typeid(Component);
     if (this->_components_arrays.find(type) == this->_components_arrays.end()) {
-        this->_components_arrays[type] = ecs::sparse_array<Component>();
+        this->_components_arrays[type] = sparse_array<Component>();
         this->_destructors[type] = [&](registry &reg, entity const &e) {
             auto &array = reg.get_components<Component>();
             if (array.size() <= e) {
@@ -24,7 +24,7 @@ ecs::sparse_array<Component> &ecs::registry::register_component()
 }
 
 template <class Component>
-ecs::sparse_array<Component>& ecs::registry::get_components()
+sparse_array<Component>& ecs::registry::get_components()
 {
     std::type_index type = typeid(Component);
 
@@ -36,12 +36,11 @@ ecs::sparse_array<Component>& ecs::registry::get_components()
 }
 
 template <class Component>
-ecs::sparse_array<Component> const& ecs::registry::get_components() const
+sparse_array<Component> const& ecs::registry::get_components() const
 {
     std::type_index type = typeid(Component);
     if (this->_components_arrays.find(type) == this->_components_arrays.end()) {
-        std::string error("Component not registered in registry ");
-        throw std::runtime_error(error + type.name());
+        return this->register_component<Component>();
     }
     return std::any_cast<sparse_array<Component> const&>(this->_components_arrays.at(type));
 }
@@ -49,7 +48,7 @@ ecs::sparse_array<Component> const& ecs::registry::get_components() const
 template<typename Component, typename ...Params >
 Component &ecs::registry::emplace_component(entity const &to, Params &&...p)
 {
-    ecs::sparse_array<Component> &components = this->get_components<Component>();
+    sparse_array<Component> &components = this->get_components<Component>();
     return components.emplace_at(to, std::forward<Params>(p)...);
 }
 
@@ -61,3 +60,51 @@ void ecs::registry::remove_component(entity const &from)
     destructor(*this, from);
 }
 
+
+
+
+
+template<typename Resource, typename... Args>
+Resource& ecs::registry::emplace_resource(Args&&... args)
+{
+    auto& any = _resources[typeid(Resource)];
+
+    any.emplace<Resource>(std::forward<Args>(args)...);
+
+    return *std::any_cast<Resource>(&any);
+}
+
+
+template<typename Resource>
+Resource &ecs::registry::resource()
+{
+    auto it = _resources.find(typeid(Resource));
+
+    if (it == _resources.end())
+        return nullptr;
+
+    return std::any_cast<Resource>(&it->second);
+}
+
+template<typename Resource>
+const Resource &ecs::registry::resource() const
+{
+    auto it = _resources.find(typeid(Resource));
+
+    if (it == _resources.end())
+        return nullptr;
+
+    return std::any_cast<Resource>(&it->second);
+}
+
+template<typename Resource>
+bool ecs::registry::has_resource() const
+{
+    return _resources.contains(typeid(Resource));
+}
+
+template<typename Resource>
+void ecs::registry::remove_resource()
+{
+    _resources.erase(typeid(Resource));
+}

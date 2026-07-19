@@ -37,6 +37,24 @@ class registry {
         template<typename Component>
         void remove_component(entity const &from);
 
+
+
+
+        template<typename Resource>
+        Resource &resource();
+
+        template<typename Resource>
+        const Resource &resource() const;
+
+        template<typename Resource, typename... Args>
+        Resource& emplace_resource(Args&&...);
+
+        template<typename Resource>
+        bool has_resource() const;
+
+        template<typename Resource>
+        void remove_resource();
+
     private :
 
         std::unordered_map<std::type_index, std::any> _components_arrays;
@@ -47,7 +65,8 @@ class registry {
         std::set<entity> _unused_entities;
         std::size_t _total_entity_count = 0;
 
-        std::list<std::function<void(registry &)>> _systems;
+        std::unordered_map<std::type_index, std::any> _resources;
+
 };
 
 
