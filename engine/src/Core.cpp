@@ -24,7 +24,6 @@ Core::Core()
     while (list.isGood()) {
         available_library.push_back(list.get());
     }
-    printf("coucou !!!!\n");
     for (auto &str : available_library) {
         printf("%s\n", str.c_str());
     }
@@ -40,8 +39,13 @@ void text_test_render(void)
     DrawText("NumPad 8/2 = Scale Sprite", 10, 150, 20, WHITE);
 }
 
+int function();
+
+
 void Core::Run()
 {
+    function();
+    return;
     InitWindow(1280, 720, "Engine");
 
     // auto actor = getWorld()->spawn_actor<Actor>();

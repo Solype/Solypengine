@@ -36,18 +36,22 @@ public:
 
 
     size_type size() const;
-    reference_type insert_at(size_type pos, Component const&);
-    reference_type insert_at(size_type pos, Component&&);
+    Component &insert_at(size_type pos, Component const&);
+    Component &insert_at(size_type pos, Component&&);
 
+    bool contains(size_type pos) const;
 
     template <class... Params>
-    reference_type emplace_at(size_type pos, Params&&... params);
+    Component &emplace_at(size_type pos, Params&&... params);
 
 
     void erase(size_type pos);
     size_type get_index(value_type const&) const;
 
+    const std::vector<size_type>& used_indices() const;
+
 private:
+    std::vector<size_type> _used_indices;
     container_t _data;
     void ensure_size(size_type size);
 };

@@ -150,28 +150,37 @@ void sparse_array<Component>::ensure_size(size_type size)
 
 
 template <typename Component>
-typename sparse_array<Component>::reference_type sparse_array<Component>::insert_at(size_type pos, Component const& value)
+Component &sparse_array<Component>::insert_at(size_type pos, Component const& value)
 {
     ensure_size(pos);
     _data[pos] = value;
-    return _data[pos];
+    if (std::find(_used_indices.begin(), _used_indices.end(), pos) == _used_indices.end()) {
+        _used_indices.push_back(pos);
+    }
+    return _data[pos].value();
 }
 
 template <typename Component>
-typename sparse_array<Component>::reference_type sparse_array<Component>::insert_at(size_type pos, Component&& value)
+Component &sparse_array<Component>::insert_at(size_type pos, Component&& value)
 {
     ensure_size(pos);
     _data[pos] = std::move(value);
-    return _data[pos];
+    if (std::find(_used_indices.begin(), _used_indices.end(), pos) == _used_indices.end()) {
+        _used_indices.push_back(pos);
+    }
+    return _data[pos].value();
 }
 
 template <typename Component>
 template <class... Params>
-typename sparse_array<Component>::reference_type sparse_array<Component>::emplace_at(size_type pos, Params&&... params)
+Component &sparse_array<Component>::emplace_at(size_type pos, Params&&... params)
 {
     ensure_size(pos);
     _data[pos].emplace(std::forward<Params>(params)...);
-    return _data[pos];
+    if (std::find(_used_indices.begin(), _used_indices.end(), pos) == _used_indices.end()) {
+        _used_indices.push_back(pos);
+    }
+    return _data[pos].value();
 }
 
 
@@ -189,6 +198,7 @@ void sparse_array<Component>::erase(size_type pos)
 {
     if (pos < _data.size()) {
         _data[pos].reset();
+        _used_indices.erase(std::find(_used_indices.begin(), _used_indices.end(), pos));
     }
 }
 
@@ -207,4 +217,16 @@ typename sparse_array<Component>::size_type sparse_array<Component>::get_index(v
 {
     auto it = std::find(_data.begin(), _data.end(), opt);
     return it != _data.end() ? std::distance(_data.begin(), it) : _data.size();
+}
+
+template <typename Component>
+const std::vector<typename sparse_array<Component>::size_type>& sparse_array<Component>::used_indices() const
+{
+    return this->_used_indices;
+}
+
+template <typename Component>
+bool sparse_array<Component>::contains(size_type pos) const
+{
+    return (pos < this->size() && this->_data[pos].has_value());
 }
