@@ -1,31 +1,65 @@
 #pragma once
 
-#include "QueryIterator.hpp"
+#include "SparseArray.hpp"
+#include "Entity.hpp"
+
 #include <tuple>
-#include <cstddef>
+#include <utility>
 
-namespace ecs {
-    template <class... Containers>
-    class Query {
-        public:
-            using iterator = Query_iterator<Containers...>;
-            using iterator_tuple = typename iterator::iterator_tuple;
-    
-            Query(Containers&... cs);
-    
-            iterator begin();
-            iterator end();
-    
-        private:
-            static size_t _compute_size(Containers&... containers);
-            static iterator_tuple _compute_end(Containers&... containers);
-    
-        private:
-            iterator_tuple _begin;
-            iterator_tuple _end;
-            size_t _size;
+namespace ecs
+{
+
+template<class... Components>
+class Query
+{
+public:
+
+    class iterator
+    {
+    public:
+
+        using value_type = std::tuple<entity, Components&...>;
+        using difference_type = std::ptrdiff_t;
+        using iterator_category = std::forward_iterator_tag;
+
+        iterator(std::tuple<sparse_array<Components>&...> containers, std::size_t index);
+
+        iterator& operator++();
+        iterator operator++(int);
+
+        value_type operator*() const;
+
+        bool operator==(const iterator& other) const;
+        bool operator!=(const iterator& other) const;
+
+    private:
+
+        void skip_invalid();
+
+        template<std::size_t... Is>
+        bool has_all(entity e, std::index_sequence<Is...>) const;
+
+        template<std::size_t... Is>
+        value_type make_value(entity e, std::index_sequence<Is...>) const;
+
+    private:
+
+        std::tuple<sparse_array<Components>&...> _containers;
+        std::size_t _index;
     };
-}
 
+public:
+
+    Query(sparse_array<Components>&... containers);
+
+    iterator begin();
+    iterator end();
+
+private:
+
+    std::tuple<sparse_array<Components>&...> _containers;
+};
+
+}
 
 #include "Query.tpp"

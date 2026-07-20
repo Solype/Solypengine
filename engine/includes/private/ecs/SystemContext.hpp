@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Query.hpp"
-#include "QueryIterator.hpp"
 #include "Registry.hpp"
 
 namespace ecs {
@@ -26,7 +25,7 @@ namespace ecs {
         SystemContext(registry &reg);
 
         template<typename... Components>
-        Query<sparse_array<Components>...> query();
+        Query<Components...> query();
 
     
         template<typename T>
