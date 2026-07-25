@@ -1,5 +1,3 @@
-include(FetchContent)
-
 FetchContent_Declare(
     raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
@@ -10,8 +8,9 @@ set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(raylib)
 
+
 file(GLOB_RECURSE ENGINE_SOURCES
-    CONFIGURE_DEPENDS
+CONFIGURE_DEPENDS
     src/*.cpp
 )
 
@@ -27,8 +26,9 @@ PUBLIC
 )
 
 target_link_libraries(engine
-    PRIVATE
+    PUBLIC
         raylib
+        glm
 )
 
 target_compile_features(engine

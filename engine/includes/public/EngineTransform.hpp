@@ -1,7 +1,8 @@
 #pragma once
 
-#include <raylib.h>
-#include <raymath.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <vector>
 
 class EngineTransform
@@ -18,39 +19,39 @@ public:
     void detach();
 
     // Local transform
-    Vector3 get_local_position() const;
-    void set_local_position(const Vector3& position);
+    glm::vec3 get_local_position() const;
+    void set_local_position(const glm::vec3& position);
 
-    Quaternion get_local_rotation() const;
-    void set_local_rotation(const Quaternion& rotation);
+    glm::quat get_local_rotation() const;
+    void set_local_rotation(const glm::quat& rotation);
 
-    Vector3 get_local_scale() const;
-    void set_local_scale(const Vector3& scale);
+    glm::vec3 get_local_scale() const;
+    void set_local_scale(const glm::vec3& scale);
 
     // World transform
-    Vector3 get_world_position() const;
-    Quaternion get_world_rotation() const;
-    Vector3 get_world_scale() const;
+    glm::vec3 get_world_position() const;
+    glm::quat get_world_rotation() const;
+    glm::vec3 get_world_scale() const;
 
-    Matrix get_local_matrix() const;
-    Matrix get_world_matrix() const;
+    glm::mat4 get_local_matrix() const;
+    glm::mat4 get_world_matrix() const;
 
 private:
     void mark_dirty();
-    Matrix build_local_matrix() const;
+    glm::mat4 build_local_matrix() const;
 
 private:
     // Local transform
-    Vector3 localPosition{0.0f, 0.0f, 0.0f};
-    Quaternion localRotation{0.0f, 0.0f, 0.0f, 1.0f};
-    Vector3 localScale{1.0f, 1.0f, 1.0f};
+    glm::vec3 localPosition{0.0f, 0.0f, 0.0f};
+    glm::quat localRotation{1.0f, 0.0f, 0.0f, 0.0f}; // glm::quat(w, x, y, z)
+    glm::vec3 localScale{1.0f, 1.0f, 1.0f};
 
     // Cached matrices
     mutable bool localDirty = true;
     mutable bool worldDirty = true;
 
-    mutable Matrix localMatrix = MatrixIdentity();
-    mutable Matrix worldMatrix = MatrixIdentity();
+    mutable glm::mat4 localMatrix{1.0f};
+    mutable glm::mat4 worldMatrix{1.0f};
 
     // Hierarchy
     EngineTransform* parent = nullptr;
