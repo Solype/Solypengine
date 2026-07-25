@@ -1,7 +1,7 @@
 #pragma once
 
-#include "SparseArray.hpp"
-#include "Entity.hpp"
+#include "ecs/SparseArray.hpp"
+#include "ecs/Entity.hpp"
 #include <unordered_map>
 #include <any>
 #include <typeindex>

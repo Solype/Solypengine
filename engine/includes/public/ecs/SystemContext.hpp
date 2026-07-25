@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Query.hpp"
-#include "Registry.hpp"
+#include "private/ecs/Registry.hpp"
 
 namespace ecs {
 
