@@ -1,5 +1,5 @@
 #include "Core.hpp"
-#include "game/utils/Tick.hpp"
+#include "game/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "public/EngineAPI.hpp"

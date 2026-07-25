@@ -1,4 +1,4 @@
-#include "private/game/assetsclass/ShaderAsset.hpp"
+#include "private/graphics/assetsclass/ShaderAsset.hpp"
 
 ShaderAsset::ShaderAsset(const std::string& vs, const std::string& fs)
 {
