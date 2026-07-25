@@ -1,11 +1,9 @@
 #pragma once
 
 #include "Query.hpp"
-#include "private/ecs/Registry.hpp"
+#include "Registry.hpp"
 
 namespace ecs {
-
-    class registry;
 
     template<typename T>
     class Resource {

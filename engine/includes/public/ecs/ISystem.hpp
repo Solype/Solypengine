@@ -1,9 +1,9 @@
 #pragma once
 
-#include "SystemContext.hpp"
 
 
 namespace ecs {
+    class SystemContext;
 
     class ISystem
     {

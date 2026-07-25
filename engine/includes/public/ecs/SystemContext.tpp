@@ -1,6 +1,7 @@
 #pragma once
 #include <iostream>
 
+#include "Registry.hpp"
 #include "SystemContext.hpp"
 #include "Query.hpp"
 
