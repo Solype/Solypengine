@@ -75,6 +75,7 @@ class registry {
 
         std::unordered_map<std::type_index, std::any> _resources;
 
+        std::vector<std::unique_ptr<ISystem>> _systems;
 };
 
 

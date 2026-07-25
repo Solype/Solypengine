@@ -1,4 +1,4 @@
-#include "private/game/assetsclass/FontAsset.hpp"
+#include "private/graphics/assetsclass/FontAsset.hpp"
 
 FontAsset::FontAsset(const std::string& path)
 {

@@ -1,4 +1,4 @@
-#include "private/game/assetsclass/SoundAsset.hpp"
+#include "private/graphics/assetsclass/SoundAsset.hpp"
 
 SoundAsset::SoundAsset(const std::string& path)
 {
