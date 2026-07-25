@@ -4,7 +4,7 @@
 
 #include "public/EngineAPI.hpp"
 #include "private/ecs/Registry.hpp"
-#include "private/ecs/SystemContext.hpp"
+#include "public/ecs/SystemContext.hpp"
 
 #include <raylib.h>
 #include <chrono>
@@ -44,20 +44,7 @@ int function();
 
 void Core::Run()
 {
-    function();
-    return;
     InitWindow(1280, 720, "Engine");
-
-    // auto actor = getWorld()->spawn_actor<Actor>();
-
-    // EngineTransform* EngineTransformPtr = create_component<EngineTransform>(actor);
-    // SpriteComponent2D* spritePtr = create_component<SpriteComponent2D>(actor);
-
-    // EngineTransformPtr->set_local_position({400.0f, 300.0f});
-    // spritePtr->load_texture("content/player.png");
-    // spritePtr->set_local_position({ 100.0f, 100.0f });
-    // spritePtr->attach_to(EngineTransformPtr);
-
     GameTime time;
 
     // game_renderer.register_to_render(text_test_render);
@@ -66,123 +53,6 @@ void Core::Run()
         time.Tick();
 
         float dt = time.DeltaTime();
-
-        //
-        // Parent EngineTransform
-        //
-
-        // Vector2 parentPos = EngineTransformPtr->get_local_position();
-
-        // if (IsKeyDown(KEY_W))
-        //     parentPos.y -= 300.0f * dt;
-
-        // if (IsKeyDown(KEY_S))
-        //     parentPos.y += 300.0f * dt;
-
-        // if (IsKeyDown(KEY_A))
-        //     parentPos.x -= 300.0f * dt;
-
-        // if (IsKeyDown(KEY_D))
-        //     parentPos.x += 300.0f * dt;
-
-        // if (IsKeyDown(KEY_Y)) {
-        //     Quit();
-        // }
-
-        // EngineTransformPtr->set_local_position(parentPos);
-
-        // if (IsKeyDown(KEY_Q))
-        //     EngineTransformPtr->set_local_rotation(
-        //         EngineTransformPtr->get_local_rotation()
-        //         - 90.0f * dt
-        //     );
-
-        // if (IsKeyDown(KEY_E))
-        //     EngineTransformPtr->set_local_rotation(
-        //         EngineTransformPtr->get_local_rotation()
-        //         + 90.0f * dt
-        //     );
-
-        // if (IsKeyDown(KEY_R))
-        // {
-        //     Vector2 scale =
-        //         EngineTransformPtr->get_local_scale();
-
-        //     scale.x += dt;
-        //     scale.y += dt;
-
-        //     EngineTransformPtr->set_local_scale(scale);
-        // }
-
-        // if (IsKeyDown(KEY_F))
-        // {
-        //     Vector2 scale =
-        //         EngineTransformPtr->get_local_scale();
-
-        //     scale.x -= dt;
-        //     scale.y -= dt;
-
-        //     EngineTransformPtr->set_local_scale(scale);
-        // }
-
-        // //
-        // // Child EngineTransform (Sprite)
-        // //
-
-        // Vector2 spritePos =
-        //     spritePtr->get_local_position();
-
-        // if (IsKeyDown(KEY_UP))
-        //     spritePos.y -= 300.0f * dt;
-
-        // if (IsKeyDown(KEY_DOWN))
-        //     spritePos.y += 300.0f * dt;
-
-        // if (IsKeyDown(KEY_LEFT))
-        //     spritePos.x -= 300.0f * dt;
-
-        // if (IsKeyDown(KEY_RIGHT))
-        //     spritePos.x += 300.0f * dt;
-
-        // spritePtr->set_local_position(spritePos);
-
-        // if (IsKeyDown(KEY_KP_4))
-        //     spritePtr->set_local_rotation(
-        //         spritePtr->get_local_rotation()
-        //         - 90.0f * dt
-        //     );
-
-        // if (IsKeyDown(KEY_KP_6))
-        //     spritePtr->set_local_rotation(
-        //         spritePtr->get_local_rotation()
-        //         + 90.0f * dt
-        //     );
-
-        // if (IsKeyDown(KEY_KP_8))
-        // {
-        //     Vector2 scale =
-        //         spritePtr->get_local_scale();
-
-        //     scale.x += dt;
-        //     scale.y += dt;
-
-        //     spritePtr->set_local_scale(scale);
-        // }
-
-        // if (IsKeyDown(KEY_KP_2))
-        // {
-        //     Vector2 scale =
-        //         spritePtr->get_local_scale();
-
-        //     scale.x -= dt;
-        //     scale.y -= dt;
-
-        //     spritePtr->set_local_scale(scale);
-        // }
-
-        // getWorld()->tick(dt);
-        // game_renderer.render();
-
     }
 
     CloseWindow();
