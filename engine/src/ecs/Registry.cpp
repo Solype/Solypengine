@@ -1,4 +1,4 @@
-#include "private/ecs/Registry.hpp"
+#include "public/ecs/Registry.hpp"
 
 ecs::entity ecs::registry::create_entity()
 {

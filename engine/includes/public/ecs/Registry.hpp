@@ -1,8 +1,10 @@
 #pragma once
 
-#include "ecs/SparseArray.hpp"
-#include "ecs/Entity.hpp"
+#include "SparseArray.hpp"
+#include "Entity.hpp"
+#include "ISystem.hpp"
 #include <unordered_map>
+#include <memory>
 #include <any>
 #include <typeindex>
 #include <typeinfo>
@@ -54,6 +56,12 @@ class registry {
 
         template<typename Resource>
         void remove_resource();
+
+
+        int add_system(std::unique_ptr<ISystem> &&sys);
+        void remove_system(int);
+
+        void run_systems(float delta_time);
 
     private :
 

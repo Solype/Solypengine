@@ -3,7 +3,7 @@
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "public/EngineAPI.hpp"
-#include "private/ecs/Registry.hpp"
+#include "public/ecs/Registry.hpp"
 #include "public/ecs/SystemContext.hpp"
 
 #include <raylib.h>
@@ -14,10 +14,6 @@ using Clock = std::chrono::steady_clock;
 
 Core::Core()
 {
-    // getRenderer = [this](){ return &this->game_renderer; };
-    // getWorld = [this]() { return &this->current_world; };
-    // whoami = [this](){ return this->my_online_id; };
-    // Quit = [this]() { return this->should_stop_game = true; };
 
     SafeDirectoryLister list;
     list.open(".", false);
@@ -39,20 +35,20 @@ void text_test_render(void)
     DrawText("NumPad 8/2 = Scale Sprite", 10, 150, 20, WHITE);
 }
 
-int function();
-
 
 void Core::Run()
 {
     InitWindow(1280, 720, "Engine");
     GameTime time;
 
-    // game_renderer.register_to_render(text_test_render);
-    while (!WindowShouldClose() && !should_stop_game)
+    ecs::registry reg;
+
+    while (!should_stop_game)
     {
         time.Tick();
 
         float dt = time.DeltaTime();
+
     }
 
     CloseWindow();
