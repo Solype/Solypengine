@@ -30,7 +30,7 @@ void ecs::registry::delete_entity(entity const &e)
 int ecs::registry::add_system(std::unique_ptr<ISystem> &&sys)
 {
     int len = this->_systems.size();
-    this->_systems.push_back(sys);
+    this->_systems.push_back(std::move(sys));
     return len;
 }
 

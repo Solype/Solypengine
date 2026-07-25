@@ -1,7 +1,6 @@
-#include "public/EngineTransform.hpp"
 
+#include "public/EngineTransform.hpp"
 #include <algorithm>
-#include <cmath>
 
 EngineTransform* EngineTransform::get_parent() const
 {
@@ -50,26 +49,18 @@ void EngineTransform::mark_dirty()
         child->mark_dirty();
 }
 
-Matrix EngineTransform::build_local_matrix() const
+glm::mat4 EngineTransform::build_local_matrix() const
 {
-    Matrix scale = MatrixScale(
-        localScale.x,
-        localScale.y,
-        localScale.z);
+    // Convention glm (column-vector) : M = T * R * S
+    // Un point local est transformé ainsi : world_point = T * R * S * local_point
+    glm::mat4 translation = glm::translate(glm::mat4(1.0f), localPosition);
+    glm::mat4 rotation = glm::mat4_cast(localRotation);
+    glm::mat4 scale = glm::scale(glm::mat4(1.0f), localScale);
 
-    Matrix rotation = QuaternionToMatrix(localRotation);
-
-    Matrix translation = MatrixTranslate(
-        localPosition.x,
-        localPosition.y,
-        localPosition.z);
-
-    return MatrixMultiply(
-        MatrixMultiply(scale, rotation),
-        translation);
+    return translation * rotation * scale;
 }
 
-Matrix EngineTransform::get_local_matrix() const
+glm::mat4 EngineTransform::get_local_matrix() const
 {
     if (localDirty)
     {
@@ -80,18 +71,17 @@ Matrix EngineTransform::get_local_matrix() const
     return localMatrix;
 }
 
-Matrix EngineTransform::get_world_matrix() const
+glm::mat4 EngineTransform::get_world_matrix() const
 {
     if (!worldDirty)
         return worldMatrix;
 
-    Matrix local = get_local_matrix();
+    glm::mat4 local = get_local_matrix();
 
     if (parent)
     {
-        worldMatrix = MatrixMultiply(
-            local,
-            parent->get_world_matrix());
+        // parent_world appliqué APRES local : world = parent_world * local
+        worldMatrix = parent->get_world_matrix() * local;
     }
     else
     {
@@ -103,67 +93,74 @@ Matrix EngineTransform::get_world_matrix() const
     return worldMatrix;
 }
 
-Vector3 EngineTransform::get_local_position() const
+glm::vec3 EngineTransform::get_local_position() const
 {
     return localPosition;
 }
 
-void EngineTransform::set_local_position(const Vector3& position)
+void EngineTransform::set_local_position(const glm::vec3& position)
 {
-    if (Vector3Equals(localPosition, position))
+    if (localPosition == position)
         return;
 
     localPosition = position;
     mark_dirty();
 }
 
-Quaternion EngineTransform::get_local_rotation() const
+glm::quat EngineTransform::get_local_rotation() const
 {
     return localRotation;
 }
 
-void EngineTransform::set_local_rotation(const Quaternion& rotation)
+void EngineTransform::set_local_rotation(const glm::quat& rotation)
 {
-    if (QuaternionEquals(localRotation, rotation))
+    if (localRotation == rotation)
         return;
 
     localRotation = rotation;
     mark_dirty();
 }
 
-Vector3 EngineTransform::get_local_scale() const
+glm::vec3 EngineTransform::get_local_scale() const
 {
     return localScale;
 }
 
-void EngineTransform::set_local_scale(const Vector3& scale)
+void EngineTransform::set_local_scale(const glm::vec3& scale)
 {
-    if (Vector3Equals(localScale, scale))
+    if (localScale == scale)
         return;
 
     localScale = scale;
     mark_dirty();
 }
 
-Vector3 EngineTransform::get_world_position() const
+glm::vec3 EngineTransform::get_world_position() const
 {
-    return Vector3Transform(
-        {0.0f, 0.0f, 0.0f},
-        get_world_matrix());
+    glm::mat4 world = get_world_matrix();
+    return glm::vec3(world[3]); // colonne de translation
 }
 
-Quaternion EngineTransform::get_world_rotation() const
+glm::quat EngineTransform::get_world_rotation() const
 {
-    return QuaternionFromMatrix(get_world_matrix());
+    glm::mat4 world = get_world_matrix();
+
+    // Normaliser les axes pour ignorer le scale avant extraction (comme raylib le fait implicitement)
+    glm::vec3 col0 = glm::normalize(glm::vec3(world[0]));
+    glm::vec3 col1 = glm::normalize(glm::vec3(world[1]));
+    glm::vec3 col2 = glm::normalize(glm::vec3(world[2]));
+
+    glm::mat3 rotationOnly(col0, col1, col2);
+    return glm::quat_cast(rotationOnly);
 }
 
-Vector3 EngineTransform::get_world_scale() const
+glm::vec3 EngineTransform::get_world_scale() const
 {
-    Matrix world = get_world_matrix();
+    glm::mat4 world = get_world_matrix();
 
-    return {
-        sqrtf(world.m0 * world.m0 + world.m1 * world.m1 + world.m2 * world.m2),
-        sqrtf(world.m4 * world.m4 + world.m5 * world.m5 + world.m6 * world.m6),
-        sqrtf(world.m8 * world.m8 + world.m9 * world.m9 + world.m10 * world.m10)
-    };
+    return glm::vec3(
+        glm::length(glm::vec3(world[0])),
+        glm::length(glm::vec3(world[1])),
+        glm::length(glm::vec3(world[2]))
+    );
 }
