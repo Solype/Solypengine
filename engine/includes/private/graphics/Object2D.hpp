@@ -9,7 +9,7 @@ namespace components2d {
 struct Sprite {
     renderer::AssetId texture;
     renderer::ObjectRenderId renderHandle;
-    glm::vec2 origin{0.5f, 0.5f}; // pivot normalisé (0-1), 0.5 = centre
+    glm::vec2 origin{0.0f, 0.0f};
     Color tint = Color::White;
     int layer = 0;
 };
