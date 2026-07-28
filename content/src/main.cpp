@@ -1,8 +1,7 @@
-#include <iostream>
 #include <EngineAPI.hpp>
 #include <GameInterface.hpp>
+#include <ISystem.hpp>
 #include <memory>
-#include "ecs/ISystem.hpp"
 
 
 extern "C"

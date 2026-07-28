@@ -1,5 +1,5 @@
-#include "public/ecs/Registry.hpp"
-#include "public/ecs/SystemContext.hpp"
+#include "ecs/Registry.hpp"
+#include "ecs/SystemContext.hpp"
 
 ecs::entity ecs::registry::create_entity()
 {

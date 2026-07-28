@@ -5,9 +5,8 @@
 ** DLLoader
 */
 
-#include "private/environment/loader/DLLoader.hpp"
+#include "environment/loader/DLLoader.hpp"
 #include <dlfcn.h>
-#include <functional>
 
 DLLdr::DLLoaderException::DLLoaderException(DLLdr::DLLoaderExcepId id) :
 m_id(id)

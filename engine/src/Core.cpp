@@ -1,12 +1,12 @@
 #include "Core.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Tick.hpp"
+#include "nativesytems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "nativesytems/TransformSystem.hpp"
-#include "public/ecs/Registry.hpp"
-#include "utils/GlobalTransform.hpp"
-#include "utils/Transform.hpp"
+#include "ecs/Registry.hpp"
+#include "game/GlobalTransform.hpp"
+#include "game/Transform.hpp"
 
 #include <raylib.h>
 #include <chrono>

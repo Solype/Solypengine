@@ -21,8 +21,6 @@ add_executable(engine
 target_include_directories(engine
 PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/includes
-    ${CMAKE_CURRENT_SOURCE_DIR}/includes/public
-    ${CMAKE_CURRENT_SOURCE_DIR}/includes/private
 )
 
 target_compile_options(engine PRIVATE -fsanitize=address -g)
@@ -44,9 +42,11 @@ set_target_properties(engine PROPERTIES
 )
 
 
-add_library(engine_headers INTERFACE)
+add_library(game_headers INTERFACE)
 
-target_include_directories(engine_headers
+target_include_directories(game_headers
     INTERFACE
-        ${CMAKE_CURRENT_SOURCE_DIR}/includes/public
+        ${CMAKE_CURRENT_SOURCE_DIR}/includes/game
+        ${CMAKE_CURRENT_SOURCE_DIR}/includes/graphics
+        ${CMAKE_CURRENT_SOURCE_DIR}/includes/ecs
 )

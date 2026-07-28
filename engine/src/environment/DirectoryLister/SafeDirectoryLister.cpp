@@ -5,7 +5,7 @@
 ** SafeDirectoryLister
 */
 
-#include "private/environment/directorylister/SafeDirectoryLister.hpp"
+#include "environment/directorylister/SafeDirectoryLister.hpp"
 
 bool SafeDirectoryLister::isGood(void) const
 {

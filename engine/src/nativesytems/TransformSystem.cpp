@@ -1,9 +1,7 @@
 #include "nativesytems/TransformSystem.hpp"
-#include "ecs/Entity.hpp"
-#include "public/utils/Transform.hpp"
-#include "public/utils/GlobalTransform.hpp"
+#include "game/Transform.hpp"
+#include "game/GlobalTransform.hpp"
 #include "ecs/SystemContext.hpp"
-#include "utils/GlobalTransform.hpp"
 
 void TransformSystem::run(float, ecs::SystemContext& sys_con)
 {
