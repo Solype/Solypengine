@@ -1,4 +1,4 @@
-#include "private/environment/MainParams.hpp"
+#include "environment/MainParams.hpp"
 #include <string>
 
 MainParams::MainParams(int ac, char **av, char **env)
