@@ -7,10 +7,8 @@
 #include <memory>
 #include <any>
 #include <typeindex>
-#include <typeinfo>
 #include <set>
 #include <functional>
-#include <list>
 #include <vector>
 
 

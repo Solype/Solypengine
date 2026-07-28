@@ -17,6 +17,7 @@ Core::Core()
 {
 
     SafeDirectoryLister list;
+
     list.open(".", false);
     while (list.isGood()) {
         available_library.push_back(list.get());
@@ -24,16 +25,6 @@ Core::Core()
     for (auto &str : available_library) {
         printf("%s\n", str.c_str());
     }
-}
-
-void text_test_render(void)
-{
-    DrawText("WASD = Move Parent", 10, 10, 20, WHITE);
-    DrawText("Q/E = Rotate Parent", 10, 35, 20, WHITE);
-    DrawText("R/F = Scale Parent", 10, 60, 20, WHITE);
-    DrawText("Arrows = Move Sprite", 10, 100, 20, WHITE);
-    DrawText("NumPad 4/6 = Rotate Sprite", 10, 125, 20, WHITE);
-    DrawText("NumPad 8/2 = Scale Sprite", 10, 150, 20, WHITE);
 }
 
 Vec3 getPosition(const Mat4& m)
@@ -48,11 +39,13 @@ Vec3 getPosition(const Mat4& m)
 void Core::run()
 {
     ecs::registry reg;
+    reg.register_component<ecs::GlobalTransform>();
+    reg.register_component<ecs::Transform>();
+
+
     ecs::entity parent = reg.create_entity();
     ecs::entity child1 = reg.create_entity();
     ecs::entity child2 = reg.create_entity();
-    reg.register_component<ecs::GlobalTransform>();
-    reg.register_component<ecs::Transform>();
     reg.emplace_component<ecs::GlobalTransform>(parent);
     reg.emplace_component<ecs::GlobalTransform>(child1);
     reg.emplace_component<ecs::GlobalTransform>(child2);

@@ -1,4 +1,5 @@
 #include "nativesytems/TransformSystem.hpp"
+#include "ecs/Entity.hpp"
 #include "public/utils/Transform.hpp"
 #include "public/utils/GlobalTransform.hpp"
 #include "ecs/SystemContext.hpp"
@@ -6,8 +7,10 @@
 
 void TransformSystem::run(float, ecs::SystemContext& sys_con)
 {
-    for (auto [entity, local, global] : sys_con.query<ecs::Transform, ecs::GlobalTransform>())
+    for (auto [entity, local] : sys_con.query<ecs::Transform>())
     {
+        ecs::GlobalTransform &global = sys_con.force_get<ecs::GlobalTransform>(entity);
+
         if (!global._parent) {
             global.matrix = local.get_local_matrix();
         }

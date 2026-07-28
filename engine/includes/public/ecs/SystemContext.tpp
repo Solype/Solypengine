@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <utility>
 
 #include "Registry.hpp"
 #include "SystemContext.hpp"
@@ -41,7 +42,25 @@ ecs::Resource<T> ecs::SystemContext::resource()
 }
 
 template<typename T>
-std::optional<T>& ecs::SystemContext::get(ecs::entity&e)
+std::optional<T>& ecs::SystemContext::get(ecs::entity e)
 {
     return this->_registry.get_components<T>()[e];
+}
+
+template<typename T, typename... Args>
+T& ecs::SystemContext::add(ecs::entity e, Args &&...p)
+{
+    return this->_registry.emplace_component<T>(e, std::forward<Args>(p)...);
+}
+
+template<typename T>
+T& ecs::SystemContext::force_get(ecs::entity e)
+{
+    auto &opt = this->get<T>(e);
+
+    if (!opt) {
+        return this->add<T>(e);
+    } else {
+        return *opt;
+    }
 }
