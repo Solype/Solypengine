@@ -28,7 +28,11 @@ namespace ecs {
         Query<Components...> query();
 
         template<typename T>
-        std::optional<T>& get(ecs::entity&);
+        std::optional<T>& get(ecs::entity);
+        template<typename T, typename... Args>
+        T& add(ecs::entity, Args &&...);
+        template<typename T>
+        T& force_get(ecs::entity);
 
         template<typename T>
         Resource<T> resource();
