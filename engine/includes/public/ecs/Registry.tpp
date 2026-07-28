@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdexcept>
+
 #include "Registry.hpp"
 #include "SparseArray.hpp"
 
@@ -29,7 +31,7 @@ sparse_array<Component>& ecs::registry::get_components()
     std::type_index type = typeid(Component);
 
     if (this->_components_arrays.find(type) == this->_components_arrays.end()) {
-        return this->register_component<Component>();
+        throw std::runtime_error("Cannot retrieve unregistered component");
     }
     std::any_cast<sparse_array<Component>&>(this->_components_arrays.at(type));
     return std::any_cast<sparse_array<Component>&>(this->_components_arrays.at(type));

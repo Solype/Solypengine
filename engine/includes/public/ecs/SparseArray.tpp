@@ -25,10 +25,6 @@ sparse_array<Component>::sparse_array(sparse_array&& other) noexcept :
     _data(std::move(other._data))
 {}
 
-template <typename Component>
-sparse_array<Component>::~sparse_array()
-{}
-
 
 ///////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////

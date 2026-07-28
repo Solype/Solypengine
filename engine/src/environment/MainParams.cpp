@@ -1,5 +1,5 @@
 #include "private/environment/MainParams.hpp"
-#include <iostream>
+#include <string>
 
 MainParams::MainParams(int ac, char **av, char **env)
 {
@@ -21,7 +21,7 @@ MainParams::MainParams(int ac, char **av, char **env)
     }
 }
 
-std::string const &MainParams::get_param(size_t ndx) const
+std::string MainParams::get_param(size_t ndx) const
 {
     if (ndx >= av.size()) {
         return std::string();
@@ -29,10 +29,10 @@ std::string const &MainParams::get_param(size_t ndx) const
     return av[ndx];
 }
 
-std::string const &MainParams::get_env_variable(std::string const &key) const
+std::string MainParams::get_env_variable(std::string const &key) const
 {
     auto it = env_map.find(key);
-    
+
     if (it == env_map.end()) {
         return std::string();
     }

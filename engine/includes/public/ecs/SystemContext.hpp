@@ -2,6 +2,8 @@
 
 #include "Query.hpp"
 #include "Registry.hpp"
+#include "ecs/Entity.hpp"
+#include <optional>
 
 namespace ecs {
 
@@ -25,7 +27,9 @@ namespace ecs {
         template<typename... Components>
         Query<Components...> query();
 
-    
+        template<typename T>
+        std::optional<T>& get(ecs::entity&);
+
         template<typename T>
         Resource<T> resource();
 
@@ -40,4 +44,3 @@ namespace ecs {
 }
 
 #include "SystemContext.tpp"
-

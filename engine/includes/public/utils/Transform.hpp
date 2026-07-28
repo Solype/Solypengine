@@ -10,6 +10,8 @@ using Vec3 = glm::vec3;
 using Quat = glm::quat;
 using Mat4 = glm::mat4;
 
+namespace ecs {
+
 class Transform {
 public:
     Vec3 get_local_position() const;
@@ -30,3 +32,5 @@ private:
     Quat localRotation{1.0f, 0.0f, 0.0f, 0.0f};
     Vec3 localScale{1.0f, 1.0f, 1.0f};
 };
+
+}

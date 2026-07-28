@@ -5,5 +5,6 @@
 
 class TransformSystem: public ecs::ISystem
 {
+    public:
     void run(float deltatime, ecs::SystemContext &) override;
 };

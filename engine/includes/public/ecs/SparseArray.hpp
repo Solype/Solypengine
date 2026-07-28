@@ -19,14 +19,14 @@ public:
     sparse_array();
     sparse_array(sparse_array const &other);
     sparse_array(sparse_array &&other) noexcept;
-    ~sparse_array();
+    ~sparse_array() = default;
 
     sparse_array& operator=(sparse_array const&);
     sparse_array& operator=(sparse_array&&) noexcept;
     reference_type operator[](size_t idx);
     const_reference_type operator[](size_t idx) const;
 
-        
+
     iterator begin();
     const_iterator begin() const;
     const_iterator cbegin() const;
