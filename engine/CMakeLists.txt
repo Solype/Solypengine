@@ -25,6 +25,9 @@ PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/includes/private
 )
 
+target_compile_options(engine PRIVATE -fsanitize=address -g)
+target_link_options(engine PRIVATE -fsanitize=address)
+
 target_link_libraries(engine
     PUBLIC
         raylib

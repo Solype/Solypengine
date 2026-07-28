@@ -2,7 +2,7 @@
 #include "public/utils/Transform.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
-Mat4 Transform::get_local_matrix() const
+Mat4 ecs::Transform::get_local_matrix() const
 {
     Mat4 translation = glm::translate(Mat4(1.0f), localPosition);
     Mat4 rotation = glm::mat4_cast(localRotation);
@@ -10,38 +10,38 @@ Mat4 Transform::get_local_matrix() const
     return translation * rotation * scale;
 }
 
-Vec3 Transform::get_local_position() const
+Vec3 ecs::Transform::get_local_position() const
 {
     return localPosition;
 }
 
-void Transform::set_local_position(const Vec3& position)
+void ecs::Transform::set_local_position(const Vec3& position)
 {
     localPosition = position;
 }
 
-Quat Transform::get_local_rotation() const
+Quat ecs::Transform::get_local_rotation() const
 {
     return localRotation;
 }
 
-void Transform::set_local_rotation(const Quat& rotation)
+void ecs::Transform::set_local_rotation(const Quat& rotation)
 {
     localRotation = rotation;
 }
 
 
-Vec3 Transform::get_local_scale() const
+Vec3 ecs::Transform::get_local_scale() const
 {
     return localScale;
 }
 
-void Transform::set_local_scale(const Vec3& scale)
+void ecs::Transform::set_local_scale(const Vec3& scale)
 {
     localScale = scale;
 }
 
-bool Transform::operator==(const Transform &other) const
+bool ecs::Transform::operator==(const ecs::Transform &other) const
 {
     return this->localPosition == other.localPosition && this->localRotation == other.localRotation && this->localScale == other.localScale;
 }

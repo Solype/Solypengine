@@ -1,9 +1,10 @@
 #pragma once
-#include <iostream>
+#include <optional>
 
 #include "Registry.hpp"
 #include "SystemContext.hpp"
 #include "Query.hpp"
+#include "ecs/Entity.hpp"
 
 template<typename T>
 bool ecs::Resource<T>::is_valid() const
@@ -39,3 +40,8 @@ ecs::Resource<T> ecs::SystemContext::resource()
 {
 }
 
+template<typename T>
+std::optional<T>& ecs::SystemContext::get(ecs::entity&e)
+{
+    return this->_registry.get_components<T>()[e];
+}

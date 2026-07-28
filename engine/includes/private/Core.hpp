@@ -1,17 +1,16 @@
 #pragma once
 
-#include <memory>
-#include <unordered_set>
+#include <string>
 #include <vector>
 
 class Core
 {
     public:
         Core();
-        void Run();
+        void run();
 
     private:
-        // ----------- GLOB ----------- // 
+        // ----------- GLOB ----------- //
         bool should_stop_game = false;
         std::vector<std::string> available_library;
 
