@@ -43,9 +43,9 @@ void Core::run()
     reg.register_component<ecs::Transform>();
 
 
-    ecs::entity parent = reg.create_entity();
     ecs::entity child1 = reg.create_entity();
     ecs::entity child2 = reg.create_entity();
+    ecs::entity parent = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(parent);
     reg.emplace_component<ecs::GlobalTransform>(child1);
     reg.emplace_component<ecs::GlobalTransform>(child2);

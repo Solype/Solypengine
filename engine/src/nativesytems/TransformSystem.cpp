@@ -19,7 +19,6 @@ void TransformSystem::run(float, ecs::SystemContext& sys_con)
 
         if (local.is_dirty() || parent_updated) {
             local.reset_dirty();
-            printf("update current %d %d\n", local.is_dirty(), parent_updated);
             updated_this_frame.insert(entity);
             if (!has_parent) {
                 global.matrix = local.get_local_matrix();
