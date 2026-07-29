@@ -17,6 +17,9 @@ Vec3 ecs::Transform::get_local_position() const
 
 void ecs::Transform::set_local_position(const Vec3& position)
 {
+    if (this->_local_position == position) {
+        return;
+    }
     this->_is_dirty = true;
     this->_local_position = position;
 }
@@ -28,6 +31,9 @@ Quat ecs::Transform::get_local_rotation() const
 
 void ecs::Transform::set_local_rotation(const Quat& rotation)
 {
+    if (this->_local_rotation == rotation) {
+        return;
+    }
     this->_is_dirty = true;
     this->_local_rotation = rotation;
 }
@@ -40,6 +46,9 @@ Vec3 ecs::Transform::get_local_scale() const
 
 void ecs::Transform::set_local_scale(const Vec3& scale)
 {
+    if (this->_local_scale == scale) {
+        return;
+    }
     this->_is_dirty = true;
     this->_local_scale = scale;
 }
