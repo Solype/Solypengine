@@ -17,16 +17,14 @@ public:
     virtual void beginFrame() = 0;
     virtual void endFrame() = 0;
 
-    // Assets
     virtual AssetId add_texture(std::string const &path) = 0;
     virtual AssetId add_font(std::string const &path) = 0;
     virtual void remove_texture(AssetId id) = 0;
     virtual void remove_font(AssetId id) = 0;
 
-
-
     virtual void render() = 0;
 };
+
 };
 
 

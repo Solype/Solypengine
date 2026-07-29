@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
+#include <glm/glm.hpp>
+#include <string>
 
 namespace ecs {
 
@@ -21,4 +24,13 @@ class entity {
 };
 
 
+}
+
+namespace std {
+    template<> struct hash<ecs::entity> {
+        size_t operator()(const ecs::entity& e) const {
+            size_t id = e;
+            return hash<size_t>{}(e);
+        }
+    };
 }

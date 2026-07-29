@@ -1,8 +1,7 @@
-// Transform.hpp
 #pragma once
 
-#include "glm/ext/vector_float3.hpp"
-#include "glm/fwd.hpp"
+#include <glm/ext/vector_float3.hpp>
+#include <glm/fwd.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -27,10 +26,15 @@ public:
 
     bool operator==(Transform const &other) const;
 
+    bool is_dirty() const;
+    void reset_dirty();
+
 private:
-    Vec3 localPosition{0.0f, 0.0f, 0.0f};
-    Quat localRotation{1.0f, 0.0f, 0.0f, 0.0f};
-    Vec3 localScale{1.0f, 1.0f, 1.0f};
+    Vec3 _local_position{0.0f, 0.0f, 0.0f};
+    Quat _local_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    Vec3 _local_scale{1.0f, 1.0f, 1.0f};
+
+    bool _is_dirty;
 };
 
 }

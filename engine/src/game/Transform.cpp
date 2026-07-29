@@ -4,44 +4,59 @@
 
 Mat4 ecs::Transform::get_local_matrix() const
 {
-    Mat4 translation = glm::translate(Mat4(1.0f), localPosition);
-    Mat4 rotation = glm::mat4_cast(localRotation);
-    Mat4 scale = glm::scale(glm::mat4(1.0f), localScale);
+    Mat4 translation = glm::translate(Mat4(1.0f), this->_local_position);
+    Mat4 rotation = glm::mat4_cast(this->_local_rotation);
+    Mat4 scale = glm::scale(glm::mat4(1.0f), this->_local_scale);
     return translation * rotation * scale;
 }
 
 Vec3 ecs::Transform::get_local_position() const
 {
-    return localPosition;
+    return this->_local_position;
 }
 
 void ecs::Transform::set_local_position(const Vec3& position)
 {
-    localPosition = position;
+    this->_is_dirty = true;
+    this->_local_position = position;
 }
 
 Quat ecs::Transform::get_local_rotation() const
 {
-    return localRotation;
+    return this->_local_rotation;
 }
 
 void ecs::Transform::set_local_rotation(const Quat& rotation)
 {
-    localRotation = rotation;
+    this->_is_dirty = true;
+    this->_local_rotation = rotation;
 }
 
 
 Vec3 ecs::Transform::get_local_scale() const
 {
-    return localScale;
+    return this->_local_scale;
 }
 
 void ecs::Transform::set_local_scale(const Vec3& scale)
 {
-    localScale = scale;
+    this->_is_dirty = true;
+    this->_local_scale = scale;
+}
+
+void ecs::Transform::reset_dirty()
+{
+    this->_is_dirty = false;
+}
+
+bool ecs::Transform::is_dirty() const
+{
+    return this->_is_dirty;
 }
 
 bool ecs::Transform::operator==(const ecs::Transform &other) const
 {
-    return this->localPosition == other.localPosition && this->localRotation == other.localRotation && this->localScale == other.localScale;
+    return this->_local_position == other._local_position
+        && this->_local_rotation == other._local_rotation
+        && this->_local_scale == other._local_scale;
 }
