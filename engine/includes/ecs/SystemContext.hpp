@@ -20,13 +20,18 @@ namespace ecs {
             T *_resource;
     };
 
+    class Command {
+    };
+
     class SystemContext {
     public:
         SystemContext(registry &reg);
 
+        // Get an iterator over a set of components
         template<typename... Components>
         Query<Components...> query();
 
+        // Get a compoenent of a specific entity
         template<typename T>
         std::optional<T>& get(ecs::entity);
         template<typename T, typename... Args>
@@ -34,9 +39,9 @@ namespace ecs {
         template<typename T>
         T& force_get(ecs::entity);
 
+        // Get a Specific resource;
         template<typename T>
         Resource<T> resource();
-
         template<typename T>
         const Resource<T> resource() const;
 

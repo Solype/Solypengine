@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 
 namespace renderer {
 
@@ -16,8 +17,8 @@ private:
     ::std::size_t _id;
 };
 
-class AssetId : public RenderId { explicit AssetId(::std::size_t id) : RenderId(id) {} };
-class ObjectRenderId : public RenderId { explicit ObjectRenderId(::std::size_t id) : RenderId(id) {} };
+class AssetId : public RenderId { public: explicit AssetId(::std::size_t id) : RenderId(id) {} };
+class ObjectRenderId : public RenderId { public: explicit ObjectRenderId(::std::size_t id) : RenderId(id) {} };
 
 
 class Asset
@@ -28,3 +29,11 @@ public:
 };
 
 };
+
+namespace std {
+    template<> struct hash<renderer::AssetId> {
+        ::std::size_t operator()(const renderer::AssetId& id) const {
+            return ::std::hash<::std::size_t>{}(id.value());
+        }
+    };
+}
