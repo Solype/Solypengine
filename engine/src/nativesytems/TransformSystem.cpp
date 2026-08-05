@@ -2,13 +2,11 @@
 #include "game/Transform.hpp"
 #include "game/GlobalTransform.hpp"
 #include "ecs/SystemContext.hpp"
-#include <cstdio>
 #include <unordered_set>
 
 void TransformSystem::run(float, ecs::SystemContext& sys_con)
 {
     std::unordered_set<ecs::entity> updated_this_frame;
-    printf("running system\n");
 
     for (auto [entity, local] : sys_con.query<ecs::Transform>())
     {
