@@ -43,12 +43,12 @@ void Sprite::set_origin(glm::vec2 origin)
     _is_dirty = true;
 }
 
-Color Sprite::get_tint() const
+renderer::Color Sprite::get_tint() const
 {
     return _tint;
 }
 
-void Sprite::set_tint(Color tint)
+void Sprite::set_tint(renderer::Color tint)
 {
     _tint = tint;
     _is_dirty = true;
@@ -105,12 +105,12 @@ void Rect::set_render_handle(renderer::ObjectRenderId handle)
     _is_dirty = true;
 }
 
-Color Rect::get_color() const
+renderer::Color Rect::get_color() const
 {
     return _color;
 }
 
-void Rect::set_color(Color color)
+void Rect::set_color(renderer::Color color)
 {
     _color = color;
     _is_dirty = true;
@@ -166,12 +166,12 @@ void Circle::set_render_handle(renderer::ObjectRenderId handle)
     _is_dirty = true;
 }
 
-Color Circle::get_color() const
+renderer::Color Circle::get_color() const
 {
     return _color;
 }
 
-void Circle::set_color(Color color)
+void Circle::set_color(renderer::Color color)
 {
     _color = color;
     _is_dirty = true;
@@ -249,12 +249,12 @@ void Text::set_size(float size)
     _is_dirty = true;
 }
 
-Color Text::get_color() const
+renderer::Color Text::get_color() const
 {
     return _color;
 }
 
-void Text::set_color(Color color)
+void Text::set_color(renderer::Color color)
 {
     _color = color;
     _is_dirty = true;

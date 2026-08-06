@@ -22,8 +22,8 @@ public:
     glm::vec2 get_origin() const;
     void set_origin(glm::vec2 origin);
 
-    Color get_tint() const;
-    void set_tint(Color tint);
+    renderer::Color get_tint() const;
+    void set_tint(renderer::Color tint);
 
     int get_layer() const;
     void set_layer(int layer);
@@ -35,7 +35,7 @@ private:
     renderer::AssetId _texture;
     renderer::ObjectRenderId _render_handle;
     glm::vec2 _origin{0.0f, 0.0f};
-    Color _tint = Color::White;
+    renderer::Color _tint = renderer::Color::White;
     int _layer = 0;
     bool _is_dirty = true;
 };
@@ -52,8 +52,8 @@ public:
     renderer::ObjectRenderId get_render_handle() const;
     void set_render_handle(renderer::ObjectRenderId handle);
 
-    Color get_color() const;
-    void set_color(Color color);
+    renderer::Color get_color() const;
+    void set_color(renderer::Color color);
 
     int get_layer() const;
     void set_layer(int layer);
@@ -64,7 +64,7 @@ public:
 private:
     glm::vec2 _size{32.f, 32.f};
     renderer::ObjectRenderId _render_handle;
-    Color _color = Color::White;
+    renderer::Color _color = renderer::Color::White;
     int _layer = 0;
     bool _is_dirty = true;
 };
@@ -81,8 +81,8 @@ public:
     renderer::ObjectRenderId get_render_handle() const;
     void set_render_handle(renderer::ObjectRenderId handle);
 
-    Color get_color() const;
-    void set_color(Color color);
+    renderer::Color get_color() const;
+    void set_color(renderer::Color color);
 
     int get_layer() const;
     void set_layer(int layer);
@@ -93,7 +93,7 @@ public:
 private:
     float _radius = 16.f;
     renderer::ObjectRenderId _render_handle;
-    Color _color = Color::White;
+    renderer::Color _color = renderer::Color::White;
     int _layer = 0;
     bool _is_dirty = true;
 };
@@ -116,8 +116,8 @@ public:
     float get_size() const;
     void set_size(float size);
 
-    Color get_color() const;
-    void set_color(Color color);
+    renderer::Color get_color() const;
+    void set_color(renderer::Color color);
 
     int get_layer() const;
     void set_layer(int layer);
@@ -130,7 +130,7 @@ private:
     renderer::AssetId _font;
     renderer::ObjectRenderId _render_handle;
     float _size = 16.f;
-    Color _color = Color::White;
+    renderer::Color _color = renderer::Color::White;
     int _layer = 0;
     bool _is_dirty = true;
 };

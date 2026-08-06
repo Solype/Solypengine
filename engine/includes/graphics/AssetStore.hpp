@@ -2,7 +2,6 @@
 
 #include "RenderId.hpp"
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -84,7 +83,8 @@ public:
     template <typename T>
     const T* get(renderer::AssetId id) const;
 
-    std::optional<renderer::AssetId> find(const std::string& path) const;
+    const std::unordered_map<renderer::AssetId, AssetVariant>& get_all() const;
+
     void unregister_asset(renderer::AssetId id);
     bool contains(renderer::AssetId id) const;
     std::size_t size() const;
@@ -93,7 +93,7 @@ public:
 private:
     std::unordered_map<renderer::AssetId, AssetVariant> _assets;
     std::unordered_map<std::string, renderer::AssetId> _keyToId;
-    std::size_t _nextId = 1; // 0 réservé pour "invalide"
+    std::size_t _nextId = 1; // 0 is kept for "invalid"
 };
 
 

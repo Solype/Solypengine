@@ -101,14 +101,6 @@ const T* AssetStore::get(renderer::AssetId id) const
     return std::get_if<T>(&it->second);
 }
 
-std::optional<renderer::AssetId> AssetStore::find(const std::string& path) const
-{
-    auto it = _keyToId.find(path);
-    if (it == _keyToId.end())
-        return std::nullopt;
-    return it->second;
-}
-
 void AssetStore::unregister_asset(renderer::AssetId id)
 {
     auto it = _assets.find(id);
@@ -141,8 +133,13 @@ void AssetStore::clear()
     _nextId = 1;
 }
 
-// --- Instanciations explicites : seuls ces types sont utilisables ---
-// (nécessaire car register_asset/get sont des templates définis en .cpp)
+const std::unordered_map<renderer::AssetId, AssetVariant>& AssetStore::get_all() const
+{
+    return _assets;
+}
+
+// --- Explicit instanciation : only the usable types ---
+// (necessary because register_asset/get are templates defined in a .cpp)
 
 template renderer::AssetId AssetStore::register_asset<TextureAsset>(const std::string&);
 template renderer::AssetId AssetStore::register_asset<FontAsset>(const std::string&);
