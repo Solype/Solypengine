@@ -1,7 +1,11 @@
 #pragma once
 
+#include "glm/ext/scalar_uint_sized.hpp"
+#include <cstring>
 #include <glm/glm.hpp>
 #include <cstdint>
+
+namespace renderer {
 
 class Color {
 public:
@@ -18,6 +22,8 @@ public:
     float b() const { return _value.b; }
     float a() const { return _value.a; }
 
+    glm::uint32 to_rgba8() const;
+
     const glm::vec4& value() const { return _value; }
 
     // Quelques couleurs courantes, pratiques pour debug/tests
@@ -31,3 +37,5 @@ public:
 private:
     glm::vec4 _value;
 };
+
+}
