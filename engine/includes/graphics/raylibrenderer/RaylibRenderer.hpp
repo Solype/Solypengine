@@ -15,6 +15,10 @@ public:
     RaylibRenderer() = default;
     ~RaylibRenderer() override;
 
+    void init_window(int width, int height, const std::string& title) override;
+    void close_window() override;
+    bool should_close() const override;
+
     std::unique_ptr<ecs::ISystem> get_render_system() const override;
     void load_assets(assets::AssetStore const& store) override;
 

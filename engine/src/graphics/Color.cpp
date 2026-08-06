@@ -1,5 +1,6 @@
 #include "graphics/Color.hpp"
 #include "glm/ext/scalar_uint_sized.hpp"
+#include <cstring>
 
 glm::uint32 renderer::Color::to_rgba8() const
 {
@@ -10,13 +11,13 @@ glm::uint32 renderer::Color::to_rgba8() const
         static_cast<unsigned char>(_value.b * 255.f),
         static_cast<unsigned char>(_value.a * 255.f)
     };
-    std::memcpy(&color, bytes, sizeof(color));
+    memcpy(&color, bytes, sizeof(color));
     return color;
 }
 
-const renderer::Color renderer::Color::White       = {255, 255, 255, 255};
-const renderer::Color renderer::Color::Black       = {0,   0,   0,   255};
-const renderer::Color renderer::Color::Red         = {255, 0,   0,   255};
-const renderer::Color renderer::Color::Green       = {0,   255, 0,   255};
-const renderer::Color renderer::Color::Blue        = {0,   0,   255, 255};
-const renderer::Color renderer::Color::Transparent = {0,   0,   0,   0};
+const renderer::Color renderer::Color::White       = {1, 1, 1, 1};
+const renderer::Color renderer::Color::Black       = {0, 0, 0, 1};
+const renderer::Color renderer::Color::Red         = {1, 0, 0, 1};
+const renderer::Color renderer::Color::Green       = {0, 1, 0, 1};
+const renderer::Color renderer::Color::Blue        = {0, 0, 1, 1};
+const renderer::Color renderer::Color::Transparent = {0, 0, 0, 0};

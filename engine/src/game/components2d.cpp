@@ -1,4 +1,5 @@
 #include "graphics/components2d.hpp"
+#include "graphics/Color.hpp"
 #include <utility>
 
 namespace components2d {
@@ -139,8 +140,8 @@ void Rect::reset_dirty()
 
 // ----- Circle -----
 
-Circle::Circle(float radius, renderer::ObjectRenderId render_handle)
-    : _radius(radius), _render_handle(render_handle)
+Circle::Circle(float radius, renderer::Color color)
+    : _radius(radius), _color(color)
 {
 }
 
@@ -155,16 +156,16 @@ void Circle::set_radius(float radius)
     _is_dirty = true;
 }
 
-renderer::ObjectRenderId Circle::get_render_handle() const
-{
-    return _render_handle;
-}
+// renderer::ObjectRenderId Circle::get_render_handle() const
+// {
+//     return _render_handle;
+// }
 
-void Circle::set_render_handle(renderer::ObjectRenderId handle)
-{
-    _render_handle = handle;
-    _is_dirty = true;
-}
+// void Circle::set_render_handle(renderer::ObjectRenderId handle)
+// {
+//     _render_handle = handle;
+//     _is_dirty = true;
+// }
 
 renderer::Color Circle::get_color() const
 {

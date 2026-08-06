@@ -5,18 +5,18 @@ GameTime::GameTime()
     previousTime = std::chrono::steady_clock::now();
 }
 
-void GameTime::Tick()
+void GameTime::tick()
 {
     auto currentTime = std::chrono::steady_clock::now();
 
-    deltaTime = std::chrono::duration<float>(
+    _delta_time = std::chrono::duration<float>(
         currentTime - previousTime
     ).count();
 
     previousTime = currentTime;
 }
 
-float GameTime::DeltaTime() const
+float GameTime::delta_time() const
 {
-    return deltaTime;
+    return _delta_time;
 }

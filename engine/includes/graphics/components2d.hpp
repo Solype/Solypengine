@@ -72,14 +72,14 @@ private:
 class Circle {
 public:
     Circle();
-    Circle(float radius, renderer::ObjectRenderId render_handle);
+    Circle(float radius, renderer::Color color = renderer::Color::White);
     ~Circle() = default;
 
     float get_radius() const;
     void set_radius(float radius);
 
-    renderer::ObjectRenderId get_render_handle() const;
-    void set_render_handle(renderer::ObjectRenderId handle);
+    // renderer::ObjectRenderId get_render_handle() const;
+    // void set_render_handle(renderer::ObjectRenderId handle);
 
     renderer::Color get_color() const;
     void set_color(renderer::Color color);
@@ -92,8 +92,8 @@ public:
 
 private:
     float _radius = 16.f;
-    renderer::ObjectRenderId _render_handle;
-    renderer::Color _color = renderer::Color::White;
+    // renderer::ObjectRenderId _render_handle;
+    renderer::Color _color;
     int _layer = 0;
     bool _is_dirty = true;
 };

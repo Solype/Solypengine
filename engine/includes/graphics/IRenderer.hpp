@@ -12,6 +12,10 @@ public:
     virtual ~IRenderer() = default;
 
     // --- Render cycling ---
+    //
+    virtual void init_window(int width, int height, const std::string& title) = 0;
+    virtual void close_window() = 0;
+    virtual bool should_close() const = 0;
     virtual std::unique_ptr<ecs::ISystem> get_render_system() const = 0;
 
     // --- Loading assets ---
