@@ -1,5 +1,8 @@
 #include "Core.hpp"
 #include "ecs/Entity.hpp"
+#include "graphics/Color.hpp"
+#include "graphics/components2d.hpp"
+#include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "nativesytems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
@@ -41,6 +44,11 @@ void Core::run()
     ecs::registry reg;
     reg.register_component<ecs::GlobalTransform>();
     reg.register_component<ecs::Transform>();
+    reg.register_component<components2d::Sprite>();
+    reg.register_component<components2d::Text>();
+    reg.register_component<components2d::Visibility>();
+    reg.register_component<components2d::Circle>();
+    reg.register_component<components2d::Rect>();
 
 
     ecs::entity child1 = reg.create_entity();
@@ -54,20 +62,35 @@ void Core::run()
     reg.emplace_component<ecs::Transform>(parent);
     reg.emplace_component<ecs::Transform>(child1);
     reg.emplace_component<ecs::Transform>(child2);
-    reg.get_components<ecs::Transform>()[parent]->set_local_position({0.f, 0.f, 0.f});
-    reg.get_components<ecs::Transform>()[child1]->set_local_position({2.f, 0.f, 0.f});
-    reg.get_components<ecs::Transform>()[child2]->set_local_position({0.f, 1.f, 0.f});
+    reg.get_components<ecs::Transform>()[parent]->set_local_position({100.f, 100.f, 100.f});
+    reg.get_components<ecs::Transform>()[child1]->set_local_position({60.f, 0.f, 0.f});
+    reg.get_components<ecs::Transform>()[child2]->set_local_position({0.f, 30.f, 0.f});
+    reg.emplace_component<components2d::Circle>(child1, 8, renderer::Color::Green);
+    reg.emplace_component<components2d::Circle>(child2, 6, renderer::Color::Blue);
+    reg.emplace_component<components2d::Circle>(parent, 10, renderer::Color::Red);
 
-    InitWindow(1280, 720, "Engine");
-    GameTime time;
+    renderer::RaylibRenderer my_renderer;
+    auto render_system = my_renderer.get_render_system();
     TransformSystem transformSystem;
+    GameTime time;
+
+    my_renderer.init_window(1280, 720, "Engine");
+    while (!my_renderer.should_close()) {
+        time.tick();
+        float dt = time.delta_time();
+        ecs::SystemContext ctx(reg);
+        transformSystem.run(dt, ctx);
+        render_system->run(dt, ctx);
+    }
+
+    return;
 
     const float speed = 3.0f;
 
     while (!WindowShouldClose())
     {
-        time.Tick();
-        float dt = time.DeltaTime();
+        time.tick();
+        float dt = time.delta_time();
 
         {
             Vec3 pos = reg.get_components<ecs::Transform>()[parent]->get_local_position();

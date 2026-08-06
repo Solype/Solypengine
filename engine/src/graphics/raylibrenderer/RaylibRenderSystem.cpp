@@ -1,3 +1,4 @@
+#include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
 #include "graphics/components2d.hpp"
@@ -12,8 +13,21 @@ RaylibRenderSystem::RaylibRenderSystem(RaylibRenderer const& renderer)
 {
 }
 
+inline ::Color to_raylib_color(renderer::Color const& c)
+{
+    return ::Color{
+        static_cast<unsigned char>(c.r() * 255.f),
+        static_cast<unsigned char>(c.g() * 255.f),
+        static_cast<unsigned char>(c.b() * 255.f),
+        static_cast<unsigned char>(c.a() * 255.f)
+    };
+}
+
 void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
 {
+    BeginDrawing();
+    ClearBackground(::BLACK);
+
     // --- Rects ---
     for (auto [entity, rect] : sys_con.query<components2d::Rect>())
     {
@@ -21,7 +35,7 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
 
         Vector2 size = { rect.get_size().x, rect.get_size().y };
         Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
-        ::Color color = static_cast<::Color>(rect.get_color().to_rgba8());
+        ::Color color = to_raylib_color(rect.get_color());
 
         DrawRectangleV(pos, size, color);
     }
@@ -33,7 +47,7 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
 
         Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
         auto c = circle.get_color();
-        ::Color color = static_cast<::Color>(circle.get_color().to_rgba8());
+        ::Color color = to_raylib_color(circle.get_color());
 
         DrawCircleV(pos, circle.get_radius(), color);
     }
@@ -48,7 +62,7 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
 
         Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
         Vector2 origin = { sprite.get_origin().x, sprite.get_origin().y };
-        ::Color tint = static_cast<::Color>(sprite.get_tint().to_rgba8());
+        ::Color tint = to_raylib_color(sprite.get_tint());
 
         DrawTextureEx(*tex, pos, 0.0f, 1.0f, tint);
         (void)origin; // à intégrer selon le système de rotation/scale voulu
@@ -61,13 +75,14 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
 
         const Font* font = _renderer.get_font(text.get_font());
         Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
-        ::Color c = static_cast<::Color>(text.get_color().to_rgba8());
+        ::Color c = to_raylib_color(text.get_color());
 
         if (font)
             DrawTextEx(*font, text.get_content().c_str(), pos, text.get_size(), 1.0f, c);
         else
             DrawText(text.get_content().c_str(), (int)pos.x, (int)pos.y, (int)text.get_size(), c);
     }
+    EndDrawing();
 }
 
 }

@@ -8,12 +8,12 @@ public:
     GameTime();
     ~GameTime() = default;
 
-    void Tick();
+    void tick();
 
-    float DeltaTime() const;
+    float delta_time() const;
 
 private:
-    float deltaTime = 0.0f;
+    float _delta_time = 0.0f;
 
     std::chrono::steady_clock::time_point previousTime;
 };

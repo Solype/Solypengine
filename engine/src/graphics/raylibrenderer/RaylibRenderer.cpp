@@ -77,4 +77,19 @@ void RaylibRenderer::unload_all()
     _shaders.clear();
 }
 
+void RaylibRenderer::init_window(int width, int height, const std::string& title)
+{
+    InitWindow(width, height, title.c_str());
+}
+
+void RaylibRenderer::close_window()
+{
+    CloseWindow();
+}
+
+bool RaylibRenderer::should_close() const
+{
+    return WindowShouldClose();
+}
+
 } // namespace renderer
