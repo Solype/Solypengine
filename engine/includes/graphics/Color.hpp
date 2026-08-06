@@ -1,7 +1,6 @@
 #pragma once
 
 #include "glm/ext/scalar_uint_sized.hpp"
-#include <cstring>
 #include <glm/glm.hpp>
 #include <cstdint>
 
