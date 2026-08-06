@@ -32,16 +32,4 @@ private:
     std::unordered_map<AssetId, Shader> _shaders;
 };
 
-
-class RaylibRenderSystem : public ecs::ISystem {
-public:
-    explicit RaylibRenderSystem(RaylibRenderer const& renderer);
-
-    void run(float dt, ecs::SystemContext& sys_con) override;
-
-private:
-    RaylibRenderer const& _renderer;
-};
-
-
 } // namespace renderer
