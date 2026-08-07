@@ -31,10 +31,13 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
     // --- Rects ---
     for (auto [entity, rect] : sys_con.query<components2d::Rect>())
     {
-        auto &global = sys_con.force_get<ecs::GlobalTransform>(entity);
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
 
         Vector2 size = { rect.get_size().x, rect.get_size().y };
-        Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
+        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
         ::Color color = to_raylib_color(rect.get_color());
 
         DrawRectangleV(pos, size, color);
@@ -43,9 +46,12 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
     // --- Circles ---
     for (auto [entity, circle] : sys_con.query<components2d::Circle>())
     {
-        auto &global = sys_con.force_get<ecs::GlobalTransform>(entity);
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
 
-        Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
+        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
         auto c = circle.get_color();
         ::Color color = to_raylib_color(circle.get_color());
 
@@ -55,12 +61,15 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
     // --- Sprites ---
     for (auto [entity, sprite] : sys_con.query<components2d::Sprite>())
     {
-        auto &global = sys_con.force_get<ecs::GlobalTransform>(entity);
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
 
         const Texture2D* tex = _renderer.get_texture(sprite.get_texture());
         if (!tex) continue;
 
-        Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
+        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
         Vector2 origin = { sprite.get_origin().x, sprite.get_origin().y };
         ::Color tint = to_raylib_color(sprite.get_tint());
 
@@ -71,10 +80,13 @@ void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
     // --- Text ---
     for (auto [entity, text] : sys_con.query<components2d::Text>())
     {
-        auto &global = sys_con.force_get<ecs::GlobalTransform>(entity);
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
 
         const Font* font = _renderer.get_font(text.get_font());
-        Vector2 pos = { global.matrix[3][0], global.matrix[3][1] };
+        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
         ::Color c = to_raylib_color(text.get_color());
 
         if (font)

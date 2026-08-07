@@ -1,5 +1,9 @@
 #include "ecs/Registry.hpp"
+#include "ecs/Entity.hpp"
 #include "ecs/SystemContext.hpp"
+#include <cstddef>
+#include <cstdio>
+#include <mutex>
 
 ecs::entity ecs::registry::create_entity()
 {
@@ -12,6 +16,13 @@ ecs::entity ecs::registry::create_entity()
     std::size_t entity = *this->_unused_entities.begin();
     this->_unused_entities.erase(this->_unused_entities.begin());
     return this->entity_from_index(entity);
+}
+
+ecs::entity ecs::registry::reserve_entity()
+{
+    std::lock_guard<std::mutex>lock(this->_entity_stack_mutex);
+    auto e = create_entity();
+    return e;
 }
 
 ecs::entity ecs::registry::entity_from_index(std::size_t idx)
@@ -51,4 +62,16 @@ void ecs::registry::run_systems(float delta_time)
             sys->run(delta_time, syscon);
         }
     }
+    syscon.command().flush();
+}
+
+bool ecs::registry::is_entity_valid(ecs::entity const &e) const
+{
+    if (e >= this->_total_entity_count) {
+        return false;
+    }
+    if (this->_unused_entities.find(e) == this->_unused_entities.end()) {
+        return true;
+    }
+    return false;
 }

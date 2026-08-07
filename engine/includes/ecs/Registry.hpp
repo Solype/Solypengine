@@ -3,6 +3,7 @@
 #include "SparseArray.hpp"
 #include "Entity.hpp"
 #include "ISystem.hpp"
+#include <mutex>
 #include <unordered_map>
 #include <memory>
 #include <any>
@@ -27,7 +28,9 @@ class registry {
         sparse_array<Component> const &get_components() const;
 
         entity create_entity();
+        entity reserve_entity();
         entity entity_from_index(std::size_t idx);
+        bool is_entity_valid(entity const &e) const;
 
         void delete_entity(entity const &e);
 
@@ -68,6 +71,7 @@ class registry {
         using destructor_t = std::function<void(registry &, entity const &)>;
         std::unordered_map<std::type_index, destructor_t> _destructors;
 
+        std::mutex _entity_stack_mutex;
         std::set<entity> _unused_entities;
         std::size_t _total_entity_count = 0;
 
