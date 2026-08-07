@@ -16,7 +16,8 @@ sparse_array<Component> &ecs::registry::register_component()
             if (array.size() <= e) {
                 return;
             }
-            if (auto& optional_component = array[e]; optional_component.has_value()) {
+            auto& optional_component = array[e];
+            if (optional_component.has_value()) {
                 optional_component.reset();
             }
         };

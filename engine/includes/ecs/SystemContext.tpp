@@ -1,34 +1,14 @@
 #pragma once
-#include <optional>
+// #include <optional>
+// #include <stdexcept>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "Registry.hpp"
 #include "SystemContext.hpp"
 #include "Query.hpp"
-#include "ecs/Entity.hpp"
-
-template<typename T>
-bool ecs::Resource<T>::is_valid() const
-{
-    return this->_resource != nullptr;
-}
-
-template<typename T>
-ecs::Resource<T>::Resource(T*data):
-    _resource(data)
-{}
-
-template<typename T>
-T* ecs::Resource<T>::get()
-{
-    return this->_resource;
-}
-
-template<typename T>
-const T* ecs::Resource<T>::get() const
-{
-    return this->_resource;
-}
+// #include "ecs/Entity.hpp"
 
 template<typename... Components>
 ecs::Query<Components...> ecs::SystemContext::query()
@@ -39,28 +19,26 @@ ecs::Query<Components...> ecs::SystemContext::query()
 template<typename T>
 ecs::Resource<T> ecs::SystemContext::resource()
 {
+    return _registry.resource<T>();
+}
+
+template<typename T>
+const ecs::Resource<T> ecs::SystemContext::resource() const
+{
+    return  _registry.resource<T>();
+}
+
+template<typename T, typename... Args>
+ecs::Resource<T> ecs::SystemContext::add_resource(Args &&...args)
+{
+    return ecs::Resource<T>(&_registry.emplace_resource<T>(std::forward<Args>(args)...));
 }
 
 template<typename T>
 std::optional<T>& ecs::SystemContext::get(ecs::entity e)
 {
-    return this->_registry.get_components<T>()[e];
-}
-
-template<typename T, typename... Args>
-T& ecs::SystemContext::add(ecs::entity e, Args &&...p)
-{
-    return this->_registry.emplace_component<T>(e, std::forward<Args>(p)...);
-}
-
-template<typename T>
-T& ecs::SystemContext::force_get(ecs::entity e)
-{
-    auto &opt = this->get<T>(e);
-
-    if (!opt) {
-        return this->add<T>(e);
-    } else {
-        return *opt;
+    if (!_registry.is_entity_valid(e)) {
+        throw std::runtime_error("You are trying to get component of a non valid enity " + std::to_string(static_cast<size_t>(e)));
     }
+    return this->_registry.get_components<T>()[e];
 }
