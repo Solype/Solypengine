@@ -1,5 +1,6 @@
 #include "Core.hpp"
 #include "ecs/Entity.hpp"
+#include "ecs/SystemContext.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
@@ -10,6 +11,8 @@
 #include "ecs/Registry.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
+#include "ecs/SystemRunner.hpp"
+#include "ecs/SystemManager.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -59,8 +62,33 @@ void Core::register_native_systems()
     _reg.add_system(std::make_unique<TransformSystem>());
 }
 
+#include "ecs/TestSystems.hpp"
+
 void Core::run()
 {
+    ecs::SystemManager manager;
+    ecs::SystemRunner runner(manager);
+
+    auto id1 = manager.add_system(std::make_unique<test::DummySystem>("Dummy1", 2));
+    auto id2 = manager.add_system(std::make_unique<test::DummySystem>("Dummy2", 2));
+    auto id3 = manager.add_system(std::make_unique<test::DummySystem>("Dummy3", 2));
+    auto id4 = manager.add_system(std::make_unique<test::DummySystem>("Dummy4", 2));
+    auto id5 = manager.add_system(std::make_unique<test::DummySystem>("Dummy5", 2));
+    auto id6 = manager.add_system(std::make_unique<test::DummySystem>("Dummy6", 2));
+
+    id1.add_to_group("grp1");
+    id2.add_to_group("grp1");
+    id3.add_to_group("grp2");
+    id4.add_to_group("grp2");
+
+    auto grp1 = manager.declare_group("grp1");
+    auto grp2 = manager.declare_group("grp2");
+
+    grp1.depends_on(grp2);
+
+    ecs::SystemContext syscon(_reg);
+    runner.run(10, syscon);
+    return;
     register_native_components();
     register_native_systems();
 
