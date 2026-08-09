@@ -1,7 +1,9 @@
 #pragma once
 
 #include <memory>
+#include <unordered_set>
 #include <string>
+#include <typeindex>
 #include <vector>
 #include <variant>
 #include <unordered_map>
@@ -29,6 +31,7 @@ public:
         bool is_enabled() const;
         void add_to_group(std::string const& groupname);
         void remove_from_group();
+        void add_component_dependency(std::type_index type);
 
     private:
         friend class SystemManager;
@@ -58,7 +61,7 @@ public:
 
     SystemManager() = default;
 
-    SystemId add_system(std::unique_ptr<ISystem> sys);
+    SystemId add_system(system sys);
     SystemId add_system(std::unique_ptr<ISystem> sys, std::string const& groupname);
 
     GroupSystemId declare_group(std::string const& name);
@@ -69,6 +72,7 @@ private:
     friend class SystemId;
     friend class GroupSystemId;
     friend class SystemRunner;
+
     // Generic reference to a node graph : either an isolated
     // syste (ISystem*), or a full group (groupname).
     struct NodeRef {
@@ -83,6 +87,7 @@ private:
         std::optional<std::string> groupname;
         std::vector<NodeRef> depends_on; // previous (system or group)
         std::vector<NodeRef> relying;    // next (system ou group)
+        std::unordered_set<std::type_index> components_needed;
     };
 
     struct GroupInfo {
@@ -107,7 +112,7 @@ private:
     void remove_from_independant_pool(NodeRef);
 
     std::vector<NodeRef> _independant_elems;
-    std::vector<std::unique_ptr<ISystem>> _all_systems;
+    std::vector<system> _all_systems;
     std::unordered_map<ISystem*, SystemInfo> _system_info;
     std::unordered_map<std::string, GroupInfo> _group_infos;
 };

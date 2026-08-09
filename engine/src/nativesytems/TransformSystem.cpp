@@ -1,10 +1,9 @@
 #include "nativesytems/TransformSystem.hpp"
 #include "game/Transform.hpp"
 #include "game/GlobalTransform.hpp"
-#include "ecs/SystemContext.hpp"
 #include <unordered_set>
 
-void TransformSystem::run(float, ecs::SystemContext& sys_con)
+void TransformSystem::execute(float, ecs::SystemAccessor<ecs::GlobalTransform, ecs::Transform> sys_con)
 {
     std::unordered_set<ecs::entity> updated_this_frame;
 
@@ -14,7 +13,7 @@ void TransformSystem::run(float, ecs::SystemContext& sys_con)
         ecs::GlobalTransform to_insert;
         ecs::GlobalTransform &global = (opt) ? *opt : to_insert;
 
-        bool has_parent = static_cast<bool>(global._parent) && sys_con.is_valid(global._parent.value());
+        bool has_parent = static_cast<bool>(global._parent) && sys_con.is_entity_valid(global._parent.value());
         bool parent_updated = has_parent && updated_this_frame.count(*global._parent) > 0;
 
         if (local.is_dirty() || parent_updated)

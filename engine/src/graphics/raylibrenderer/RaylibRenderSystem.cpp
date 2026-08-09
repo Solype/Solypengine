@@ -1,9 +1,9 @@
+#include "ecs/SystemAccessor.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
 #include "graphics/components2d.hpp"
 #include "game/GlobalTransform.hpp"
-#include "ecs/SystemContext.hpp"
 #include "raylib.h"
 
 namespace renderer {
@@ -23,7 +23,10 @@ inline ::Color to_raylib_color(renderer::Color const& c)
     };
 }
 
-void RaylibRenderSystem::run(float, ecs::SystemContext& sys_con)
+void RaylibRenderSystem::execute(float, ecs::SystemAccessor
+    <
+        components2d::Rect, ecs::GlobalTransform, components2d::Circle, components2d::Sprite, components2d::Text
+    > sys_con)
 {
     BeginDrawing();
     ClearBackground(::BLACK);

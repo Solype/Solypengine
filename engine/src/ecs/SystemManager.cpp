@@ -74,7 +74,7 @@ SysId Manager::add_system(std::unique_ptr<ISystem> sys)
 {
     ISystem* raw = sys.get();
     this->_all_systems.push_back(std::move(sys));
-    this->_system_info[raw] = SystemInfo{};
+    this->_system_info[raw] = SystemInfo{.components_needed = raw->get_dependencies() };
     this->add_to_independant_pool(Manager::NodeRef {.node = raw});
     return SysId(this, raw);
 }
