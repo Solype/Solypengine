@@ -2,10 +2,9 @@
 
 #include "Query.hpp"
 #include "Registry.hpp"
-// #include "ecs/Entity.hpp"
 #include "Command.hpp"
 #include "Resource.hpp"
-// #include <optional>
+#include "ecs/Entity.hpp"
 
 namespace ecs {
 
@@ -22,9 +21,9 @@ namespace ecs {
 
         // Get a compoenent of a specific entity
         template<typename T>
-        std::optional<T>& get(ecs::entity);
-        bool is_valid(ecs::entity e);
+        std::optional<T>& get(ecs::entity) ;
 
+        bool is_valid(ecs::entity e);
 
         // --- Resource --- //
         template<typename T>
@@ -33,8 +32,6 @@ namespace ecs {
         const Resource<T> resource() const;
         template<typename T, typename... Args>
         Resource<T> add_resource(Args &&...);
-
-        // Commands commands();
 
     private:
         registry& _registry;

@@ -1,6 +1,4 @@
 #pragma once
-// #include <optional>
-// #include <stdexcept>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -8,7 +6,6 @@
 #include "Registry.hpp"
 #include "SystemContext.hpp"
 #include "Query.hpp"
-// #include "ecs/Entity.hpp"
 
 template<typename... Components>
 ecs::Query<Components...> ecs::SystemContext::query()
