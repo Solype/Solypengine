@@ -69,12 +69,12 @@ void Core::run()
     ecs::SystemManager manager;
     ecs::SystemRunner runner(manager);
 
-    auto id1 = manager.add_system(std::make_unique<test::DummySystem>("Dummy1", 2));
-    auto id2 = manager.add_system(std::make_unique<test::DummySystem>("Dummy2", 2));
-    auto id3 = manager.add_system(std::make_unique<test::DummySystem>("Dummy3", 2));
-    auto id4 = manager.add_system(std::make_unique<test::DummySystem>("Dummy4", 2));
-    auto id5 = manager.add_system(std::make_unique<test::DummySystem>("Dummy5", 2));
-    auto id6 = manager.add_system(std::make_unique<test::DummySystem>("Dummy6", 2));
+    auto id1 = manager.add_system(std::make_unique<test::DummySystem>("Dummy1", 2000));
+    auto id2 = manager.add_system(std::make_unique<test::DummySystem>("Dummy2", 2000));
+    auto id3 = manager.add_system(std::make_unique<test::DummySystem>("Dummy3", 2000));
+    auto id4 = manager.add_system(std::make_unique<test::DummySystem>("Dummy4", 2000));
+    auto id5 = manager.add_system(std::make_unique<test::DummySystem>("Dummy5", 2000));
+    auto id6 = manager.add_system(std::make_unique<test::DummySystem>("Dummy6", 2000));
 
     id1.add_to_group("grp1");
     id2.add_to_group("grp1");

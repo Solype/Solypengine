@@ -11,9 +11,11 @@ template<typename ...Components>
 class BaseSystem : public ecs::ISystem
 {
 public:
+    using Accessor = SystemAccessor<Components...>;
+
     void run(float dt, SystemContext &sys_con) override;
     std::unordered_set<std::type_index> get_dependencies(void) override;
-    virtual void execute(float dt, SystemAccessor<Components...>) = 0;
+    virtual void execute(float dt, Accessor) = 0;
 };
 
 }

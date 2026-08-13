@@ -2,6 +2,7 @@
 #include "ecs/SystemAccessor.hpp"
 #include <iostream>
 #include <string>
+#include <thread>
 
 namespace test {
 
@@ -19,9 +20,10 @@ public:
     {
         (void)dt;
         (void)sys_con;
-
-        // if (_fakeWorkMs > 0)
-        //     std::this_thread::sleep_for(std::chrono::milliseconds(_fakeWorkMs));
+        if (_fakeWorkMs > 0) {
+            std::cout << "going to sleep for " << _fakeWorkMs << "ms" <<  std::endl;
+            std::this_thread::sleep_for(std::chrono::milliseconds(_fakeWorkMs));
+        }
 
         std::cout << "[run] " << _name << std::endl;
     }

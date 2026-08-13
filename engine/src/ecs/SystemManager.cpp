@@ -76,7 +76,26 @@ SysId Manager::add_system(std::unique_ptr<ISystem> sys)
     this->_all_systems.push_back(std::move(sys));
     this->_system_info[raw] = SystemInfo{.components_needed = raw->get_dependencies() };
     this->add_to_independant_pool(Manager::NodeRef {.node = raw});
-    return SysId(this, raw);
+    SysId id = SysId(this, raw);
+    auto my_deps = raw->get_dependencies();
+
+    for (auto& [otherPtr, otherInfo] : _system_info)
+    {
+        if (otherPtr == raw)
+            continue;
+
+        auto other_deps = otherPtr->get_dependencies();
+        bool conflict = std::any_of(my_deps.begin(), my_deps.end(), [&](std::type_index t)
+        {
+            return std::find(other_deps.begin(), other_deps.end(), t) != other_deps.end();
+        });
+
+        if (conflict) {
+            id.depends_on(SystemId(this, otherPtr));
+        }
+    }
+
+    return id;
 }
 
 SysId Manager::add_system(std::unique_ptr<ISystem> sys, std::string const& groupname)
