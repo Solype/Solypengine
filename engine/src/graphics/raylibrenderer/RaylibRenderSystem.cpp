@@ -1,4 +1,3 @@
-#include "ecs/SystemAccessor.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
@@ -23,10 +22,7 @@ inline ::Color to_raylib_color(renderer::Color const& c)
     };
 }
 
-void RaylibRenderSystem::execute(float, ecs::SystemAccessor
-    <
-        components2d::Rect, ecs::GlobalTransform, components2d::Circle, components2d::Sprite, components2d::Text
-    > sys_con)
+void RaylibRenderSystem::execute(float, Accessor sys_con)
 {
     BeginDrawing();
     ClearBackground(::BLACK);

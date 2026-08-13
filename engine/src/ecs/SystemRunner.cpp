@@ -1,5 +1,9 @@
 #include "ecs/SystemRunner.hpp"
 #include "ecs/ISystem.hpp"
+#include "ecs/SystemManager.hpp"
+#include <cstddef>
+#include <mutex>
+#include <unordered_map>
 #include <variant>
 
 namespace ecs {
@@ -30,7 +34,7 @@ std::size_t SystemRunner::count_active_deps(SystemManager::NodeRef const& node) 
         for (auto const& dep : info.depends_on)
             if (is_node_active(dep))
                 ++count;
-        if (info.groupname) // dépendance implicite envers le démarrage du groupe
+        if (info.groupname) // implicit dependency with the group
             ++count;
     } else {
         auto const& info = _manager._group_infos.at(std::get<std::string>(node.node));
@@ -42,31 +46,6 @@ std::size_t SystemRunner::count_active_deps(SystemManager::NodeRef const& node) 
     return count;
 }
 
-std::size_t& SystemRunner::get_or_init_counter(SystemManager::NodeRef const& node)
-{
-    auto it = _depCounter.find(node);
-    if (it != _depCounter.end())
-        return it->second;
-
-    auto [inserted, _] = _depCounter.emplace(node, count_active_deps(node));
-    return inserted->second;
-}
-
-std::size_t& SystemRunner::group_members_remaining(std::string const& name)
-{
-    auto it = _groupMembersRemaining.find(name);
-    if (it != _groupMembersRemaining.end())
-        return it->second;
-
-    std::size_t members = 0;
-    auto const& info = _manager._group_infos.at(name);
-    for (ISystem* sys : info.systems)
-        if (is_node_active(SystemManager::NodeRef{ .node = sys }))
-            ++members;
-
-    auto [inserted, ok] = _groupMembersRemaining.emplace(name, members);
-    return inserted->second;
-}
 
 void SystemRunner::notify_relying(std::vector<SystemManager::NodeRef> const& relying)
 {
@@ -74,11 +53,23 @@ void SystemRunner::notify_relying(std::vector<SystemManager::NodeRef> const& rel
     {
         if (!is_node_active(target))
             continue;
+        decrease_dep(target);
+    }
+}
 
-        std::size_t& count = get_or_init_counter(target); // initialise à la volée si pas encore vu
-        if (count > 0 && --count == 0) {
-            _ready.push_front(target);
+void SystemRunner::decrease_dep(SystemManager::NodeRef const &node)
+{
+    bool must_push_to_stack = false;
+    {
+        std::scoped_lock<std::mutex> lock(this->_dep_counter_mutex);
+        size_t &count = this->_dep_counter.at(node);
+        if (count > 0 && --count == 0ul){
+            must_push_to_stack = true;
         }
+    }
+    if (must_push_to_stack) {
+        std::scoped_lock<std::mutex> lock(this->_ready_mut);
+        this->_ready.push_front(node);
     }
 }
 
@@ -91,19 +82,16 @@ void SystemRunner::execute_node(SystemManager::NodeRef const& node, float dt, Sy
     }
 
     auto const& name = std::get<std::string>(node.node);
-    auto const& info = _manager._group_infos.at(name);
+    auto const& info = this->_manager._group_infos.at(name);
 
     bool hasActiveMember = false;
     for (ISystem* sys : info.systems)
     {
-        SystemManager::NodeRef sysRef{ .node = sys };
-        if (!is_node_active(sysRef))
+        SystemManager::NodeRef sys_node{ .node = sys };
+        if (!is_node_active(sys_node))
             continue;
         hasActiveMember = true;
-
-        std::size_t& count = get_or_init_counter(sysRef);
-        if (count > 0 && --count == 0)
-            _ready.push_front(sysRef);
+        decrease_dep(sys_node);
     }
 
     if (!hasActiveMember) // groupe vide/inactif : considéré fini immédiatement
@@ -117,8 +105,8 @@ void SystemRunner::finish_system(ISystem* sys)
     notify_relying(info.relying);
 
     if (info.groupname) {
-        std::size_t& remaining = group_members_remaining(*info.groupname);
-        if (remaining > 0 && --remaining == 0)
+        size_t& remaining = this->_group_members_remaining.at(*info.groupname);
+        if (remaining > 0 && --remaining == 0ul)
         {
             auto const& grpInfo = _manager._group_infos.at(*info.groupname);
             notify_relying(grpInfo.relying);
@@ -126,23 +114,65 @@ void SystemRunner::finish_system(ISystem* sys)
     }
 }
 
+void SystemRunner::mark_dirty()
+{
+    _dirty = true;
+}
+
+void SystemRunner::init_counters()
+{
+    if (!_dirty)
+        return; // nothing to compute, the config did not changed since the last computation
+
+    _dep_counter_ref.clear();
+    _group_members_ref.clear();
+
+    for (auto const& [sys, info] : _manager._system_info)
+    {
+        SystemManager::NodeRef ref{ .node = sys };
+        if (!is_node_active(ref))
+            continue;
+        _dep_counter_ref.emplace(ref, count_active_deps(ref));
+    }
+
+    for (auto const& [name, info] : _manager._group_infos)
+    {
+        SystemManager::NodeRef ref{ .node = name };
+        if (!is_node_active(ref))
+            continue;
+        _dep_counter_ref.emplace(ref, count_active_deps(ref));
+
+        std::size_t members = 0;
+        for (ISystem* memberSys : info.systems)
+            if (is_node_active(SystemManager::NodeRef{ .node = memberSys }))
+                ++members;
+        _group_members_ref.emplace(name, members);
+    }
+
+    _dirty = false;
+}
+
 void SystemRunner::run(float dt, SystemContext& sys_con)
 {
-    _depCounter.clear();
-    _groupMembersRemaining.clear();
-    _ready.clear();
+    init_counters();
 
-    // Seed initial : uniquement les nœuds sans dépendance (racines).
-    // Leur compteur est implicitement 0 -- pas besoin de le calculer,
-    // count_active_deps() le confirmerait de toute façon.
-    for (auto const& ref : _manager._independant_elems)
-        if (is_node_active(ref))
-            _ready.push_front(ref);
+    _dep_counter = _dep_counter_ref;
+    _group_members_remaining = _group_members_ref;
 
-    while (!_ready.empty()) {
+    {
+        std::scoped_lock<std::mutex> lock(this->_ready_mut);
+        this->_ready.clear();
+        for (auto const& ref : this->_manager._independant_elems)
+            if (this->is_node_active(ref))
+                this->_ready.push_front(ref);
+    }
+
+
+    while (!_ready.empty())
+    {
         SystemManager::NodeRef node = _ready.back();
-        _ready.pop_back();
-        execute_node(node, dt, sys_con);
+        this->_ready.pop_back();
+        this->execute_node(node, dt, sys_con);
     }
 }
 

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <list>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 #include "ecs/SystemManager.hpp"
@@ -14,24 +16,34 @@ public:
     void run(float dt, SystemContext& sys_con);
 
 private:
-    // Calcule (si pas déjà fait) le nombre de dépendances actives d'un
-    // nœud, et le met en cache. Appelé paresseusement, seulement quand
-    // le nœud est rencontré pour la première fois.
-    std::size_t& get_or_init_counter(SystemManager::NodeRef const& node);
 
     void execute_node(SystemManager::NodeRef const& node, float dt, SystemContext& sys_con);
     void finish_system(ISystem* sys);
     void notify_relying(std::vector<SystemManager::NodeRef> const& relying);
+    void decrease_dep(SystemManager::NodeRef const &node);
 
     bool is_node_active(SystemManager::NodeRef const& ref) const;
+
     std::size_t count_active_deps(SystemManager::NodeRef const& node) const;
-    std::size_t& group_members_remaining(std::string const& name);
 
     SystemManager& _manager;
 
-    std::unordered_map<SystemManager::NodeRef, std::size_t> _depCounter;      // dépendances restantes, initialisé à la volée
-    std::unordered_map<std::string, std::size_t> _groupMembersRemaining;      // membres restants, initialisé à la volée
+    std::mutex _dep_counter_mutex;
+    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter;      // remaining dependancies
+    std::mutex _grpmem_mutex;
+    std::unordered_map<std::string, std::size_t> _group_members_remaining;      // remaining members
 
+
+    // --- CACHE --- //
+    void init_counters();      // do nothing if not dirty
+    void mark_dirty();          // to call when the manager is changed
+
+
+    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter_ref; // ref, cached
+    std::unordered_map<std::string, std::size_t> _group_members_ref;          // ref, cached
+    bool _dirty = true;
+
+    std::mutex _ready_mut;
     std::list<SystemManager::NodeRef> _ready;
 };
 
