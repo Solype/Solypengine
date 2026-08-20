@@ -9,8 +9,3 @@ bool ecs::SystemContext::is_valid(ecs::entity e)
 {
     return _registry.is_entity_valid(e);
 }
-
-ecs::Command &ecs::SystemContext::command()
-{
-    return _command;
-}

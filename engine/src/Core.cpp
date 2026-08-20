@@ -1,4 +1,5 @@
 #include "Core.hpp"
+#include "ecs/Command.hpp"
 #include "ecs/Entity.hpp"
 #include "ecs/SystemContext.hpp"
 #include "graphics/Color.hpp"
@@ -87,7 +88,8 @@ void Core::run()
     grp1.depends_on(grp2);
 
     ecs::SystemContext syscon(_reg);
-    runner.run(10, syscon);
+    ecs::Command command(_reg);
+    runner.run(10, syscon, command);
     return;
     register_native_components();
     register_native_systems();

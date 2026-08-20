@@ -11,7 +11,7 @@ std::unique_ptr<GameInterface> starter()
 
 class MySys : public ecs::ISystem
 {
-    void run(float deltatime, ecs::SystemContext &syscon) override
+    void run(float deltatime, ecs::SystemContext &syscon, ecs::Command &command) override
     {
         printf("bonjour !\n");
     }

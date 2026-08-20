@@ -56,13 +56,14 @@ void ecs::registry::remove_system(int id)
 void ecs::registry::run_systems(float delta_time)
 {
     SystemContext syscon(*this);
+    Command command(*this);
 
     for (auto &sys : this->_systems) {
         if (sys != nullptr) {
-            sys->run(delta_time, syscon);
+            sys->run(delta_time, syscon, command);
         }
     }
-    syscon.command().flush();
+    command.flush();
 }
 
 bool ecs::registry::is_entity_valid(ecs::entity const &e) const

@@ -1,11 +1,11 @@
 #pragma once
 
 #include "ecs/Entity.hpp"
-#include "ecs/Registry.hpp"
 #include <functional>
 #include <list>
 
 namespace ecs {
+class registry;
 
 class Command {
 public:

@@ -1,4 +1,5 @@
 #include "ecs/SystemRunner.hpp"
+#include "ecs/Command.hpp"
 #include "ecs/ISystem.hpp"
 #include "ecs/SystemManager.hpp"
 #include <cstddef>
@@ -73,10 +74,10 @@ void SystemRunner::decrease_dep(SystemManager::NodeRef const &node)
     }
 }
 
-void SystemRunner::execute_node(SystemManager::NodeRef const& node, float dt, SystemContext& sys_con)
+void SystemRunner::execute_node(SystemManager::NodeRef const& node, float dt, SystemContext& sys_con, Command &command)
 {
     if (auto sys = std::get_if<ISystem*>(&node.node)) {
-        (*sys)->run(dt, sys_con);
+        (*sys)->run(dt, sys_con, command);
         finish_system(*sys);
         return;
     }
@@ -152,7 +153,7 @@ void SystemRunner::init_counters()
     _dirty = false;
 }
 
-void SystemRunner::run(float dt, SystemContext& sys_con)
+void SystemRunner::run(float dt, SystemContext& sys_con, Command &command)
 {
     init_counters();
 
@@ -172,7 +173,7 @@ void SystemRunner::run(float dt, SystemContext& sys_con)
     {
         SystemManager::NodeRef node = _ready.back();
         this->_ready.pop_back();
-        this->execute_node(node, dt, sys_con);
+        this->execute_node(node, dt, sys_con, command);
     }
 }
 

@@ -66,7 +66,7 @@ public:
 
     GroupSystemId declare_group(std::string const& name);
 
-    void run(float dt, SystemContext& sys_con);
+    void run(float dt, SystemContext& sys_con, Command &command);
 
 private:
     friend class SystemId;

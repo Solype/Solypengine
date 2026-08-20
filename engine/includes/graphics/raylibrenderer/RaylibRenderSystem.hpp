@@ -1,6 +1,7 @@
 #pragma once
 #include "RaylibRenderer.hpp"
 #include "ecs/BaseSystem.hpp"
+#include "ecs/Command.hpp"
 #include "game/GlobalTransform.hpp"
 #include "graphics/components2d.hpp"
 
@@ -16,7 +17,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
 
 public:
     explicit RaylibRenderSystem(RaylibRenderer const& renderer);
-    void execute(float dt, Accessor sys_con) override;
+    void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
     RaylibRenderer const& _renderer;

@@ -1,4 +1,5 @@
 #include "ecs/SystemManager.hpp"
+#include "ecs/Command.hpp"
 #include "ecs/ISystem.hpp"
 #include "ecs/SystemContext.hpp"
 #include <algorithm>
@@ -17,7 +18,7 @@ struct WaitingGroups
     GrpId grp;
 };
 
-void Manager::run(float dt, SystemContext &sys_con)
+void Manager::run(float dt, SystemContext &sys_con, Command &command)
 {
     std::list<NodeRef> stack;
     std::list<WaitingGroups> grps;
@@ -27,13 +28,13 @@ void Manager::run(float dt, SystemContext &sys_con)
     }
     for (auto& elem : stack)
     {
-        std::visit([this, &stack, dt, &sys_con](auto&& node)
+        std::visit([this, &stack, dt, &sys_con, &command](auto&& node)
         {
             using SelfT = std::decay_t<decltype(node)>;
 
             if constexpr (std::is_same_v<SelfT, ISystem*>) {
                 if (is_system_enabled(node))
-                    node->run(dt, sys_con);
+                    node->run(dt, sys_con, command);
             } else {
                 auto it = _group_infos.find(node);
                 if (it == _group_infos.end() || !it->second.is_enabled)
@@ -41,7 +42,7 @@ void Manager::run(float dt, SystemContext &sys_con)
 
                 for (ISystem* sys : it->second.systems)
                     if (is_system_enabled(sys))
-                        sys->run(dt, sys_con);
+                        sys->run(dt, sys_con, command);
             }
         }, elem.node);
     }

@@ -1,3 +1,4 @@
+#include "ecs/Command.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
@@ -22,7 +23,7 @@ inline ::Color to_raylib_color(renderer::Color const& c)
     };
 }
 
-void RaylibRenderSystem::execute(float, Accessor sys_con)
+void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
     BeginDrawing();
     ClearBackground(::BLACK);
