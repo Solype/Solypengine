@@ -2,8 +2,8 @@
 
 #include <stdexcept>
 
-#include "Registry.hpp"
-#include "SparseArray.hpp"
+#include "../Registry.hpp"
+#include "../SparseArray.hpp"
 
 template <class Component>
 sparse_array<Component> &ecs::registry::register_component()

@@ -1,8 +1,6 @@
 #pragma once
-#include "Command.hpp"
-#include "ecs/Entity.hpp"
-#include "ecs/Registry.hpp"
-#include <cstdio>
+#include "../Command.hpp"
+#include "../Registry.hpp"
 
 template <typename... Components>
 ecs::entity ecs::Command::create_entity(Components &&...comps)

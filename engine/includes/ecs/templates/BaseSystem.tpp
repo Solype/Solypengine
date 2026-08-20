@@ -1,8 +1,6 @@
 #pragma once
-#include "BaseSystem.hpp"
+#include "../BaseSystem.hpp"
 #include "ecs/Command.hpp"
-#include <unordered_set>
-#include <typeindex>
 
 template<typename ...Components>
 void ecs::BaseSystem<Components...>::run(float dt, ecs::SystemContext &sys_con, Command &command)

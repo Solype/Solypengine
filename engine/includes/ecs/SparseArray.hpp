@@ -57,6 +57,6 @@ private:
 };
 
 // Inclusion des définitions de la classe template
-#include "SparseArray.tpp"
+#include "templates/SparseArray.tpp"
 
 #endif // SPARSE_ARRAY_HPP
