@@ -11,7 +11,9 @@ namespace ecs {
 
 SystemRunner::SystemRunner(SystemManager& manager)
     : _manager(manager)
-{}
+{
+    _threadpool.run();
+}
 
 bool SystemRunner::is_node_active(SystemManager::NodeRef const& ref) const
 {
@@ -43,22 +45,22 @@ std::size_t SystemRunner::count_active_deps(SystemManager::NodeRef const& node) 
             if (is_node_active(dep))
                 ++count;
     }
-
     return count;
 }
 
 
-void SystemRunner::notify_relying(std::vector<SystemManager::NodeRef> const& relying)
+void SystemRunner::notify_relying(std::vector<SystemManager::NodeRef> const& relying,
+    struct SysParameter &params)
 {
     for (auto const& target : relying)
     {
         if (!is_node_active(target))
             continue;
-        decrease_dep(target);
+        decrease_dep(target, params);
     }
 }
 
-void SystemRunner::decrease_dep(SystemManager::NodeRef const &node)
+void SystemRunner::decrease_dep(SystemManager::NodeRef const &node, struct SysParameter &params)
 {
     bool must_push_to_stack = false;
     {
@@ -69,16 +71,19 @@ void SystemRunner::decrease_dep(SystemManager::NodeRef const &node)
         }
     }
     if (must_push_to_stack) {
-        std::scoped_lock<std::mutex> lock(this->_ready_mut);
-        this->_ready.push_front(node);
+        this->_threadpool.add_task([this, &node, &params](){
+            this->execute_node(node, params);
+        });
+        // std::scoped_lock<std::mutex> lock(this->_ready_mut);
+        // this->_ready.push_front(node);
     }
 }
 
-void SystemRunner::execute_node(SystemManager::NodeRef const& node, float dt, SystemContext& sys_con, Command &command)
+void SystemRunner::execute_node(SystemManager::NodeRef const& node, struct SysParameter &params)
 {
     if (auto sys = std::get_if<ISystem*>(&node.node)) {
-        (*sys)->run(dt, sys_con, command);
-        finish_system(*sys);
+        (*sys)->run(params.dt, params.sys_con, params.command);
+        finish_system(*sys, params);
         return;
     }
 
@@ -92,25 +97,25 @@ void SystemRunner::execute_node(SystemManager::NodeRef const& node, float dt, Sy
         if (!is_node_active(sys_node))
             continue;
         hasActiveMember = true;
-        decrease_dep(sys_node);
+        decrease_dep(sys_node, params);
     }
 
     if (!hasActiveMember) // groupe vide/inactif : considéré fini immédiatement
-        notify_relying(info.relying);
+        notify_relying(info.relying, params);
 }
 
-void SystemRunner::finish_system(ISystem* sys)
+void SystemRunner::finish_system(ISystem* sys, struct SysParameter &params)
 {
     auto const& info = _manager._system_info.at(sys);
 
-    notify_relying(info.relying);
+    notify_relying(info.relying, params);
 
     if (info.groupname) {
         size_t& remaining = this->_group_members_remaining.at(*info.groupname);
         if (remaining > 0 && --remaining == 0ul)
         {
             auto const& grpInfo = _manager._group_infos.at(*info.groupname);
-            notify_relying(grpInfo.relying);
+            notify_relying(grpInfo.relying, params);
         }
     }
 }
@@ -123,21 +128,19 @@ void SystemRunner::mark_dirty()
 void SystemRunner::init_counters()
 {
     if (!_dirty)
-        return; // nothing to compute, the config did not changed since the last computation
+        return;
 
     _dep_counter_ref.clear();
     _group_members_ref.clear();
 
-    for (auto const& [sys, info] : _manager._system_info)
-    {
+    for (auto const& [sys, info] : _manager._system_info) {
         SystemManager::NodeRef ref{ .node = sys };
         if (!is_node_active(ref))
             continue;
         _dep_counter_ref.emplace(ref, count_active_deps(ref));
     }
 
-    for (auto const& [name, info] : _manager._group_infos)
-    {
+    for (auto const& [name, info] : _manager._group_infos) {
         SystemManager::NodeRef ref{ .node = name };
         if (!is_node_active(ref))
             continue;
@@ -157,24 +160,32 @@ void SystemRunner::run(float dt, SystemContext& sys_con, Command &command)
 {
     init_counters();
 
+    struct SysParameter params = SysParameter{ .dt = dt, .sys_con = sys_con,  .command = command };
+
     _dep_counter = _dep_counter_ref;
     _group_members_remaining = _group_members_ref;
 
     {
         std::scoped_lock<std::mutex> lock(this->_ready_mut);
         this->_ready.clear();
-        for (auto const& ref : this->_manager._independant_elems)
-            if (this->is_node_active(ref))
-                this->_ready.push_front(ref);
+        for (auto const& ref : this->_manager._independant_elems) {
+
+            if (this->is_node_active(ref)) {
+                // this->_ready.push_front(ref);
+                this->_threadpool.add_task([this, &ref, &params](){
+                    this->execute_node(ref, params);
+                });
+            }
+        }
     }
 
 
-    while (!_ready.empty())
-    {
-        SystemManager::NodeRef node = _ready.back();
-        this->_ready.pop_back();
-        this->execute_node(node, dt, sys_con, command);
-    }
+    // while (!_ready.empty())
+    // {
+    //     SystemManager::NodeRef node = _ready.back();
+    //     this->_ready.pop_back();
+    //     this->execute_node(node, params);
+    // }
 }
 
 }
