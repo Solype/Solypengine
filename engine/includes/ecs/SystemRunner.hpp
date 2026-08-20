@@ -7,21 +7,29 @@
 #include <vector>
 #include "ecs/Command.hpp"
 #include "ecs/SystemManager.hpp"
+#include "ecs/ThreadPool/ThreadPool.hpp"
 
 namespace ecs {
 
 class SystemRunner {
 public:
     explicit SystemRunner(SystemManager& manager);
+    ~SystemRunner() = default;
 
     void run(float dt, SystemContext& sys_con, Command &command);
 
 private:
 
-    void execute_node(SystemManager::NodeRef const& node, float dt, SystemContext& sys_con, Command &command);
-    void finish_system(ISystem* sys);
-    void notify_relying(std::vector<SystemManager::NodeRef> const& relying);
-    void decrease_dep(SystemManager::NodeRef const &node);
+    struct SysParameter {
+      float dt;
+      SystemContext &sys_con;
+      Command &command;
+    };
+
+    void execute_node(SystemManager::NodeRef const& node, struct SysParameter &params);
+    void finish_system(ISystem* sys, struct SysParameter &params);
+    void notify_relying(std::vector<SystemManager::NodeRef> const& relying, struct SysParameter &params);
+    void decrease_dep(SystemManager::NodeRef const &node, struct SysParameter &params);
 
     bool is_node_active(SystemManager::NodeRef const& ref) const;
 
@@ -46,6 +54,8 @@ private:
 
     std::mutex _ready_mut;
     std::list<SystemManager::NodeRef> _ready;
+
+    threadpool::ThreadPool _threadpool;
 };
 
 } // namespace ecs

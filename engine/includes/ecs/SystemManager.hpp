@@ -9,7 +9,6 @@
 #include <unordered_map>
 #include <optional>
 #include "ecs/ISystem.hpp"
-#include "ecs/SystemContext.hpp"
 
 namespace ecs {
 
@@ -65,8 +64,6 @@ public:
     SystemId add_system(std::unique_ptr<ISystem> sys, std::string const& groupname);
 
     GroupSystemId declare_group(std::string const& name);
-
-    void run(float dt, SystemContext& sys_con, Command &command);
 
 private:
     friend class SystemId;
