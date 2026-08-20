@@ -3,9 +3,9 @@
 #include <string>
 #include <utility>
 
-#include "Registry.hpp"
-#include "SystemContext.hpp"
-#include "Query.hpp"
+#include "../Registry.hpp"
+#include "../SystemContext.hpp"
+#include "../Query.hpp"
 
 template<typename... Components>
 ecs::Query<Components...> ecs::SystemContext::query()

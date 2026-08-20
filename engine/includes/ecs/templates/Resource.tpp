@@ -1,5 +1,5 @@
 #pragma once
-#include "Resource.hpp"
+#include "../Resource.hpp"
 
 template<typename T>
 bool ecs::Resource<T>::is_valid() const

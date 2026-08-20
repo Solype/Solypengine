@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Query.hpp"
+#include "../Query.hpp"
 
 namespace ecs
 {

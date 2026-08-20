@@ -17,4 +17,4 @@ class Resource {
 
 }
 
-#include "Resource.tpp"
+#include "templates/Resource.tpp"
