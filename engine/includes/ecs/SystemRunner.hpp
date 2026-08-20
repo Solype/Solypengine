@@ -5,6 +5,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#include "ecs/Command.hpp"
 #include "ecs/SystemManager.hpp"
 
 namespace ecs {
@@ -13,11 +14,11 @@ class SystemRunner {
 public:
     explicit SystemRunner(SystemManager& manager);
 
-    void run(float dt, SystemContext& sys_con);
+    void run(float dt, SystemContext& sys_con, Command &command);
 
 private:
 
-    void execute_node(SystemManager::NodeRef const& node, float dt, SystemContext& sys_con);
+    void execute_node(SystemManager::NodeRef const& node, float dt, SystemContext& sys_con, Command &command);
     void finish_system(ISystem* sys);
     void notify_relying(std::vector<SystemManager::NodeRef> const& relying);
     void decrease_dep(SystemManager::NodeRef const &node);

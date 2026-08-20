@@ -1,5 +1,5 @@
 #include "ecs/BaseSystem.hpp"
-#include "ecs/SystemAccessor.hpp"
+#include "ecs/Command.hpp"
 #include <iostream>
 #include <string>
 #include <thread>
@@ -16,7 +16,7 @@ public:
     {
     }
 
-    void execute(float dt, ecs::SystemAccessor<> sys_con) override
+    void execute(float dt, Accessor  sys_con, ecs::Command &command) override
     {
         (void)dt;
         (void)sys_con;
@@ -41,7 +41,7 @@ class CountingSystem : public ecs::BaseSystem<> {
 public:
     explicit CountingSystem(std::string name) : _name(std::move(name)) {}
 
-    void execute(float dt, ecs::SystemAccessor<>accessor) override
+    void execute(float dt, Accessor accessor, ecs::Command &command) override
     {
         ++_count;
         std::cout << "[run] " << _name << " (call #" << _count << ")" << std::endl;
@@ -61,7 +61,7 @@ class ThrowingSystem : public ecs::BaseSystem<> {
 public:
     explicit ThrowingSystem(std::string name) : _name(std::move(name)) {}
 
-    void execute(float dt, ecs::SystemAccessor<>accessor) override
+    void execute(float dt, Accessor accessor, ecs::Command &command) override
     {
         std::cout << "[run] " << _name << " -> about to throw" << std::endl;
         throw std::runtime_error(_name + " failed on purpose");

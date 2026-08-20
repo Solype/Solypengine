@@ -1,9 +1,10 @@
 #include "nativesytems/TransformSystem.hpp"
+#include "ecs/Command.hpp"
 #include "game/Transform.hpp"
 #include "game/GlobalTransform.hpp"
 #include <unordered_set>
 
-void TransformSystem::execute(float, ecs::SystemAccessor<ecs::GlobalTransform, ecs::Transform> sys_con)
+void TransformSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
     std::unordered_set<ecs::entity> updated_this_frame;
 
@@ -31,7 +32,7 @@ void TransformSystem::execute(float, ecs::SystemAccessor<ecs::GlobalTransform, e
         }
 
         if (!opt) {
-            sys_con.command().add_component<ecs::GlobalTransform>(entity, to_insert);
+            command.add_component<ecs::GlobalTransform>(entity, to_insert);
         }
     }
 }

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <type_traits>
-#include "ecs/Command.hpp"
 #include "ecs/SystemContext.hpp"
 
 namespace ecs {
@@ -23,11 +22,6 @@ public:
     {
         static_assert((detail::is_one_of_v<SpeComp, Components...> && ...), "SystemAccessor::query : one of the required components is not declared in SystemAccessor<Components...>");
         return _context.query<SpeComp...>();
-    }
-
-    Command& command()
-    {
-        return _context.command();
     }
 
     template <typename T>

@@ -1,5 +1,4 @@
 #include "Core.hpp"
-#include "ecs/ThreadPool/ThreadPool.hpp"
 #include "environment/MainParams.hpp"
 #include <chrono>
 #include <cstdio>

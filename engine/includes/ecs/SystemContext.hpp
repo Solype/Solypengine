@@ -16,9 +16,6 @@ namespace ecs {
         template<typename... Components>
         Query<Components...> query();
 
-        // Get a class to manipulate
-        Command &command();
-
         // Get a compoenent of a specific entity
         template<typename T>
         std::optional<T>& get(ecs::entity) ;
