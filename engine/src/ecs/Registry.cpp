@@ -1,9 +1,16 @@
 #include "ecs/Registry.hpp"
 #include "ecs/Entity.hpp"
 #include "ecs/SystemContext.hpp"
+#include "ecs/SystemManager.hpp"
 #include <cstddef>
 #include <cstdio>
 #include <mutex>
+
+using SysId = ecs::SystemManager::SystemId;
+
+ecs::registry::registry() :
+    _runner(_systems)
+{}
 
 ecs::entity ecs::registry::create_entity()
 {
@@ -38,19 +45,9 @@ void ecs::registry::delete_entity(entity const &e)
     this->_unused_entities.insert(e);
 }
 
-int ecs::registry::add_system(std::unique_ptr<ISystem> &&sys)
+ecs::SystemManager &ecs::registry::systems(void)
 {
-    int len = this->_systems.size();
-    this->_systems.push_back(std::move(sys));
-    return len;
-}
-
-void ecs::registry::remove_system(int id)
-{
-    if (this->_systems.size() < id) {
-        return;
-    }
-    this->_systems[id].reset();
+    return _systems;
 }
 
 void ecs::registry::run_systems(float delta_time)
@@ -58,11 +55,7 @@ void ecs::registry::run_systems(float delta_time)
     SystemContext syscon(*this);
     Command command(*this);
 
-    for (auto &sys : this->_systems) {
-        if (sys != nullptr) {
-            sys->run(delta_time, syscon, command);
-        }
-    }
+    _runner.run(delta_time, syscon, command);
     command.flush();
 }
 

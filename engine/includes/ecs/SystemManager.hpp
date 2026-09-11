@@ -2,10 +2,8 @@
 
 #include <memory>
 #include <unordered_set>
-#include <string>
 #include <typeindex>
 #include <vector>
-#include <variant>
 #include <unordered_map>
 #include <optional>
 #include "ecs/ISystem.hpp"
@@ -17,19 +15,16 @@ class SystemRunner;
 class SystemManager {
 public:
     using system = std::unique_ptr<ISystem>;
-    class GroupSystemId;
+    // class GroupSystemId;
 
     class SystemId {
     public:
         bool operator==(SystemId const& other) const;
 
         void depends_on(SystemId const& other);
-        void depends_on(GroupSystemId const& other);
         void disable();
         void enable();
         bool is_enabled() const;
-        void add_to_group(std::string const& groupname);
-        void remove_from_group();
         void add_component_dependency(std::type_index type);
 
     private:
@@ -40,40 +35,21 @@ public:
         SystemManager* _manager;
     };
 
-    class GroupSystemId {
-    public:
-        bool operator==(GroupSystemId const& other) const;
-
-        void depends_on(GroupSystemId const& other);
-        void depends_on(SystemId const& other);
-        void disable();
-        void enable();
-        bool is_enabled() const;
-
-    private:
-        friend class SystemManager;
-        GroupSystemId(SystemManager* manager, std::string name);
-
-        std::string _name;
-        SystemManager* _manager;
-    };
-
     SystemManager() = default;
 
     SystemId add_system(system sys);
-    SystemId add_system(std::unique_ptr<ISystem> sys, std::string const& groupname);
 
-    GroupSystemId declare_group(std::string const& name);
+    void build_dependencies();
 
 private:
     friend class SystemId;
-    friend class GroupSystemId;
     friend class SystemRunner;
 
     // Generic reference to a node graph : either an isolated
     // syste (ISystem*), or a full group (groupname).
     struct NodeRef {
-        std::variant<ISystem*, std::string> node;
+        // std::variant<ISystem*> node;
+        ISystem* node;
         bool operator==(NodeRef const& other) const;
     };
 
@@ -81,37 +57,64 @@ private:
 
     struct SystemInfo {
         bool is_enabled = true;
-        std::optional<std::string> groupname;
         std::vector<NodeRef> depends_on; // previous (system or group)
+        std::vector<NodeRef> auto_depends_on;
         std::vector<NodeRef> relying;    // next (system ou group)
         std::unordered_set<std::type_index> components_needed;
     };
 
-    struct GroupInfo {
-        std::vector<ISystem*> systems;
-        std::vector<NodeRef> depends_on; // previous (system or group)
-        std::vector<NodeRef> relying;    // next (system ou group)
-        bool is_enabled = true;
-    };
+    // struct GroupInfo {
+    //     std::vector<ISystem*> systems;
+    //     std::vector<NodeRef> depends_on; // previous (system or group)
+    //     std::vector<NodeRef> auto_depends_on;
+    //     std::vector<NodeRef> relying;    // next (system ou group)
+    //     bool is_enabled = true;
+    // };
 
-    // --- opérations internes utilisées par SystemId / GroupSystemId ---
+    // --- internal operation used by SystemId / GroupSystemId ---
     void add_dependency(NodeRef self, NodeRef other);
     void set_enabled(ISystem* sys, bool enabled);
     bool is_system_enabled(ISystem* sys) const;
-    void assign_to_group(ISystem* sys, std::string const& groupname);
-    void remove_from_group(ISystem* sys);
+    // void assign_to_group(ISystem* sys, std::string const& groupname);
+    // void remove_from_group(ISystem* sys);
 
-    GroupInfo& get_or_create_group(std::string const& name);
-    void set_group_enabled(std::string const& name, bool enabled);
-    bool is_group_enabled(std::string const& name) const;
+    // GroupInfo& get_or_create_group(std::string const& name);
+    // void set_group_enabled(std::string const& name, bool enabled);
+    // bool is_group_enabled(std::string const& name) const;
 
     void add_to_independant_pool(NodeRef);
     void remove_from_independant_pool(NodeRef);
 
+    // --- Dependency component
+    std::unordered_set<std::type_index> get_node_components(NodeRef const& node) const;
+
+    std::optional<std::size_t> try_place_in_layer(
+        NodeRef const& node,
+        std::unordered_set<std::type_index> const& comps,
+        std::size_t min_layer,
+        std::vector<std::vector<NodeRef>>& layers,
+        std::vector<std::vector<std::unordered_set<std::type_index>>>& element_comps) const;
+
+    bool layer_has_conflict(
+        std::unordered_set<std::type_index> const& comps,
+        std::vector<std::unordered_set<std::type_index>> const& existing_at_layer) const;
+
+    std::size_t assign_layer(
+            ISystem* sys,
+            std::unordered_map<ISystem*, std::size_t>& assigned,
+            std::unordered_set<ISystem*>& visiting,
+            std::vector<std::vector<NodeRef>>& layers,
+            std::vector<std::vector<std::unordered_set<std::type_index>>>& element_comps) const;
+
+    void print_layers(std::vector<std::vector<NodeRef>> const& layers) const;
+    void apply_layers_as_dependencies(std::vector<std::vector<NodeRef>> const& layers);
+    void add_auto_dependency(NodeRef self, NodeRef other);
+
+
     std::vector<NodeRef> _independant_elems;
     std::vector<system> _all_systems;
     std::unordered_map<ISystem*, SystemInfo> _system_info;
-    std::unordered_map<std::string, GroupInfo> _group_infos;
+    // std::unordered_map<std::string, GroupInfo> _group_infos;
 };
 
 } // namespace ecs

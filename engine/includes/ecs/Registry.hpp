@@ -3,20 +3,21 @@
 #include "SparseArray.hpp"
 #include "Entity.hpp"
 #include "ISystem.hpp"
+#include "ecs/SystemManager.hpp"
+#include "ecs/SystemRunner.hpp"
 #include <mutex>
 #include <unordered_map>
-#include <memory>
 #include <any>
 #include <typeindex>
 #include <set>
 #include <functional>
-#include <vector>
 
 
 namespace ecs {
 
 class registry {
     public :
+        registry();
 
         template <class Component>
         sparse_array<Component> &register_component();
@@ -58,9 +59,7 @@ class registry {
         template<typename Resource>
         void remove_resource();
 
-
-        int add_system(std::unique_ptr<ISystem> &&sys);
-        void remove_system(int);
+        SystemManager &systems();
 
         void run_systems(float delta_time);
 
@@ -77,7 +76,9 @@ class registry {
 
         std::unordered_map<std::type_index, std::any> _resources;
 
-        std::vector<std::unique_ptr<ISystem>> _systems;
+        SystemManager _systems;
+        SystemRunner _runner;
+        // std::vector<std::unique_ptr<ISystem>> _systems;
 };
 
 
