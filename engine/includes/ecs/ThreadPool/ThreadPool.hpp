@@ -2,6 +2,7 @@
 #include "SafeWorkList.hpp"
 #include <condition_variable>
 #include <mutex>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -20,8 +21,7 @@ public:
 
     void add_task(task);
 
-    size_t get_busy_thread();
-    size_t get_waiting_task();
+    size_t get_busy_thread_number() const;
 
 private:
 
@@ -33,6 +33,7 @@ private:
 
     bool _is_running;
 
+    std::atomic_size_t _busy_thread = 0;
 
     void wait_for_task();
     SafeWorkList &get_list();

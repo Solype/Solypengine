@@ -1,61 +1,55 @@
 #pragma once
 
-#include <cstddef>
-#include <list>
+#include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <unordered_map>
-#include <vector>
-#include "ecs/Command.hpp"
 #include "ecs/SystemManager.hpp"
 #include "ecs/ThreadPool/ThreadPool.hpp"
 
 namespace ecs {
 
+class Command;
+class SystemContext;
+class ISystem;
+
+struct SysParameter {
+    float dt;
+    SystemContext& sys_con;
+    Command& command;
+};
+
 class SystemRunner {
 public:
     explicit SystemRunner(SystemManager& manager);
-    ~SystemRunner() = default;
 
-    void run(float dt, SystemContext& sys_con, Command &command);
+    void run(float dt, SystemContext& sys_con, Command& command);
+    void mark_dirty();
 
 private:
-
-    struct SysParameter {
-      float dt;
-      SystemContext &sys_con;
-      Command &command;
-    };
-
-    void execute_node(SystemManager::NodeRef const& node, struct SysParameter &params);
-    void finish_system(ISystem* sys, struct SysParameter &params);
-    void notify_relying(std::vector<SystemManager::NodeRef> const& relying, struct SysParameter &params);
-    void decrease_dep(SystemManager::NodeRef const &node, struct SysParameter &params);
-
     bool is_node_active(SystemManager::NodeRef const& ref) const;
-
     std::size_t count_active_deps(SystemManager::NodeRef const& node) const;
 
+    void init_counters();
+
+    void execute_node(SystemManager::NodeRef const& node, SysParameter& params);
+    void finish_system(ISystem* sys, SysParameter& params);
+    void notify_relying(std::vector<SystemManager::NodeRef> const& relying, SysParameter& params);
+    void decrease_dep(SystemManager::NodeRef const& node, SysParameter& params);
+
+    void signal_node_done();
+
     SystemManager& _manager;
-
-    std::mutex _dep_counter_mutex;
-    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter;      // remaining dependancies
-    std::mutex _grpmem_mutex;
-    std::unordered_map<std::string, std::size_t> _group_members_remaining;      // remaining members
-
-
-    // --- CACHE --- //
-    void init_counters();      // do nothing if not dirty
-    void mark_dirty();          // to call when the manager is changed
-
-
-    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter_ref; // ref, cached
-    std::unordered_map<std::string, std::size_t> _group_members_ref;          // ref, cached
-    bool _dirty = true;
-
-    std::mutex _ready_mut;
-    std::list<SystemManager::NodeRef> _ready;
-
     threadpool::ThreadPool _threadpool;
+
+    bool _dirty = true;
+    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter_ref; // référence, recalculée seulement si dirty
+    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter;     // compteurs vivants de la frame courante
+    std::mutex _dep_counter_mutex;
+
+    std::atomic<std::size_t> _pending_count{0};
+    std::mutex _completion_mutex;
+    std::condition_variable _completion_cv;
 };
 
 } // namespace ecs

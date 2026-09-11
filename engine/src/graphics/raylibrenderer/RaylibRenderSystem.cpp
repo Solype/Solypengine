@@ -5,6 +5,7 @@
 #include "graphics/components2d.hpp"
 #include "game/GlobalTransform.hpp"
 #include "raylib.h"
+#include <cstdio>
 
 namespace renderer {
 
@@ -44,16 +45,19 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     }
 
     // --- Circles ---
+    printf("---\n");
     for (auto [entity, circle] : sys_con.query<components2d::Circle>())
     {
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
         if (!global) {
+            printf("continue\n");
             continue;
         }
 
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
         auto c = circle.get_color();
         ::Color color = to_raylib_color(circle.get_color());
+        printf("coucou x%f y%f r%f\n", pos.x, pos.y, circle.get_radius());
 
         DrawCircleV(pos, circle.get_radius(), color);
     }

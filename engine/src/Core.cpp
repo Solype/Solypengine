@@ -1,7 +1,6 @@
 #include "Core.hpp"
 #include "ecs/Command.hpp"
 #include "ecs/Entity.hpp"
-#include "ecs/SystemContext.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
@@ -12,8 +11,6 @@
 #include "ecs/Registry.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
-#include "ecs/SystemRunner.hpp"
-#include "ecs/SystemManager.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -59,41 +56,17 @@ void Core::register_native_components()
 
 void Core::register_native_systems()
 {
-    _reg.add_system(_renderer->get_render_system());
-    _reg.add_system(std::make_unique<TransformSystem>());
+    this->_render_system = _renderer->get_render_system();
+    // _reg.systems().add_system(_renderer->get_render_system());
+    _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
 #include "ecs/TestSystems.hpp"
 
 void Core::run()
 {
-    ecs::SystemManager manager;
-    ecs::SystemRunner runner(manager);
-
-    auto id1 = manager.add_system(std::make_unique<test::DummySystem>("Dummy1", 2000));
-    auto id2 = manager.add_system(std::make_unique<test::DummySystem>("Dummy2", 2000));
-    auto id3 = manager.add_system(std::make_unique<test::DummySystem>("Dummy3", 2000));
-    auto id4 = manager.add_system(std::make_unique<test::DummySystem>("Dummy4", 2000));
-    auto id5 = manager.add_system(std::make_unique<test::DummySystem>("Dummy5", 2000));
-    auto id6 = manager.add_system(std::make_unique<test::DummySystem>("Dummy6", 2000));
-
-    id1.add_to_group("grp1");
-    id2.add_to_group("grp1");
-    id3.add_to_group("grp2");
-    id4.add_to_group("grp2");
-
-    auto grp1 = manager.declare_group("grp1");
-    auto grp2 = manager.declare_group("grp2");
-
-    grp1.depends_on(grp2);
-
-    ecs::SystemContext syscon(_reg);
-    ecs::Command command(_reg);
-    runner.run(10, syscon, command);
-    return;
     register_native_components();
     register_native_systems();
-
     ecs::entity child1 = _reg.create_entity();
     ecs::entity child2 = _reg.create_entity();
     ecs::entity parent = _reg.create_entity();
@@ -116,11 +89,15 @@ void Core::run()
     const float speed = 50.0f;
 
     _renderer->init_window(1280, 720, "Engine");
+    _reg.systems().build_dependencies();
 
     while (!_renderer->should_close()) {
         time.tick();
         float dt = time.delta_time();
         _reg.run_systems(dt);
+        ecs::SystemContext syscon(_reg);
+        ecs::Command command(_reg);
+        _render_system->run(dt, syscon, command);
 
         {
             Vec3 pos = _reg.get_components<ecs::Transform>()[parent]->get_local_position();

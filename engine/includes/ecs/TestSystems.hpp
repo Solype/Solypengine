@@ -6,10 +6,16 @@
 
 namespace test {
 
+class DummyComponent
+{
+    public:
+    std::string name;
+};
+
 // System bidon générique : affiche juste son nom à chaque run(), avec
 // un délai artificiel optionnel pour simuler du travail et rendre les
 // éventuels problèmes d'ordonnancement plus visibles.
-class DummySystem : public ecs::BaseSystem<> {
+class DummySystem : public ecs::BaseSystem<DummyComponent> {
 public:
     explicit DummySystem(std::string name, int fakeWorkMs = 0)
         : _name(std::move(name)), _fakeWorkMs(fakeWorkMs)
