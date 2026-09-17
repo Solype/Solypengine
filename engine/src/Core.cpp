@@ -56,7 +56,9 @@ void Core::register_native_components()
 
 void Core::register_native_systems()
 {
-    _reg.systems().add_system(_renderer->get_render_system());
+    _reg.systems().add_system(_renderer->get_init_window_system(1280, 720, "Engine"));
+    _reg.systems().add_system(_renderer->get_close_window_system());
+    _reg.systems().add_system(_renderer->get_render_system(_should_stop_game));
     _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
@@ -87,11 +89,10 @@ void Core::run()
     GameTime time;
     const float speed = 50.0f;
 
-    _renderer->init_window(1280, 720, "Engine");
     _reg.systems().build_dependencies();
     _reg.run_startup_systems();
 
-    while (!_renderer->should_close()) {
+    while (!_should_stop_game) {
         time.tick();
         float dt = time.delta_time();
         _reg.run_systems(dt);
@@ -123,5 +124,5 @@ void Core::run()
             _reg.get_components<ecs::Transform>()[child2]->set_local_position(pos);
         }
     }
-    _renderer->close_window();
+    _reg.run_shutdown_systems();
 }

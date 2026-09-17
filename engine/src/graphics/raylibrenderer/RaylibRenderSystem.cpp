@@ -8,8 +8,8 @@
 
 namespace renderer {
 
-RaylibRenderSystem::RaylibRenderSystem(RaylibRenderer const& renderer)
-    : _renderer(renderer)
+RaylibRenderSystem::RaylibRenderSystem(RaylibRenderer const& renderer, bool& should_stop)
+    : _renderer(renderer), _should_stop(should_stop)
 {
 }
 
@@ -95,6 +95,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             DrawText(text.get_content().c_str(), (int)pos.x, (int)pos.y, (int)text.get_size(), c);
     }
     EndDrawing();
+
+    _should_stop = _renderer.should_close();
 }
 
 }

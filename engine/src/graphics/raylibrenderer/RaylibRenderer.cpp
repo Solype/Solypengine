@@ -1,5 +1,7 @@
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
+#include "graphics/raylibrenderer/RaylibInitWindowSystem.hpp"
+#include "graphics/raylibrenderer/RaylibCloseWindowSystem.hpp"
 #include "raylib.h"
 
 namespace renderer {
@@ -45,9 +47,19 @@ void RaylibRenderer::load_assets(assets::AssetStore const& store)
     }
 }
 
-std::unique_ptr<ecs::ISystem> RaylibRenderer::get_render_system() const
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_init_window_system(int width, int height, const std::string& title) const
 {
-    return std::make_unique<RaylibRenderSystem>(*this);
+    return std::make_unique<RaylibInitWindowSystem>(*this, width, height, title);
+}
+
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_close_window_system() const
+{
+    return std::make_unique<RaylibCloseWindowSystem>(*this);
+}
+
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_render_system(bool& should_stop) const
+{
+    return std::make_unique<RaylibRenderSystem>(*this, should_stop);
 }
 
 const Texture2D* RaylibRenderer::get_texture(AssetId id) const
@@ -77,12 +89,12 @@ void RaylibRenderer::unload_all()
     _shaders.clear();
 }
 
-void RaylibRenderer::init_window(int width, int height, const std::string& title)
+void RaylibRenderer::init_window(int width, int height, const std::string& title) const
 {
     InitWindow(width, height, title.c_str());
 }
 
-void RaylibRenderer::close_window()
+void RaylibRenderer::close_window() const
 {
     CloseWindow();
 }
