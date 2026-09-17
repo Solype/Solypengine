@@ -100,7 +100,8 @@ void Manager::build_dependencies()
     std::unordered_set<ISystem*> visiting;
 
     for (auto& [sys, info] : _system_info)
-        assign_layer(sys, assigned, visiting, layers, element_comps);
+        if (info.category == SystemCategory::Game)
+            assign_layer(sys, assigned, visiting, layers, element_comps);
 
     apply_layers_as_dependencies(layers);
     print_layers(layers);
@@ -109,6 +110,8 @@ void Manager::build_dependencies()
 
 void Manager::apply_layers_as_dependencies(std::vector<std::vector<NodeRef>> const& layers)
 {
+    _dirty = true;
+
     for (auto& [sys, info] : _system_info) {
         info.auto_depends_on.clear();
     }
@@ -143,8 +146,12 @@ SysId Manager::add_system(std::unique_ptr<ISystem> sys)
 {
     ISystem* raw = sys.get();
     this->_all_systems.push_back(std::move(sys));
-    this->_system_info[raw] = SystemInfo{.components_needed = raw->get_dependencies() };
+    this->_system_info[raw] = SystemInfo{
+        .category = raw->get_category(),
+        .components_needed = raw->get_dependencies()
+    };
     this->add_to_independant_pool(Manager::NodeRef {.node = raw});
+    this->_dirty = true;
     return SysId(this, raw);
 }
 
@@ -182,6 +189,7 @@ void Manager::add_dependency(NodeRef self, NodeRef other)
     _system_info.at(self.node).depends_on.push_back(other);
     remove_from_independant_pool(self);
     _system_info.at(other.node).relying.push_back(self);
+    _dirty = true;
 }
 
 void Manager::set_enabled(ISystem* sys, bool enabled)
@@ -193,6 +201,14 @@ void Manager::set_enabled(ISystem* sys, bool enabled)
         return;
     }
     it->second.is_enabled = enabled;
+    _dirty = true;
+}
+
+bool Manager::consume_dirty()
+{
+    bool was_dirty = _dirty;
+    _dirty = false;
+    return was_dirty;
 }
 
 bool Manager::is_system_enabled(ISystem* sys) const

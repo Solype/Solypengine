@@ -50,6 +50,15 @@ ecs::SystemManager &ecs::registry::systems(void)
     return _systems;
 }
 
+void ecs::registry::run_startup_systems()
+{
+    SystemContext syscon(*this);
+    Command command(*this);
+
+    _runner.run_sequential(ecs::SystemCategory::Startup, 0.f, syscon, command);
+    command.flush();
+}
+
 void ecs::registry::run_systems(float delta_time)
 {
     SystemContext syscon(*this);

@@ -20,8 +20,6 @@ class Core
         bool _should_stop_game = false;
         std::vector<std::string> _available_library;
 
-        std::unique_ptr<ecs::ISystem> _render_system;
-
         // ----------- GAME ----------- //
         ecs::registry _reg;
         std::unique_ptr<renderer::IRenderer> _renderer;

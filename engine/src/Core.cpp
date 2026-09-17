@@ -56,8 +56,7 @@ void Core::register_native_components()
 
 void Core::register_native_systems()
 {
-    this->_render_system = _renderer->get_render_system();
-    // _reg.systems().add_system(_renderer->get_render_system());
+    _reg.systems().add_system(_renderer->get_render_system());
     _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
@@ -90,14 +89,12 @@ void Core::run()
 
     _renderer->init_window(1280, 720, "Engine");
     _reg.systems().build_dependencies();
+    _reg.run_startup_systems();
 
     while (!_renderer->should_close()) {
         time.tick();
         float dt = time.delta_time();
         _reg.run_systems(dt);
-        ecs::SystemContext syscon(_reg);
-        ecs::Command command(_reg);
-        _render_system->run(dt, syscon, command);
 
         {
             Vec3 pos = _reg.get_components<ecs::Transform>()[parent]->get_local_position();

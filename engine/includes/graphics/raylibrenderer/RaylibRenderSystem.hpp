@@ -18,6 +18,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
 public:
     explicit RaylibRenderSystem(RaylibRenderer const& renderer);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
+    ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Graphics; }
 
 private:
     RaylibRenderer const& _renderer;
