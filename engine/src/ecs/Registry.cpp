@@ -65,6 +65,16 @@ void ecs::registry::run_systems(float delta_time)
     Command command(*this);
 
     _runner.run(delta_time, syscon, command);
+    _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
+    command.flush();
+}
+
+void ecs::registry::run_shutdown_systems()
+{
+    SystemContext syscon(*this);
+    Command command(*this);
+
+    _runner.run_sequential(ecs::SystemCategory::Shutdown, 0.f, syscon, command);
     command.flush();
 }
 

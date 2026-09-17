@@ -16,11 +16,12 @@ class RaylibRenderSystem : public ecs::BaseSystem<
 > {
 
 public:
-    explicit RaylibRenderSystem(RaylibRenderer const& renderer);
+    RaylibRenderSystem(RaylibRenderer const& renderer, bool& should_stop);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Graphics; }
 
 private:
     RaylibRenderer const& _renderer;
+    bool& _should_stop;
 };
 }

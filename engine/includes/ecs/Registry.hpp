@@ -65,7 +65,14 @@ class registry {
         // calling thread. Call once before the main loop starts.
         void run_startup_systems();
 
+        // Runs all enabled Game systems (parallelized via the thread pool),
+        // then all enabled Graphics systems sequentially on the calling
+        // thread (rendering backends are bound to a single thread).
         void run_systems(float delta_time);
+
+        // Runs all enabled Shutdown systems once, sequentially, on the
+        // calling thread. Call once after the main loop has stopped.
+        void run_shutdown_systems();
 
     private :
 

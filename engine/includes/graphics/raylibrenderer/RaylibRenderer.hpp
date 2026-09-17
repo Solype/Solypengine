@@ -15,16 +15,20 @@ public:
     RaylibRenderer() = default;
     ~RaylibRenderer() override;
 
-    void init_window(int width, int height, const std::string& title) override;
-    void close_window() override;
-    bool should_close() const override;
-
-    std::unique_ptr<ecs::ISystem> get_render_system() const override;
+    std::unique_ptr<ecs::ISystem> get_init_window_system(int width, int height, const std::string& title) const override;
+    std::unique_ptr<ecs::ISystem> get_close_window_system() const override;
+    std::unique_ptr<ecs::ISystem> get_render_system(bool& should_stop) const override;
     void load_assets(assets::AssetStore const& store) override;
 
-    // Accès pour le RenderSystem (lecture seule)
+    // Accès pour les systèmes de rendu (lecture seule)
     const Texture2D* get_texture(AssetId id) const;
     const Font* get_font(AssetId id) const;
+
+    // Appelés uniquement par les systèmes renvoyés ci-dessus, sur le thread
+    // qui possède le contexte raylib.
+    void init_window(int width, int height, const std::string& title) const;
+    void close_window() const;
+    bool should_close() const;
 
 private:
     void unload_all();
