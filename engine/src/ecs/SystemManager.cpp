@@ -186,6 +186,24 @@ void Manager::add_auto_dependency(NodeRef self, NodeRef other)
 
 void Manager::add_dependency(NodeRef self, NodeRef other)
 {
+    SystemInfo const& self_info = _system_info.at(self.node);
+    SystemInfo const& other_info = _system_info.at(other.node);
+
+    if (self_info.category != other_info.category) {
+        std::cerr
+            << "==================================================================\n"
+            << "[SystemManager] WARNING: depends_on() ignored\n"
+            << "  " << typeid(*self.node).name() << " (" << to_string(self_info.category) << ")"
+            << " cannot depend on "
+            << typeid(*other.node).name() << " (" << to_string(other_info.category) << ")\n"
+            << "  The scheduler only tracks dependencies between systems of the\n"
+            << "  same category — a cross-category dependency here would either\n"
+            << "  deadlock the frame or crash the thread pool.\n"
+            << "==================================================================\n"
+            << std::endl;
+        return;
+    }
+
     _system_info.at(self.node).depends_on.push_back(other);
     remove_from_independant_pool(self);
     _system_info.at(other.node).relying.push_back(self);

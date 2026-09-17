@@ -10,4 +10,15 @@ enum class SystemCategory {
     Shutdown, // run once, sequentially, after the main loop has stopped
 };
 
+inline const char* to_string(SystemCategory category)
+{
+    switch (category) {
+        case SystemCategory::Startup:  return "Startup";
+        case SystemCategory::Game:     return "Game";
+        case SystemCategory::Graphics: return "Graphics";
+        case SystemCategory::Shutdown: return "Shutdown";
+    }
+    return "Unknown";
+}
+
 }
