@@ -192,10 +192,14 @@ Component &sparse_array<Component>::emplace_at(size_type pos, Params&&... params
 template <typename Component>
 void sparse_array<Component>::erase(size_type pos)
 {
-    if (pos < _data.size()) {
-        _data[pos].reset();
-        _used_indices.erase(std::find(_used_indices.begin(), _used_indices.end(), pos));
-    }
+    if (pos >= _data.size() || !_data[pos].has_value())
+        return;
+
+    _data[pos].reset();
+
+    auto it = std::find(_used_indices.begin(), _used_indices.end(), pos);
+    if (it != _used_indices.end())
+        _used_indices.erase(it);
 }
 
 
