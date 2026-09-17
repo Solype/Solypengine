@@ -31,7 +31,7 @@ private:
     std::condition_variable _cv;
     std::mutex _mut;
 
-    bool _is_running;
+    std::atomic<bool> _is_running{false};
 
     std::atomic_size_t _busy_thread = 0;
 
