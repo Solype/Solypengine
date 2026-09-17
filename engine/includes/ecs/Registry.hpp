@@ -61,6 +61,10 @@ class registry {
 
         SystemManager &systems();
 
+        // Runs all enabled Startup systems once, sequentially, on the
+        // calling thread. Call once before the main loop starts.
+        void run_startup_systems();
+
         void run_systems(float delta_time);
 
     private :

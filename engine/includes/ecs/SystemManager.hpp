@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <optional>
 #include "ecs/ISystem.hpp"
+#include "ecs/SystemCategory.hpp"
 
 namespace ecs {
 
@@ -57,6 +58,7 @@ private:
 
     struct SystemInfo {
         bool is_enabled = true;
+        SystemCategory category = SystemCategory::Game;
         std::vector<NodeRef> depends_on; // previous (system or group)
         std::vector<NodeRef> auto_depends_on;
         std::vector<NodeRef> relying;    // next (system ou group)
@@ -110,11 +112,13 @@ private:
     void apply_layers_as_dependencies(std::vector<std::vector<NodeRef>> const& layers);
     void add_auto_dependency(NodeRef self, NodeRef other);
 
+    bool consume_dirty();
 
     std::vector<NodeRef> _independant_elems;
     std::vector<system> _all_systems;
     std::unordered_map<ISystem*, SystemInfo> _system_info;
     // std::unordered_map<std::string, GroupInfo> _group_infos;
+    bool _dirty = true;
 };
 
 } // namespace ecs

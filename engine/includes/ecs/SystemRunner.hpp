@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <unordered_map>
+#include "ecs/SystemCategory.hpp"
 #include "ecs/SystemManager.hpp"
 #include "ecs/ThreadPool/ThreadPool.hpp"
 
@@ -24,10 +25,17 @@ public:
     explicit SystemRunner(SystemManager& manager);
 
     void run(float dt, SystemContext& sys_con, Command& command);
-    void mark_dirty();
+
+    // Runs every enabled system of the given category sequentially, in
+    // registration order, on the calling thread — never dispatched to the
+    // thread pool. Used for categories that cannot run concurrently or
+    // off-thread (e.g. Graphics, which is bound to the thread that owns
+    // the rendering context, or Startup, run once before the main loop).
+    void run_sequential(SystemCategory category, float dt, SystemContext& sys_con, Command& command);
 
 private:
     bool is_node_active(SystemManager::NodeRef const& ref) const;
+    bool is_game_node(SystemManager::NodeRef const& ref) const;
     std::size_t count_active_deps(SystemManager::NodeRef const& node) const;
 
     void init_counters();
@@ -42,7 +50,6 @@ private:
     SystemManager& _manager;
     threadpool::ThreadPool _threadpool;
 
-    bool _dirty = true;
     std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter_ref; // référence, recalculée seulement si dirty
     std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter;     // compteurs vivants de la frame courante
     std::mutex _dep_counter_mutex;

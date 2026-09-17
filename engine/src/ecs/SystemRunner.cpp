@@ -16,6 +16,11 @@ bool SystemRunner::is_node_active(SystemManager::NodeRef const& ref) const
     return _manager._system_info.at(ref.node).is_enabled;
 }
 
+bool SystemRunner::is_game_node(SystemManager::NodeRef const& ref) const
+{
+    return is_node_active(ref) && _manager._system_info.at(ref.node).category == SystemCategory::Game;
+}
+
 std::size_t SystemRunner::count_active_deps(SystemManager::NodeRef const& node) const
 {
     std::size_t count = 0;
@@ -31,14 +36,9 @@ std::size_t SystemRunner::count_active_deps(SystemManager::NodeRef const& node) 
     return count;
 }
 
-void SystemRunner::mark_dirty()
-{
-    _dirty = true;
-}
-
 void SystemRunner::init_counters()
 {
-    if (!_dirty)
+    if (!_manager.consume_dirty())
         return;
 
     _dep_counter_ref.clear();
@@ -47,12 +47,10 @@ void SystemRunner::init_counters()
     for (auto const& [sys, info] : _manager._system_info)
     {
         SystemManager::NodeRef ref{ .node = sys };
-        if (!is_node_active(ref))
+        if (!is_game_node(ref))
             continue;
         _dep_counter_ref.emplace(ref, count_active_deps(ref));
     }
-
-    _dirty = false;
 }
 
 void SystemRunner::signal_node_done()
@@ -116,13 +114,29 @@ void SystemRunner::run(float dt, SystemContext& sys_con, Command& command)
     _pending_count = total_active;
 
     for (auto const& ref : _manager._independant_elems)
-        if (is_node_active(ref))
+        if (is_game_node(ref))
             _threadpool.add_task([this, ref, &params]() {
                 execute_node(ref, params);
             });
 
     std::unique_lock<std::mutex> lock(_completion_mutex);
     _completion_cv.wait(lock, [this]() { return _pending_count == 0; });
+}
+
+void SystemRunner::run_sequential(SystemCategory category, float dt, SystemContext& sys_con, Command& command)
+{
+    SysParameter params{ .dt = dt, .sys_con = sys_con, .command = command };
+
+    for (auto const& sys : _manager._all_systems)
+    {
+        ISystem* raw = sys.get();
+        auto const& info = _manager._system_info.at(raw);
+
+        if (info.category != category || !info.is_enabled)
+            continue;
+
+        raw->run(params.dt, params.sys_con, params.command);
+    }
 }
 
 } // namespace ecs
