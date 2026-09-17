@@ -24,14 +24,20 @@ void threadpool::ThreadPool::run()
 
 void threadpool::ThreadPool::add_task(Task t)
 {
-    this->_tasks.add_task(t);
+    {
+        std::lock_guard<std::mutex> lock(this->_mut);
+        this->_tasks.add_task(t);
+    }
     this->_cv.notify_one();
 }
 
 void threadpool::ThreadPool::stop()
 {
     printf("THREAPOOL : stopping\n");
-    this->_is_running = false;
+    {
+        std::lock_guard<std::mutex> lock(this->_mut);
+        this->_is_running = false;
+    }
     this->_cv.notify_all();
     for (auto &thread: this->_threads) {
         if(thread.joinable()) {
@@ -55,7 +61,7 @@ bool threadpool::ThreadPool::is_running()
 void threadpool::ThreadPool::wait_for_task()
 {
     std::unique_lock<std::mutex>lck(this->_mut);
-    _cv.wait(lck);
+    _cv.wait(lck, [this] { return !this->_tasks.empty() || !this->_is_running; });
 }
 
 threadpool::SafeWorkList &threadpool::ThreadPool::get_list()

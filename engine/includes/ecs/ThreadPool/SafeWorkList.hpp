@@ -1,6 +1,5 @@
 #pragma once
 
-#include <condition_variable>
 #include <functional>
 #include <list>
 #include <mutex>
@@ -21,8 +20,6 @@ public:
 private:
     mutable std::mutex _list_mutex;
     std::list<task> _content;
-
-    std::condition_variable _ping;
 };
 
 }
