@@ -3,7 +3,7 @@
 #include "ecs/Entity.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
-#include "graphics/raylibrenderer/RaylibRenderer.hpp"
+#include "graphics/RendererEntryPoint.hpp"
 #include "nativesytems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
@@ -33,7 +33,7 @@ Core::Core()
         printf("%s\n", str.c_str());
     }
 
-    _renderer = std::make_unique<renderer::RaylibRenderer>();
+    _renderer = starter();
 }
 
 Vec3 getPosition(const Mat4& m)
