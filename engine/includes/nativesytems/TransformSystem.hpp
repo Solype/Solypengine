@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-class TransformSystem: public ecs::BaseSystem<ecs::GlobalTransform, ecs::Transform>
+class TransformSystem: public ecs::BaseSystem<ecs::Components<ecs::GlobalTransform, ecs::Transform>>
 {
 public:
     void execute(float deltatime, Accessor, ecs::Command &command) override;

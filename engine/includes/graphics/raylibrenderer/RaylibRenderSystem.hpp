@@ -8,11 +8,13 @@
 namespace renderer {
 
 class RaylibRenderSystem : public ecs::BaseSystem<
-    ecs::GlobalTransform,
-    components2d::Rect,
-    components2d::Circle,
-    components2d::Sprite,
-    components2d::Text
+    ecs::Components<
+        ecs::GlobalTransform,
+        components2d::Rect,
+        components2d::Circle,
+        components2d::Sprite,
+        components2d::Text
+    >
 > {
 
 public:
