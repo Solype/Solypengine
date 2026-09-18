@@ -76,7 +76,7 @@ Resource& ecs::registry::emplace_resource(Args&&... args)
 
 
 template<typename Resource>
-Resource &ecs::registry::resource()
+Resource *ecs::registry::resource()
 {
     auto it = _resources.find(typeid(Resource));
 
@@ -87,7 +87,7 @@ Resource &ecs::registry::resource()
 }
 
 template<typename Resource>
-const Resource &ecs::registry::resource() const
+const Resource *ecs::registry::resource() const
 {
     auto it = _resources.find(typeid(Resource));
 
