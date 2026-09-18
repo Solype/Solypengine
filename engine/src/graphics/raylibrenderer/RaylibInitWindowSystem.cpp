@@ -3,19 +3,18 @@
 
 namespace renderer {
 
-RaylibInitWindowSystem::RaylibInitWindowSystem(RaylibRenderer const& renderer, int width, int height, std::string title)
-    : _renderer(renderer), _width(width), _height(height), _title(std::move(title))
+RaylibInitWindowSystem::RaylibInitWindowSystem(RaylibRenderer const& renderer)
+    : _renderer(renderer)
 {
 }
 
-void RaylibInitWindowSystem::run(float, ecs::SystemContext&, ecs::Command&)
+void RaylibInitWindowSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
-    _renderer.init_window(_width, _height, _title);
-}
+    auto info = sys_con.resource<WindowInfo>();
+    if (!info.is_valid())
+        return;
 
-std::unordered_set<std::type_index> RaylibInitWindowSystem::get_dependencies()
-{
-    return {};
+    _renderer.init_window(info.get()->width, info.get()->height, info.get()->title);
 }
 
 }

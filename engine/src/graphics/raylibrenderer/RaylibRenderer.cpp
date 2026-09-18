@@ -47,9 +47,9 @@ void RaylibRenderer::load_assets(assets::AssetStore const& store)
     }
 }
 
-std::unique_ptr<ecs::ISystem> RaylibRenderer::get_init_window_system(int width, int height, const std::string& title) const
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_init_window_system() const
 {
-    return std::make_unique<RaylibInitWindowSystem>(*this, width, height, title);
+    return std::make_unique<RaylibInitWindowSystem>(*this);
 }
 
 std::unique_ptr<ecs::ISystem> RaylibRenderer::get_close_window_system() const
@@ -57,9 +57,9 @@ std::unique_ptr<ecs::ISystem> RaylibRenderer::get_close_window_system() const
     return std::make_unique<RaylibCloseWindowSystem>(*this);
 }
 
-std::unique_ptr<ecs::ISystem> RaylibRenderer::get_render_system(bool& should_stop) const
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_render_system() const
 {
-    return std::make_unique<RaylibRenderSystem>(*this, should_stop);
+    return std::make_unique<RaylibRenderSystem>(*this);
 }
 
 const Texture2D* RaylibRenderer::get_texture(AssetId id) const

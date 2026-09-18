@@ -8,9 +8,11 @@
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "nativesytems/TransformSystem.hpp"
+#include "ecs/EngineState.hpp"
 #include "ecs/Registry.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
+#include "graphics/WindowInfo.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -54,11 +56,17 @@ void Core::register_native_components()
     _reg.register_component<components2d::Rect>();
 }
 
+void Core::register_native_resources()
+{
+    _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
+    _reg.emplace_resource<ecs::EngineState>();
+}
+
 void Core::register_native_systems()
 {
-    _reg.systems().add_system(_renderer->get_init_window_system(1280, 720, "Engine"));
+    _reg.systems().add_system(_renderer->get_init_window_system());
     _reg.systems().add_system(_renderer->get_close_window_system());
-    _reg.systems().add_system(_renderer->get_render_system(_should_stop_game));
+    _reg.systems().add_system(_renderer->get_render_system());
     _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
@@ -67,6 +75,7 @@ void Core::register_native_systems()
 void Core::run()
 {
     register_native_components();
+    register_native_resources();
     register_native_systems();
     ecs::entity child1 = _reg.create_entity();
     ecs::entity child2 = _reg.create_entity();
@@ -92,7 +101,7 @@ void Core::run()
     _reg.systems().build_dependencies();
     _reg.run_startup_systems();
 
-    while (!_should_stop_game) {
+    while (!_reg.resource<ecs::EngineState>()->should_stop) {
         time.tick();
         float dt = time.delta_time();
         _reg.run_systems(dt);

@@ -13,11 +13,11 @@ class Core
         Core();
         void register_native_systems();
         void register_native_components();
+        void register_native_resources();
         void run();
 
     private:
         // ----------- GLOB ----------- //
-        bool _should_stop_game = false;
         std::vector<std::string> _available_library;
 
         // ----------- GAME ----------- //

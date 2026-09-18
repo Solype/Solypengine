@@ -8,8 +8,8 @@
 
 namespace renderer {
 
-RaylibRenderSystem::RaylibRenderSystem(RaylibRenderer const& renderer, bool& should_stop)
-    : _renderer(renderer), _should_stop(should_stop)
+RaylibRenderSystem::RaylibRenderSystem(RaylibRenderer const& renderer)
+    : _renderer(renderer)
 {
 }
 
@@ -96,7 +96,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     }
     EndDrawing();
 
-    _should_stop = _renderer.should_close();
+    auto state = sys_con.resource<ecs::EngineState>();
+    if (state.is_valid())
+        state.get()->should_stop = _renderer.should_close();
 }
 
 }
