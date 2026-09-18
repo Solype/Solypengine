@@ -2,17 +2,18 @@
 #include "../BaseSystem.hpp"
 #include "ecs/Command.hpp"
 
-template<typename ...Components>
-void ecs::BaseSystem<Components...>::run(float dt, ecs::SystemContext &sys_con, Command &command)
+template<typename... Components, typename... Resources>
+void ecs::BaseSystem<ecs::Components<Components...>, ecs::Resources<Resources...>>::run(float dt, ecs::SystemContext &sys_con, Command &command)
 {
-    SystemAccessor<Components...> accessor(sys_con);
+    Accessor accessor(sys_con);
     this->execute(dt, accessor, command);
 }
 
-template <typename... Components>
-std::unordered_set<std::type_index> ecs::BaseSystem<Components...>::get_dependencies()
+template<typename... Components, typename... Resources>
+std::unordered_set<std::type_index> ecs::BaseSystem<ecs::Components<Components...>, ecs::Resources<Resources...>>::get_dependencies()
 {
     return std::unordered_set<std::type_index>{
-        typeid(Components)...
+        typeid(Components)...,
+        typeid(Resources)...
     };
 }

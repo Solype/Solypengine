@@ -15,7 +15,7 @@ class DummyComponent
 // System bidon générique : affiche juste son nom à chaque run(), avec
 // un délai artificiel optionnel pour simuler du travail et rendre les
 // éventuels problèmes d'ordonnancement plus visibles.
-class DummySystem : public ecs::BaseSystem<DummyComponent> {
+class DummySystem : public ecs::BaseSystem<ecs::Components<DummyComponent>> {
 public:
     explicit DummySystem(std::string name, int fakeWorkMs = 0)
         : _name(std::move(name)), _fakeWorkMs(fakeWorkMs)
@@ -43,7 +43,7 @@ private:
 
 // Variante qui compte combien de fois elle a tourné, utile pour
 // vérifier qu'un system désactivé ne s'exécute jamais.
-class CountingSystem : public ecs::BaseSystem<> {
+class CountingSystem : public ecs::BaseSystem<ecs::Components<>> {
 public:
     explicit CountingSystem(std::string name) : _name(std::move(name)) {}
 
@@ -63,7 +63,7 @@ private:
 // Variante qui lève une exception, pour tester la robustesse du runner
 // face à un system qui plante (à activer volontairement dans un test
 // dédié, désactivée par défaut dans le scénario principal).
-class ThrowingSystem : public ecs::BaseSystem<> {
+class ThrowingSystem : public ecs::BaseSystem<ecs::Components<>> {
 public:
     explicit ThrowingSystem(std::string name) : _name(std::move(name)) {}
 
