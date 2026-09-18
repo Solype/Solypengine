@@ -15,9 +15,9 @@ public:
     RaylibRenderer() = default;
     ~RaylibRenderer() override;
 
-    std::unique_ptr<ecs::ISystem> get_init_window_system(int width, int height, const std::string& title) const override;
+    std::unique_ptr<ecs::ISystem> get_init_window_system() const override;
     std::unique_ptr<ecs::ISystem> get_close_window_system() const override;
-    std::unique_ptr<ecs::ISystem> get_render_system(bool& should_stop) const override;
+    std::unique_ptr<ecs::ISystem> get_render_system() const override;
     void load_assets(assets::AssetStore const& store) override;
 
     // Accès pour les systèmes de rendu (lecture seule)
