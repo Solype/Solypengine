@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../IRenderer.hpp"
-#include "../AssetStore.hpp"
+#include "graphics/IRenderer.hpp"
+#include "graphics/AssetStore.hpp"
 #include "ecs/ISystem.hpp"
 #include <raylib.h>
 #include <unordered_map>

@@ -30,6 +30,7 @@ target_link_libraries(engine
     PUBLIC
         raylib
         glm
+        graphics
 )
 
 target_compile_features(engine
@@ -46,6 +47,7 @@ add_library(game_headers INTERFACE)
 
 target_include_directories(game_headers
     INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/includes
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/game
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/graphics
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/ecs
