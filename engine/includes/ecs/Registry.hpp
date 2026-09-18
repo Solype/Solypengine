@@ -44,11 +44,14 @@ class registry {
 
 
 
+        // Returns nullptr if the resource was never emplaced — check before use,
+        // or go through SystemContext::resource() which wraps this in a
+        // null-safe Resource<T> handle.
         template<typename Resource>
-        Resource &resource();
+        Resource *resource();
 
         template<typename Resource>
-        const Resource &resource() const;
+        const Resource *resource() const;
 
         template<typename Resource, typename... Args>
         Resource& emplace_resource(Args&&...);
