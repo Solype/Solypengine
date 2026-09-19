@@ -12,11 +12,14 @@ RaylibLoadAssetsSystem::RaylibLoadAssetsSystem(RaylibRenderer& renderer)
 void RaylibLoadAssetsSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
     auto store = sys_con.resource<assets::AssetStore>();
-    if (!store.is_valid() || store.get()->pending().empty())
+    if (!store.is_valid())
         return;
 
-    _renderer.load_assets(*store.get());
-    store.get()->clear_pending();
+    auto pending = store->take_pending();
+    if (pending.empty())
+        return;
+
+    _renderer.load_assets(pending);
 }
 
 }

@@ -56,7 +56,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
         camera.target = target;
         camera.offset = window_info.is_valid()
-            ? Vector2{ window_info.get()->width / 2.0f, window_info.get()->height / 2.0f }
+            ? Vector2{ window_info->width / 2.0f, window_info->height / 2.0f }
             : Vector2{ 0.0f, 0.0f };
         camera.rotation = cam.rotation;
         camera.zoom = cam.zoom;
@@ -158,7 +158,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     auto state = sys_con.resource<ecs::EngineState>();
     if (state.is_valid())
-        state.get()->should_stop = _renderer.should_close();
+        state->should_stop = _renderer.should_close();
 }
 
 }

@@ -25,8 +25,6 @@ namespace ecs {
         // --- Resource --- //
         template<typename T>
         Resource<T> resource();
-        template<typename T>
-        const Resource<T> resource() const;
         template<typename T, typename... Args>
         Resource<T> add_resource(Args &&...);
 

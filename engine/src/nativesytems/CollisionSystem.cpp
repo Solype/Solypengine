@@ -23,7 +23,7 @@ void CollisionSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
     auto events = sys_con.resource<ecs::Event<physics::CollisionEvent>>();
     if (events.is_valid())
-        events.get()->clear();
+        events->clear();
 
     std::vector<Entry> entries;
 
@@ -42,7 +42,7 @@ void CollisionSystem::execute(float, Accessor sys_con, ecs::Command&)
     for (std::size_t i = 0; i < entries.size(); ++i) {
         for (std::size_t j = i + 1; j < entries.size(); ++j) {
             if (aabb_overlap(entries[i].position, entries[i].half_extents, entries[j].position, entries[j].half_extents))
-                events.get()->send({ entries[i].entity, entries[j].entity });
+                events->send({ entries[i].entity, entries[j].entity });
         }
     }
 }

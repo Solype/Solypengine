@@ -12,7 +12,7 @@ void DemoSoundSystem::execute(float, Accessor sys_con, ecs::Command&)
     if (!input.is_valid())
         return;
 
-    if (input.get()->just_pressed(::input::KeyCode::Space)) {
+    if (input->just_pressed(::input::KeyCode::Space)) {
         auto &source = sys_con.get<audio::AudioSource>(_sound_entity);
         source->play_requested = true;
     }

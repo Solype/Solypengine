@@ -12,7 +12,7 @@ void DemoMovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)
     if (!input.is_valid())
         return;
 
-    auto is_down = [&](::input::KeyCode key) { return input.get()->pressed(key); };
+    auto is_down = [&](::input::KeyCode key) { return input->pressed(key); };
     const float speed = 50.0f;
 
     {

@@ -3,6 +3,7 @@
 #include "SparseArray.hpp"
 #include "Entity.hpp"
 #include "ISystem.hpp"
+#include "Resource.hpp"
 #include "ecs/SystemManager.hpp"
 #include "ecs/SystemRunner.hpp"
 #include <mutex>
@@ -11,9 +12,26 @@
 #include <typeindex>
 #include <set>
 #include <functional>
+#include <memory>
 
 
 namespace ecs {
+
+namespace detail {
+
+// Backing storage for a resource: the value plus the mutex that
+// Resource<T>::operator-> locks for the duration of each access. Lives
+// behind std::any in registry::_resources, one per resource type.
+template<typename T>
+struct ResourceCell {
+    T value;
+    mutable std::recursive_mutex mutex;
+
+    template<typename... Args>
+    explicit ResourceCell(Args&&... args) : value(std::forward<Args>(args)...) {}
+};
+
+}
 
 class registry {
     public :
@@ -44,22 +62,24 @@ class registry {
 
 
 
-        // Returns nullptr if the resource was never emplaced — check before use,
-        // or go through SystemContext::resource() which wraps this in a
-        // null-safe Resource<T> handle.
-        template<typename Resource>
-        Resource *resource();
+        // Returns a handle whose is_valid() is false if the resource was
+        // never emplaced — check before use. All access goes through the
+        // handle's operator->, which locks the resource's own mutex for
+        // the duration of each call (see ecs::Resource<T>).
+        template<typename T>
+        Resource<T> resource();
 
-        template<typename Resource>
-        const Resource *resource() const;
+        // Unguarded: only meant for one-time setup (Core::register_native_
+        // resources, GameInterface::on_init), always single-threaded and
+        // before any system runs. Returns the raw value, not a locked
+        // handle — don't use this once systems may be running concurrently.
+        template<typename T, typename... Args>
+        T& emplace_resource(Args&&...);
 
-        template<typename Resource, typename... Args>
-        Resource& emplace_resource(Args&&...);
-
-        template<typename Resource>
+        template<typename T>
         bool has_resource() const;
 
-        template<typename Resource>
+        template<typename T>
         void remove_resource();
 
         SystemManager &systems();

@@ -19,16 +19,11 @@ ecs::Resource<T> ecs::SystemContext::resource()
     return _registry.resource<T>();
 }
 
-template<typename T>
-const ecs::Resource<T> ecs::SystemContext::resource() const
-{
-    return  _registry.resource<T>();
-}
-
 template<typename T, typename... Args>
 ecs::Resource<T> ecs::SystemContext::add_resource(Args &&...args)
 {
-    return ecs::Resource<T>(&_registry.emplace_resource<T>(std::forward<Args>(args)...));
+    _registry.emplace_resource<T>(std::forward<Args>(args)...);
+    return _registry.resource<T>();
 }
 
 template<typename T>
