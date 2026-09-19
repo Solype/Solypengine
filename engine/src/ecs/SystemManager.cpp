@@ -99,9 +99,18 @@ void Manager::build_dependencies()
     std::unordered_map<ISystem*, std::size_t> assigned;
     std::unordered_set<ISystem*> visiting;
 
-    for (auto& [sys, info] : _system_info)
-        if (info.category == SystemCategory::Game)
-            assign_layer(sys, assigned, visiting, layers, element_comps);
+    // Iterate _all_systems (registration order), not _system_info (an
+    // unordered_map keyed by ISystem* — iteration order is unspecified and
+    // can depend on heap addresses). Two systems with no explicit
+    // depends_on() that conflict on a component get separated into
+    // different layers by try_place_in_layer(), but *which one* claims the
+    // earlier layer is whichever assign_layer() reaches first — so without
+    // a deterministic drive order, that tie-break (and therefore whether a
+    // system sees this frame's or last frame's data from a conflicting
+    // predecessor) could silently vary across runs/platforms.
+    for (auto& sys : _all_systems)
+        if (_system_info.at(sys.get()).category == SystemCategory::Game)
+            assign_layer(sys.get(), assigned, visiting, layers, element_comps);
 
     apply_layers_as_dependencies(layers);
     print_layers(layers);
