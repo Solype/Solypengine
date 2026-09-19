@@ -14,6 +14,15 @@ namespace ecs {
 // whatever point in the frame makes sense for that event type (typically
 // right before the systems that produce it run), otherwise events pile up
 // across frames.
+//
+// Every access goes through Resource<T>::operator->, which locks this
+// object's mutex for exactly one call — so if a producer needs several
+// calls to compute this frame's events (e.g. clear(), then send() in a
+// loop), a concurrent reader (another Game system with no component in
+// common, so no longer serialized against it — see BaseSystem::get_
+// dependencies) could observe it mid-update. Build the frame's events in
+// a local container first, then publish them in one call with replace()
+// instead, whenever more than one consumer might be reading concurrently.
 template<typename T>
 class Event {
 public:
@@ -23,6 +32,10 @@ public:
 
     void clear() { _events.clear(); }
     bool empty() const { return _events.empty(); }
+
+    // Atomically (from any -> caller's point of view) replaces the whole
+    // queue in one call.
+    void replace(std::vector<T> new_events) { _events = std::move(new_events); }
 
 private:
     std::vector<T> _events;
