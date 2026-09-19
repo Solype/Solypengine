@@ -27,6 +27,14 @@ public:
     virtual std::unique_ptr<ecs::ISystem> get_close_window_system() const = 0;
     virtual std::unique_ptr<ecs::ISystem> get_render_system() const = 0;
 
+    // --- Input ---
+    // Polls the backend's input state once per frame (Input category, runs
+    // before Game) and turns it into ecs::Event<input::KeyEvent> /
+    // ecs::Event<input::CursorMovedEvent> — both must be emplaced as
+    // resources before Startup systems run. Game code reads those queues
+    // instead of calling the backend's input functions directly.
+    virtual std::unique_ptr<ecs::ISystem> get_input_system() const = 0;
+
     // --- Loading assets ---
     virtual void load_assets(assets::AssetStore const &) = 0;
 };

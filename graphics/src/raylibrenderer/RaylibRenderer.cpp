@@ -2,6 +2,7 @@
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
 #include "graphics/raylibrenderer/RaylibInitWindowSystem.hpp"
 #include "graphics/raylibrenderer/RaylibCloseWindowSystem.hpp"
+#include "graphics/raylibrenderer/RaylibInputSystem.hpp"
 #include "raylib.h"
 
 namespace renderer {
@@ -60,6 +61,11 @@ std::unique_ptr<ecs::ISystem> RaylibRenderer::get_close_window_system() const
 std::unique_ptr<ecs::ISystem> RaylibRenderer::get_render_system() const
 {
     return std::make_unique<RaylibRenderSystem>(*this);
+}
+
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_input_system() const
+{
+    return std::make_unique<RaylibInputSystem>();
 }
 
 const Texture2D* RaylibRenderer::get_texture(AssetId id) const

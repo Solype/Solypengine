@@ -25,6 +25,5 @@ set_target_properties(content PROPERTIES
 target_link_libraries(content
     PRIVATE
         game_headers
-        raylib
         glm
 )

@@ -6,10 +6,14 @@
 
 #include "nativesytems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
+#include "ecs/Event.hpp"
 #include "ecs/Registry.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
 #include "graphics/WindowInfo.hpp"
+#include "input/ButtonInput.hpp"
+#include "input/InputEvents.hpp"
+#include "input/KeyCode.hpp"
 
 #include <cstdio>
 #include <iostream>
@@ -59,6 +63,9 @@ void Core::register_native_resources()
 {
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
     _reg.emplace_resource<ecs::EngineState>();
+    _reg.emplace_resource<ecs::Event<input::KeyEvent>>();
+    _reg.emplace_resource<ecs::Event<input::CursorMovedEvent>>();
+    _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
 }
 
 void Core::register_native_systems()
@@ -66,6 +73,7 @@ void Core::register_native_systems()
     _reg.systems().add_system(_renderer->get_init_window_system());
     _reg.systems().add_system(_renderer->get_close_window_system());
     _reg.systems().add_system(_renderer->get_render_system());
+    _reg.systems().add_system(_renderer->get_input_system());
     _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
