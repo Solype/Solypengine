@@ -1,8 +1,8 @@
 #include "DemoMovementSystem.hpp"
 #include "ecs/Command.hpp"
 
-DemoMovementSystem::DemoMovementSystem(ecs::entity parent, ecs::entity child1, ecs::entity child2)
-    : _parent(parent), _child1(child1), _child2(child2)
+DemoMovementSystem::DemoMovementSystem(ecs::entity parent, ecs::entity child1, ecs::entity camera)
+    : _parent(parent), _child1(child1), _camera(camera)
 {
 }
 
@@ -35,8 +35,9 @@ void DemoMovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         transform->set_local_position(pos);
     }
 
+    // Camera — takes the keys the removed third ball used to move on.
     {
-        auto &transform = sys_con.get<ecs::Transform>(_child2);
+        auto &transform = sys_con.get<ecs::Transform>(_camera);
         Vec3 pos = transform->get_local_position();
         if (is_down(::input::KeyCode::L)) pos.x += speed * dt;
         if (is_down(::input::KeyCode::J)) pos.x -= speed * dt;

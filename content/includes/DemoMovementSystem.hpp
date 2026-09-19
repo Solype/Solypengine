@@ -11,12 +11,12 @@ class DemoMovementSystem : public ecs::BaseSystem<
     ecs::Resources<input::ButtonInput<input::KeyCode>>
 > {
 public:
-    DemoMovementSystem(ecs::entity parent, ecs::entity child1, ecs::entity child2);
+    DemoMovementSystem(ecs::entity parent, ecs::entity child1, ecs::entity camera);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
     ecs::entity _parent;
     ecs::entity _child1;
-    ecs::entity _child2;
+    ecs::entity _camera;
 };
