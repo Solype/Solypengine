@@ -43,8 +43,7 @@ void DemoGame::on_init(ecs::registry& reg)
 
     reg.systems().add_system(std::make_unique<DemoMovementSystem>(parent, child1, camera));
 
-    ecs::entity sound_entity = reg.create_entity();
-    reg.emplace_component<audio::AudioSource>(sound_entity);
+    ecs::entity sound_entity = reg.create_entity(audio::AudioSource{});
     reg.systems().add_system(std::make_unique<DemoSoundSystem>(sound_entity));
 
     ecs::entity music_entity = reg.create_entity();
