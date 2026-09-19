@@ -5,9 +5,19 @@
 ** DLLoader
 */
 
-#include "Loader/DLLoader.hpp"
+#include "DLLoader.hpp"
 #include <dlfcn.h>
 #include <functional>
+
+template<typename T>
+DLLdr::DLLoader<T>::DLLoader() : m_lib(nullptr)
+{}
+
+template<typename T>
+DLLdr::DLLoader<T>::~DLLoader()
+{
+    close();
+}
 
 template<typename T>
 void DLLdr::DLLoader<T>::close(void)

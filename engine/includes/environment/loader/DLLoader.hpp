@@ -42,5 +42,7 @@ namespace DLLdr {
             DLLoaderExcepId m_id;
     };
 }
- 
+
+#include "DLLoader.tpp"
+
 #endif /* !DLLOADER_HPP_ */
