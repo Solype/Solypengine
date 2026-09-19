@@ -60,8 +60,74 @@ input::KeyCode map_key(int raylib_key)
         case KEY_RIGHT_SHIFT:   return input::KeyCode::RightShift;
         case KEY_LEFT_CONTROL:  return input::KeyCode::LeftControl;
         case KEY_RIGHT_CONTROL: return input::KeyCode::RightControl;
+        case KEY_LEFT_ALT:      return input::KeyCode::LeftAlt;
+        case KEY_RIGHT_ALT:     return input::KeyCode::RightAlt;
+        case KEY_BACKSPACE:     return input::KeyCode::Backspace;
+        case KEY_DELETE:        return input::KeyCode::Delete;
+        case KEY_INSERT:        return input::KeyCode::Insert;
+        case KEY_CAPS_LOCK:     return input::KeyCode::CapsLock;
+        case KEY_HOME:          return input::KeyCode::Home;
+        case KEY_END:           return input::KeyCode::End;
+        case KEY_PAGE_UP:       return input::KeyCode::PageUp;
+        case KEY_PAGE_DOWN:     return input::KeyCode::PageDown;
+
+        case KEY_F1:  return input::KeyCode::F1;
+        case KEY_F2:  return input::KeyCode::F2;
+        case KEY_F3:  return input::KeyCode::F3;
+        case KEY_F4:  return input::KeyCode::F4;
+        case KEY_F5:  return input::KeyCode::F5;
+        case KEY_F6:  return input::KeyCode::F6;
+        case KEY_F7:  return input::KeyCode::F7;
+        case KEY_F8:  return input::KeyCode::F8;
+        case KEY_F9:  return input::KeyCode::F9;
+        case KEY_F10: return input::KeyCode::F10;
+        case KEY_F11: return input::KeyCode::F11;
+        case KEY_F12: return input::KeyCode::F12;
+
+        case KEY_KP_0: return input::KeyCode::Kp0;
+        case KEY_KP_1: return input::KeyCode::Kp1;
+        case KEY_KP_2: return input::KeyCode::Kp2;
+        case KEY_KP_3: return input::KeyCode::Kp3;
+        case KEY_KP_4: return input::KeyCode::Kp4;
+        case KEY_KP_5: return input::KeyCode::Kp5;
+        case KEY_KP_6: return input::KeyCode::Kp6;
+        case KEY_KP_7: return input::KeyCode::Kp7;
+        case KEY_KP_8: return input::KeyCode::Kp8;
+        case KEY_KP_9: return input::KeyCode::Kp9;
+        case KEY_KP_DECIMAL:  return input::KeyCode::KpDecimal;
+        case KEY_KP_DIVIDE:   return input::KeyCode::KpDivide;
+        case KEY_KP_MULTIPLY: return input::KeyCode::KpMultiply;
+        case KEY_KP_SUBTRACT: return input::KeyCode::KpSubtract;
+        case KEY_KP_ADD:      return input::KeyCode::KpAdd;
+        case KEY_KP_ENTER:    return input::KeyCode::KpEnter;
+
+        case KEY_MINUS:         return input::KeyCode::Minus;
+        case KEY_EQUAL:         return input::KeyCode::Equal;
+        case KEY_LEFT_BRACKET:  return input::KeyCode::LeftBracket;
+        case KEY_RIGHT_BRACKET: return input::KeyCode::RightBracket;
+        case KEY_BACKSLASH:     return input::KeyCode::Backslash;
+        case KEY_SEMICOLON:     return input::KeyCode::Semicolon;
+        case KEY_APOSTROPHE:    return input::KeyCode::Apostrophe;
+        case KEY_COMMA:         return input::KeyCode::Comma;
+        case KEY_PERIOD:        return input::KeyCode::Period;
+        case KEY_SLASH:         return input::KeyCode::Slash;
+        case KEY_GRAVE:         return input::KeyCode::Grave;
 
         default: return input::KeyCode::Unknown;
+    }
+}
+
+input::MouseButton map_mouse_button(int raylib_button)
+{
+    switch (raylib_button) {
+        case MOUSE_BUTTON_LEFT:    return input::MouseButton::Left;
+        case MOUSE_BUTTON_RIGHT:   return input::MouseButton::Right;
+        case MOUSE_BUTTON_MIDDLE:  return input::MouseButton::Middle;
+        case MOUSE_BUTTON_SIDE:    return input::MouseButton::Side;
+        case MOUSE_BUTTON_EXTRA:   return input::MouseButton::Extra;
+        case MOUSE_BUTTON_FORWARD: return input::MouseButton::Forward;
+        case MOUSE_BUTTON_BACK:    return input::MouseButton::Back;
+        default:                   return input::MouseButton::Left;
     }
 }
 
@@ -112,6 +178,34 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             cursor->send({pos.x, pos.y});
             _last_cursor_x = pos.x;
             _last_cursor_y = pos.y;
+        }
+    }
+
+    auto mouse_events = sys_con.resource<ecs::Event<input::MouseButtonEvent>>();
+    auto mouse_buttons = sys_con.resource<input::ButtonInput<input::MouseButton>>();
+
+    if (mouse_events.is_valid())
+        mouse_events->clear();
+    if (mouse_buttons.is_valid())
+        mouse_buttons->clear();
+
+    // No GetMouseButtonPressed()-style queue in raylib (unlike keys) — only
+    // 7 buttons total, so polling each one's edge state every frame is
+    // cheap enough.
+    for (int b = MOUSE_BUTTON_LEFT; b <= MOUSE_BUTTON_BACK; ++b) {
+        input::MouseButton button = map_mouse_button(b);
+
+        if (IsMouseButtonPressed(b)) {
+            if (mouse_events.is_valid())
+                mouse_events->send({button, true});
+            if (mouse_buttons.is_valid())
+                mouse_buttons->press(button);
+        }
+        if (IsMouseButtonReleased(b)) {
+            if (mouse_events.is_valid())
+                mouse_events->send({button, false});
+            if (mouse_buttons.is_valid())
+                mouse_buttons->release(button);
         }
     }
 }

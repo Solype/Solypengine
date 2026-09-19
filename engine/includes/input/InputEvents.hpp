@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/KeyCode.hpp"
+#include "input/MouseButton.hpp"
 
 // Input event payloads, meant to flow through ecs::Event<T> resources
 // (ecs::Event<KeyEvent>, ecs::Event<CursorMovedEvent>) rather than have
@@ -18,6 +19,13 @@ struct KeyEvent {
 struct CursorMovedEvent {
     float x;
     float y;
+};
+
+// Same idea as KeyEvent, for mouse buttons. Most gameplay code wants
+// ButtonInput<MouseButton> instead.
+struct MouseButtonEvent {
+    MouseButton button;
+    bool pressed;
 };
 
 }
