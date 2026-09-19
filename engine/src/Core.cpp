@@ -17,6 +17,7 @@
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
+#include "input/MouseButton.hpp"
 #include "physics/Collider2D.hpp"
 #include "physics/CollisionEvent.hpp"
 
@@ -117,7 +118,9 @@ void Core::register_native_resources()
     _reg.emplace_resource<ecs::EngineState>();
     _reg.emplace_resource<ecs::Event<input::KeyEvent>>();
     _reg.emplace_resource<ecs::Event<input::CursorMovedEvent>>();
+    _reg.emplace_resource<ecs::Event<input::MouseButtonEvent>>();
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
+    _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
     _reg.emplace_resource<ecs::Event<physics::CollisionEvent>>();
     _reg.emplace_resource<assets::AssetStore>();
 }

@@ -5,6 +5,7 @@
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
+#include "input/MouseButton.hpp"
 #include <unordered_set>
 
 namespace renderer {
@@ -14,7 +15,9 @@ class RaylibInputSystem : public ecs::BaseSystem<
     ecs::Resources<
         ecs::Event<input::KeyEvent>,
         ecs::Event<input::CursorMovedEvent>,
-        input::ButtonInput<input::KeyCode>
+        ecs::Event<input::MouseButtonEvent>,
+        input::ButtonInput<input::KeyCode>,
+        input::ButtonInput<input::MouseButton>
     >
 > {
 public:
