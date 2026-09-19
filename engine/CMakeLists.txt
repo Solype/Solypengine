@@ -24,7 +24,10 @@ PUBLIC
 )
 
 target_compile_options(engine PRIVATE -fsanitize=address -g)
-target_link_options(engine PRIVATE -fsanitize=address)
+# -rdynamic: export the engine's own symbols so game/renderer .so plugins
+# loaded via dlopen (content, and later graphics) can resolve references
+# to engine-side code (e.g. renderer::Color's static members) at load time.
+target_link_options(engine PRIVATE -fsanitize=address -rdynamic)
 
 target_link_libraries(engine
     PUBLIC
