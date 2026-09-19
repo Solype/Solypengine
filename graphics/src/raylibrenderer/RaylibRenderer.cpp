@@ -3,6 +3,7 @@
 #include "graphics/raylibrenderer/RaylibInitWindowSystem.hpp"
 #include "graphics/raylibrenderer/RaylibCloseWindowSystem.hpp"
 #include "graphics/raylibrenderer/RaylibInputSystem.hpp"
+#include "graphics/raylibrenderer/RaylibAudioSystem.hpp"
 #include "raylib.h"
 
 namespace renderer {
@@ -68,6 +69,11 @@ std::unique_ptr<ecs::ISystem> RaylibRenderer::get_input_system() const
     return std::make_unique<RaylibInputSystem>();
 }
 
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_audio_system() const
+{
+    return std::make_unique<RaylibAudioSystem>();
+}
+
 const Texture2D* RaylibRenderer::get_texture(AssetId id) const
 {
     auto it = _textures.find(id);
@@ -98,10 +104,12 @@ void RaylibRenderer::unload_all()
 void RaylibRenderer::init_window(int width, int height, const std::string& title) const
 {
     InitWindow(width, height, title.c_str());
+    InitAudioDevice();
 }
 
 void RaylibRenderer::close_window() const
 {
+    CloseAudioDevice();
     CloseWindow();
 }
 

@@ -19,6 +19,7 @@ public:
     std::unique_ptr<ecs::ISystem> get_close_window_system() const override;
     std::unique_ptr<ecs::ISystem> get_render_system() const override;
     std::unique_ptr<ecs::ISystem> get_input_system() const override;
+    std::unique_ptr<ecs::ISystem> get_audio_system() const override;
     void load_assets(assets::AssetStore const& store) override;
 
     // Accès pour les systèmes de rendu (lecture seule)

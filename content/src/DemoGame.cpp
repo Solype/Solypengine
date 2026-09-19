@@ -1,5 +1,7 @@
 #include "DemoGame.hpp"
 #include "DemoMovementSystem.hpp"
+#include "DemoSoundSystem.hpp"
+#include "audio/AudioSource.hpp"
 #include "ecs/Entity.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
@@ -31,4 +33,8 @@ void DemoGame::on_init(ecs::registry& reg)
     reg.emplace_component<components2d::Circle>(parent, 10, renderer::Color::Red);
 
     reg.systems().add_system(std::make_unique<DemoMovementSystem>(parent, child1, child2));
+
+    ecs::entity sound_entity = reg.create_entity();
+    reg.emplace_component<audio::AudioSource>(sound_entity);
+    reg.systems().add_system(std::make_unique<DemoSoundSystem>(sound_entity));
 }
