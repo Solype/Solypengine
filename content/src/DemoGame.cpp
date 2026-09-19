@@ -43,10 +43,15 @@ void DemoGame::on_init(ecs::registry& reg)
     reg.emplace_component<components2d::Circle>(target, 14.f, renderer::Color::Green);
     reg.emplace_component<physics::Collider2D>(target).half_extents = {14.f, 14.f};
 
+    // Spins continuously (SpinnerSystem) and carries a Collider2D, so it
+    // doubles as a live example of rotation-aware collision: CollisionSystem
+    // reads its GlobalTransform rotation and tests its actual (rotated)
+    // bounds, not its unrotated axis-aligned box.
     ecs::entity spinner = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(spinner);
     reg.emplace_component<ecs::Transform>(spinner).set_local_position({0.f, -180.f, 0.f});
     reg.emplace_component<components2d::Rect>(spinner, glm::vec2{28.f, 28.f}, renderer::Color::Red);
+    reg.emplace_component<physics::Collider2D>(spinner).half_extents = {14.f, 14.f};
 
     ecs::entity beep = reg.create_entity(audio::AudioSource{});
 
