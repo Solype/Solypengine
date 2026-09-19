@@ -13,11 +13,13 @@ namespace renderer {
 class RaylibInputSystem : public ecs::BaseSystem<
     ecs::Components<>,
     ecs::Resources<
-        ecs::Event<input::KeyEvent>,
-        ecs::Event<input::CursorMovedEvent>,
-        ecs::Event<input::MouseButtonEvent>,
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>
+    >,
+    ecs::Events<
+        input::KeyEvent,
+        input::CursorMovedEvent,
+        input::MouseButtonEvent
     >
 > {
 public:

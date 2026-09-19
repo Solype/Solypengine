@@ -15,6 +15,7 @@ class Core
         void register_native_systems();
         void register_native_components();
         void register_native_resources();
+        void register_native_events();
 
         // Picks a renderer from _available_renderers (prompting the user if
         // more than one was found) and loads it via DLLoader. Fatal if none
