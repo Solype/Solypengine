@@ -5,6 +5,7 @@
 #include "graphics/components2d.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <optional>
+#include <random>
 
 void SpawnOnClickSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
@@ -31,10 +32,18 @@ void SpawnOnClickSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // cursor instead of shifted by half a window size.
         float world_x = _cursor_x - window_info->width / 2.0f;
         float world_y = _cursor_y - window_info->height / 2.0f;
-        Mat4 matrix = glm::translate(Mat4(1.0f), Vec3{world_x, world_y, 0.0f});
+
+        std::uniform_real_distribution<float> size_dist(10.0f, 45.0f);
+        std::uniform_real_distribution<float> angle_dist(0.0f, 360.0f);
+        glm::vec2 size{ size_dist(_rng), size_dist(_rng) };
+        float angle_deg = angle_dist(_rng);
+
+        Mat4 matrix = glm::translate(Mat4(1.0f), Vec3{world_x, world_y, 0.0f})
+            * glm::rotate(Mat4(1.0f), glm::radians(angle_deg), Vec3{0.0f, 0.0f, 1.0f});
+
         command.create_entity(
             ecs::GlobalTransform{ std::nullopt, matrix },
-            components2d::Circle{ 5.0f, renderer::Color::from_rgba8(255, 220, 0) }
+            components2d::Rect{ size, renderer::Color::from_rgba8(255, 220, 0) }
         );
     }
 }
