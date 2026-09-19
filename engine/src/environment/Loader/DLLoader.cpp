@@ -24,13 +24,3 @@ const char *DLLdr::DLLoaderException::what(void) const noexcept
         return "symbol type mismatch";
     return "unknown error";
 }
-
-template<typename T>
-DLLdr::DLLoader<T>::DLLoader() : m_lib(nullptr)
-{}
-
-template<typename T>
-DLLdr::DLLoader<T>::~DLLoader()
-{
-    close();
-}
