@@ -38,6 +38,23 @@ public:
 
     SystemId add_system(system sys);
 
+    // Finds a previously-added system by its concrete type — e.g. so game
+    // code can depends_on() a native system (CollisionSystem) it didn't
+    // register itself and has no other handle to. Component-conflict
+    // layering never orders two systems that share only a resource or an
+    // event (no component), so a consumer that must run after a specific
+    // producer within the same frame needs this, not luck of the layering
+    // draw. std::nullopt if no system of that type was added.
+    template<typename T>
+    std::optional<SystemId> find_system()
+    {
+        for (auto& sys : _all_systems) {
+            if (T* found = dynamic_cast<T*>(sys.get()))
+                return SystemId(this, found);
+        }
+        return std::nullopt;
+    }
+
     void build_dependencies();
 
 private:
