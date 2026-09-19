@@ -88,6 +88,7 @@ renderer::AssetId AssetStore::register_asset(Args&&... args)
     renderer::AssetId id(_nextId++);
     _assets.emplace(id, T(std::forward<Args>(args)...));
     _keyToId.emplace(std::move(key), id);
+    _pending.push_back(id);
     return id;
 }
 
@@ -130,12 +131,23 @@ void AssetStore::clear()
 {
     _assets.clear();
     _keyToId.clear();
+    _pending.clear();
     _nextId = 1;
 }
 
 const std::unordered_map<renderer::AssetId, AssetVariant>& AssetStore::get_all() const
 {
     return _assets;
+}
+
+const std::vector<renderer::AssetId>& AssetStore::pending() const
+{
+    return _pending;
+}
+
+void AssetStore::clear_pending()
+{
+    _pending.clear();
 }
 
 // --- Explicit instanciation : only the usable types ---
