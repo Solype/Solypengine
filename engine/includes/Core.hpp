@@ -16,6 +16,11 @@ class Core
         void register_native_components();
         void register_native_resources();
 
+        // Picks a renderer from _available_renderers (prompting the user if
+        // more than one was found) and loads it via DLLoader. Fatal if none
+        // were found — the engine cannot run without one.
+        void load_renderer();
+
         // Picks a game from _available_library (prompting the user if more
         // than one was found) and loads it via DLLoader. No-op if none
         // were found.
@@ -24,16 +29,27 @@ class Core
         void run();
 
     private:
+        // Scans `dir` for .so files, returning their bare filenames.
+        static std::vector<std::string> scan_for_libraries(std::string const& dir);
+
+        // Picks one entry from `options`, prompting the user (numbered menu
+        // on stdin) if there is more than one. Returns "" if options is empty.
+        static std::string select_library(std::vector<std::string> const& options, std::string const& kind);
+
         // ----------- GLOB ----------- //
         std::vector<std::string> _available_library;
+        std::vector<std::string> _available_renderers;
 
         // ----------- GAME ----------- //
-        // _game_loader must outlive both _game and _reg: _game's own vtable
-        // and any ISystem it registered into _reg live in the dlopen'd
-        // library's mapped memory, which _game_loader's destructor unmaps
-        // (dlclose). Members are destroyed in reverse declaration order, so
-        // _game_loader is declared first here to be destroyed last.
+        // _game_loader/_renderer_loader must outlive _game, _reg and
+        // _renderer: their code (any ISystem a game registers into _reg,
+        // GameInterface's own vtable, the loaded IRenderer itself) lives in
+        // the dlopen'd library's mapped memory, which these loaders unmap
+        // (dlclose) on destruction. Members are destroyed in reverse
+        // declaration order, so both loaders are declared first here to be
+        // destroyed last.
         DLLdr::DLLoader<GameInterface> _game_loader;
+        DLLdr::DLLoader<renderer::IRenderer> _renderer_loader;
         std::unique_ptr<GameInterface> _game;
         ecs::registry _reg;
         std::unique_ptr<renderer::IRenderer> _renderer;
