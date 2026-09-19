@@ -27,3 +27,9 @@ target_link_libraries(content
         game_headers
         glm
 )
+
+# Ship assets alongside the game's own .so, not the source tree — a real
+# deployment only has ./games, not content/.
+file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/grand_project-wonders-of-the-earth-550792.mp3
+    DESTINATION ${CMAKE_SOURCE_DIR}/games
+)
