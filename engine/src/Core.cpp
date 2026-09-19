@@ -126,8 +126,9 @@ void Core::register_native_systems()
 {
     _reg.systems().add_system(_renderer->get_init_window_system());
     _reg.systems().add_system(_renderer->get_close_window_system());
-    // Registered after init-window (Startup systems run in registration
-    // order) so the window/audio device already exist when assets load.
+    // Registered after init-window so it's already run by the first
+    // Graphics phase (Startup systems run in registration order, then
+    // Graphics systems run every frame in that same registration order).
     _reg.systems().add_system(_renderer->get_load_assets_system());
     _reg.systems().add_system(_renderer->get_render_system());
     _reg.systems().add_system(_renderer->get_input_system());
