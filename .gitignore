@@ -39,6 +39,9 @@
 *.out
 *.app
 
+# Engine binary compiled at the project root (see engine/CMakeLists.txt)
+/solypengine
+
 # Build directories
 build/
 Build/

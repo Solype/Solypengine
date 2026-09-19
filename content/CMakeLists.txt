@@ -18,8 +18,8 @@ target_compile_features(content
 )
 
 set_target_properties(content PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/games
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/games
 )
 
 target_link_libraries(content
