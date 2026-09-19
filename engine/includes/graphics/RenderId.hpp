@@ -20,14 +20,6 @@ private:
 class AssetId : public RenderId { public: explicit AssetId(::std::size_t id) : RenderId(id) {} };
 class ObjectRenderId : public RenderId { public: explicit ObjectRenderId(::std::size_t id) : RenderId(id) {} };
 
-
-class Asset
-{
-public:
-    virtual ~Asset() = default;
-    virtual bool is_valid() const = 0;
-};
-
 };
 
 namespace std {

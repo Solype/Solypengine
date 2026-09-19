@@ -16,7 +16,6 @@ class SystemRunner;
 class SystemManager {
 public:
     using system = std::unique_ptr<ISystem>;
-    // class GroupSystemId;
 
     class SystemId {
     public:
@@ -26,7 +25,6 @@ public:
         void disable();
         void enable();
         bool is_enabled() const;
-        void add_component_dependency(std::type_index type);
 
     private:
         friend class SystemManager;
@@ -46,10 +44,7 @@ private:
     friend class SystemId;
     friend class SystemRunner;
 
-    // Generic reference to a node graph : either an isolated
-    // syste (ISystem*), or a full group (groupname).
     struct NodeRef {
-        // std::variant<ISystem*> node;
         ISystem* node;
         bool operator==(NodeRef const& other) const;
     };
@@ -65,24 +60,10 @@ private:
         std::unordered_set<std::type_index> components_needed;
     };
 
-    // struct GroupInfo {
-    //     std::vector<ISystem*> systems;
-    //     std::vector<NodeRef> depends_on; // previous (system or group)
-    //     std::vector<NodeRef> auto_depends_on;
-    //     std::vector<NodeRef> relying;    // next (system ou group)
-    //     bool is_enabled = true;
-    // };
-
-    // --- internal operation used by SystemId / GroupSystemId ---
+    // --- internal operations used by SystemId ---
     void add_dependency(NodeRef self, NodeRef other);
     void set_enabled(ISystem* sys, bool enabled);
     bool is_system_enabled(ISystem* sys) const;
-    // void assign_to_group(ISystem* sys, std::string const& groupname);
-    // void remove_from_group(ISystem* sys);
-
-    // GroupInfo& get_or_create_group(std::string const& name);
-    // void set_group_enabled(std::string const& name, bool enabled);
-    // bool is_group_enabled(std::string const& name) const;
 
     void add_to_independant_pool(NodeRef);
     void remove_from_independant_pool(NodeRef);
@@ -117,7 +98,6 @@ private:
     std::vector<NodeRef> _independant_elems;
     std::vector<system> _all_systems;
     std::unordered_map<ISystem*, SystemInfo> _system_info;
-    // std::unordered_map<std::string, GroupInfo> _group_infos;
     bool _dirty = true;
 };
 

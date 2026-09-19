@@ -9,32 +9,25 @@ namespace components2d {
 
 struct Sprite {
     renderer::AssetId texture{0};
-    renderer::ObjectRenderId render_handle{0};
     glm::vec2 origin{0.0f, 0.0f};
     renderer::Color tint = renderer::Color::White;
-    int layer = 0;
 };
 
 struct Rect {
     glm::vec2 size{32.f, 32.f};
-    renderer::ObjectRenderId render_handle{0};
     renderer::Color color = renderer::Color::White;
-    int layer = 0;
 };
 
 struct Circle {
     float radius = 16.f;
     renderer::Color color = renderer::Color::White;
-    int layer = 0;
 };
 
 struct Text {
     std::string content;
     renderer::AssetId font{0};
-    renderer::ObjectRenderId render_handle{0};
     float size = 16.f;
     renderer::Color color = renderer::Color::White;
-    int layer = 0;
 };
 
 struct Visibility {

@@ -161,8 +161,6 @@ void Core::load_game()
     }
 }
 
-#include "ecs/TestSystems.hpp"
-
 void Core::run()
 {
     load_renderer();
