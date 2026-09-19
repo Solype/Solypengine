@@ -2,6 +2,7 @@
 #include "DemoMovementSystem.hpp"
 #include "DemoSoundSystem.hpp"
 #include "audio/AudioSource.hpp"
+#include "audio/MusicSource.hpp"
 #include "ecs/Entity.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
@@ -37,4 +38,10 @@ void DemoGame::on_init(ecs::registry& reg)
     ecs::entity sound_entity = reg.create_entity();
     reg.emplace_component<audio::AudioSource>(sound_entity);
     reg.systems().add_system(std::make_unique<DemoSoundSystem>(sound_entity));
+
+    ecs::entity music_entity = reg.create_entity();
+    auto &music = reg.emplace_component<audio::MusicSource>(music_entity);
+    music.path = "./games/grand_project-wonders-of-the-earth-550792.mp3";
+    music.looping = true;
+    music.play_requested = true;
 }

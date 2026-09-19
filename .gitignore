@@ -47,6 +47,10 @@ build/
 Build/
 build-*/
 
+# Runtime output for loaded games/plugins (compiled .so + copied assets,
+# see content/CMakeLists.txt) — the source of truth lives in content/.
+/games/
+
 # CMake generated files
 CMakeFiles/
 CMakeCache.txt
