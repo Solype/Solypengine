@@ -22,8 +22,11 @@ public:
     std::unique_ptr<ecs::ISystem> get_audio_system() const override;
     std::unique_ptr<ecs::ISystem> get_load_assets_system() override;
 
-    // Called only by the system returned by get_load_assets_system() above.
-    void load_assets(assets::AssetStore const& store);
+    // Called only by the system returned by get_load_assets_system() above,
+    // with what AssetStore::take_pending() returned — a self-contained
+    // snapshot, not a live reference into the store, since take_pending()
+    // is itself the one locked call across that boundary.
+    void load_assets(std::vector<std::pair<AssetId, assets::AssetVariant>> const& pending);
 
     // Accès pour les systèmes de rendu (lecture seule)
     const Texture2D* get_texture(AssetId id) const;

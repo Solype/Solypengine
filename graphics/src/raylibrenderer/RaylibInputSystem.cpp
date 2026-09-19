@@ -73,9 +73,9 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     auto button_input = sys_con.resource<input::ButtonInput<input::KeyCode>>();
 
     if (key_events.is_valid())
-        key_events.get()->clear();
+        key_events->clear();
     if (button_input.is_valid())
-        button_input.get()->clear();
+        button_input->clear();
 
     int raylib_key;
     while ((raylib_key = GetKeyPressed()) != 0) {
@@ -83,9 +83,9 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         _held_keys.insert(raylib_key);
 
         if (key_events.is_valid())
-            key_events.get()->send({code, true});
+            key_events->send({code, true});
         if (button_input.is_valid())
-            button_input.get()->press(code);
+            button_input->press(code);
     }
 
     for (auto it = _held_keys.begin(); it != _held_keys.end(); ) {
@@ -93,9 +93,9 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             input::KeyCode code = map_key(*it);
 
             if (key_events.is_valid())
-                key_events.get()->send({code, false});
+                key_events->send({code, false});
             if (button_input.is_valid())
-                button_input.get()->release(code);
+                button_input->release(code);
 
             it = _held_keys.erase(it);
         } else {
@@ -105,11 +105,11 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
 
     auto cursor = sys_con.resource<ecs::Event<input::CursorMovedEvent>>();
     if (cursor.is_valid()) {
-        cursor.get()->clear();
+        cursor->clear();
 
         Vector2 pos = GetMousePosition();
         if (pos.x != _last_cursor_x || pos.y != _last_cursor_y) {
-            cursor.get()->send({pos.x, pos.y});
+            cursor->send({pos.x, pos.y});
             _last_cursor_x = pos.x;
             _last_cursor_y = pos.y;
         }

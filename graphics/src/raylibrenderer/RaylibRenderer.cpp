@@ -14,20 +14,14 @@ RaylibRenderer::~RaylibRenderer()
     unload_all();
 }
 
-void RaylibRenderer::load_assets(assets::AssetStore const& store)
+void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVariant>> const& pending)
 {
-    // Incremental: loads whatever's in store.pending() (assets registered
-    // since the last call), not the whole store — called every Graphics
-    // frame, so it must never touch already-loaded, possibly-in-use
-    // entries (a sound mid-playback, a texture mid-draw).
-    auto const& all = store.get_all();
-
-    for (renderer::AssetId const& id : store.pending())
+    // Incremental: loads exactly what AssetStore::take_pending() handed
+    // over, not the whole store — called every Graphics frame, so it must
+    // never touch already-loaded, possibly-in-use entries (a sound
+    // mid-playback, a texture mid-draw).
+    for (auto const& [id, variant] : pending)
     {
-        auto it = all.find(id);
-        if (it == all.end())
-            continue;
-
         std::visit([this, id](auto const& asset)
         {
             using T = std::decay_t<decltype(asset)>;
@@ -54,7 +48,7 @@ void RaylibRenderer::load_assets(assets::AssetStore const& store)
                     asset.get_vertex_path().c_str(),
                     asset.get_fragment_path().c_str()));
             }
-        }, it->second);
+        }, variant);
     }
 }
 

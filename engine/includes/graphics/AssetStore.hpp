@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -91,13 +92,13 @@ public:
     std::size_t size() const;
     void clear();
 
-    // Assets registered since the last clear_pending() — lets a backend
-    // load just what's new each frame (e.g. RaylibLoadAssetsSystem)
-    // instead of rescanning/reloading the whole store, the same way
-    // Command defers entity creation/deletion to be applied once, rather
-    // than acting immediately from wherever register_asset() was called.
-    const std::vector<renderer::AssetId>& pending() const;
-    void clear_pending();
+    // Atomically returns and clears the assets registered since the last
+    // call — one Resource<AssetStore>::operator-> call, so a backend gets
+    // a consistent snapshot instead of racing register_asset() calls from
+    // other Game systems between separately-locked pending()+clear_pending()
+    // steps. Comes back as (id, data) pairs, not just ids, so the caller
+    // doesn't need a second locked call into get_all() to resolve them.
+    std::vector<std::pair<renderer::AssetId, AssetVariant>> take_pending();
 
 private:
     std::unordered_map<renderer::AssetId, AssetVariant> _assets;

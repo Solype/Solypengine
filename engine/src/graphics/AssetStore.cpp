@@ -140,14 +140,19 @@ const std::unordered_map<renderer::AssetId, AssetVariant>& AssetStore::get_all()
     return _assets;
 }
 
-const std::vector<renderer::AssetId>& AssetStore::pending() const
+std::vector<std::pair<renderer::AssetId, AssetVariant>> AssetStore::take_pending()
 {
-    return _pending;
-}
+    std::vector<std::pair<renderer::AssetId, AssetVariant>> result;
+    result.reserve(_pending.size());
 
-void AssetStore::clear_pending()
-{
+    for (renderer::AssetId const& id : _pending) {
+        auto it = _assets.find(id);
+        if (it != _assets.end())
+            result.emplace_back(id, it->second);
+    }
+
     _pending.clear();
+    return result;
 }
 
 // --- Explicit instanciation : only the usable types ---

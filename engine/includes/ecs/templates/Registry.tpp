@@ -64,47 +64,40 @@ void ecs::registry::remove_component(entity const &from)
 
 
 
-template<typename Resource, typename... Args>
-Resource& ecs::registry::emplace_resource(Args&&... args)
+template<typename T, typename... Args>
+T& ecs::registry::emplace_resource(Args&&... args)
 {
-    auto& any = _resources[typeid(Resource)];
+    // A ResourceCell<T> owns a std::mutex, so it isn't CopyConstructible —
+    // std::any requires that of whatever it stores, hence the indirection
+    // through a shared_ptr (itself copyable) rather than storing the cell
+    // directly.
+    auto cell = std::make_shared<ecs::detail::ResourceCell<T>>(std::forward<Args>(args)...);
+    T& ref = cell->value;
 
-    any.emplace<Resource>(std::forward<Args>(args)...);
-
-    return *std::any_cast<Resource>(&any);
+    _resources[typeid(T)] = std::move(cell);
+    return ref;
 }
 
-
-template<typename Resource>
-Resource *ecs::registry::resource()
+template<typename T>
+ecs::Resource<T> ecs::registry::resource()
 {
-    auto it = _resources.find(typeid(Resource));
+    auto it = _resources.find(typeid(T));
 
     if (it == _resources.end())
-        return nullptr;
+        return ecs::Resource<T>(nullptr, nullptr);
 
-    return std::any_cast<Resource>(&it->second);
+    auto& cell = std::any_cast<std::shared_ptr<ecs::detail::ResourceCell<T>>&>(it->second);
+    return ecs::Resource<T>(&cell->value, &cell->mutex);
 }
 
-template<typename Resource>
-const Resource *ecs::registry::resource() const
-{
-    auto it = _resources.find(typeid(Resource));
-
-    if (it == _resources.end())
-        return nullptr;
-
-    return std::any_cast<Resource>(&it->second);
-}
-
-template<typename Resource>
+template<typename T>
 bool ecs::registry::has_resource() const
 {
-    return _resources.contains(typeid(Resource));
+    return _resources.contains(typeid(T));
 }
 
-template<typename Resource>
+template<typename T>
 void ecs::registry::remove_resource()
 {
-    _resources.erase(typeid(Resource));
+    _resources.erase(typeid(T));
 }

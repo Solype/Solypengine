@@ -14,7 +14,7 @@ void RaylibInitWindowSystem::execute(float, Accessor sys_con, ecs::Command&)
     if (!info.is_valid())
         return;
 
-    _renderer.init_window(info.get()->width, info.get()->height, info.get()->title);
+    _renderer.init_window(info->width, info->height, info->title);
 }
 
 }

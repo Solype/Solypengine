@@ -49,7 +49,8 @@ void DemoGame::on_init(ecs::registry& reg)
 
     ecs::entity music_entity = reg.create_entity();
     auto &music = reg.emplace_component<audio::MusicSource>(music_entity);
-    if (auto *store = reg.resource<assets::AssetStore>()) {
+    auto store = reg.resource<assets::AssetStore>();
+    if (store.is_valid()) {
         // register_asset<T>(Args&&...) is a .cpp-only template, explicitly
         // instantiated only for `const std::string&` — a raw string
         // literal deduces a different (never-instantiated) Args and fails
