@@ -30,8 +30,43 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     auto is_visible = [&sys_con](ecs::entity entity) {
         auto &vis = sys_con.get<components2d::Visibility>(entity);
-        return !vis || vis->get_visible();
+        return !vis || vis->visible;
     };
+
+    // --- Camera ---
+    // First active Camera2D wins; its world position comes from the
+    // camera entity's own GlobalTransform, like everything else. offset
+    // (screen point the target maps to) isn't camera state — it's derived
+    // from the window size, defaulting to screen center.
+    bool has_active_camera = false;
+    ::Camera2D camera{};
+
+    auto window_info = sys_con.resource<WindowInfo>();
+
+    for (auto [entity, cam] : sys_con.query<components2d::Camera2D>())
+    {
+        if (!cam.active) {
+            continue;
+        }
+
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        Vector2 target = global
+            ? Vector2{ global->matrix[3][0], global->matrix[3][1] }
+            : Vector2{ 0.0f, 0.0f };
+
+        camera.target = target;
+        camera.offset = window_info.is_valid()
+            ? Vector2{ window_info.get()->width / 2.0f, window_info.get()->height / 2.0f }
+            : Vector2{ 0.0f, 0.0f };
+        camera.rotation = cam.rotation;
+        camera.zoom = cam.zoom;
+        has_active_camera = true;
+        break;
+    }
+
+    if (has_active_camera) {
+        BeginMode2D(camera);
+    }
 
     // --- Rects ---
     for (auto [entity, rect] : sys_con.query<components2d::Rect>())
@@ -45,9 +80,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             continue;
         }
 
-        Vector2 size = { rect.get_size().x, rect.get_size().y };
+        Vector2 size = { rect.size.x, rect.size.y };
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
-        ::Color color = to_raylib_color(rect.get_color());
+        ::Color color = to_raylib_color(rect.color);
 
         DrawRectangleV(pos, size, color);
     }
@@ -65,10 +100,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         }
 
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
-        auto c = circle.get_color();
-        ::Color color = to_raylib_color(circle.get_color());
+        ::Color color = to_raylib_color(circle.color);
 
-        DrawCircleV(pos, circle.get_radius(), color);
+        DrawCircleV(pos, circle.radius, color);
     }
 
     // --- Sprites ---
@@ -83,12 +117,12 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             continue;
         }
 
-        const Texture2D* tex = _renderer.get_texture(sprite.get_texture());
+        const Texture2D* tex = _renderer.get_texture(sprite.texture);
         if (!tex) continue;
 
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 origin = { sprite.get_origin().x, sprite.get_origin().y };
-        ::Color tint = to_raylib_color(sprite.get_tint());
+        Vector2 origin = { sprite.origin.x, sprite.origin.y };
+        ::Color tint = to_raylib_color(sprite.tint);
 
         DrawTextureEx(*tex, pos, 0.0f, 1.0f, tint);
         (void)origin; // à intégrer selon le système de rotation/scale voulu
@@ -106,15 +140,20 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             continue;
         }
 
-        const Font* font = _renderer.get_font(text.get_font());
+        const Font* font = _renderer.get_font(text.font);
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
-        ::Color c = to_raylib_color(text.get_color());
+        ::Color c = to_raylib_color(text.color);
 
         if (font)
-            DrawTextEx(*font, text.get_content().c_str(), pos, text.get_size(), 1.0f, c);
+            DrawTextEx(*font, text.content.c_str(), pos, text.size, 1.0f, c);
         else
-            DrawText(text.get_content().c_str(), (int)pos.x, (int)pos.y, (int)text.get_size(), c);
+            DrawText(text.content.c_str(), (int)pos.x, (int)pos.y, (int)text.size, c);
     }
+
+    if (has_active_camera) {
+        EndMode2D();
+    }
+
     EndDrawing();
 
     auto state = sys_con.resource<ecs::EngineState>();

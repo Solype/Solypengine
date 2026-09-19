@@ -7,149 +7,52 @@
 
 namespace components2d {
 
-class Sprite {
-public:
-    Sprite();
-    Sprite(renderer::AssetId texture, renderer::ObjectRenderId render_handle);
-    ~Sprite() = default;
-
-    renderer::AssetId get_texture() const;
-    void set_texture(renderer::AssetId texture);
-
-    renderer::ObjectRenderId get_render_handle() const;
-    void set_render_handle(renderer::ObjectRenderId handle);
-
-    glm::vec2 get_origin() const;
-    void set_origin(glm::vec2 origin);
-
-    renderer::Color get_tint() const;
-    void set_tint(renderer::Color tint);
-
-    int get_layer() const;
-    void set_layer(int layer);
-
-    bool is_dirty() const;
-    void reset_dirty();
-
-private:
-    renderer::AssetId _texture;
-    renderer::ObjectRenderId _render_handle;
-    glm::vec2 _origin{0.0f, 0.0f};
-    renderer::Color _tint = renderer::Color::White;
-    int _layer = 0;
-    bool _is_dirty = true;
+struct Sprite {
+    renderer::AssetId texture{0};
+    renderer::ObjectRenderId render_handle{0};
+    glm::vec2 origin{0.0f, 0.0f};
+    renderer::Color tint = renderer::Color::White;
+    int layer = 0;
 };
 
-class Rect {
-public:
-    Rect();
-    Rect(glm::vec2 size, renderer::ObjectRenderId render_handle);
-    ~Rect() = default;
-
-    glm::vec2 get_size() const;
-    void set_size(glm::vec2 size);
-
-    renderer::ObjectRenderId get_render_handle() const;
-    void set_render_handle(renderer::ObjectRenderId handle);
-
-    renderer::Color get_color() const;
-    void set_color(renderer::Color color);
-
-    int get_layer() const;
-    void set_layer(int layer);
-
-    bool is_dirty() const;
-    void reset_dirty();
-
-private:
-    glm::vec2 _size{32.f, 32.f};
-    renderer::ObjectRenderId _render_handle;
-    renderer::Color _color = renderer::Color::White;
-    int _layer = 0;
-    bool _is_dirty = true;
+struct Rect {
+    glm::vec2 size{32.f, 32.f};
+    renderer::ObjectRenderId render_handle{0};
+    renderer::Color color = renderer::Color::White;
+    int layer = 0;
 };
 
-class Circle {
-public:
-    Circle();
-    Circle(float radius, renderer::Color color = renderer::Color::White);
-    ~Circle() = default;
-
-    float get_radius() const;
-    void set_radius(float radius);
-
-    // renderer::ObjectRenderId get_render_handle() const;
-    // void set_render_handle(renderer::ObjectRenderId handle);
-
-    renderer::Color get_color() const;
-    void set_color(renderer::Color color);
-
-    int get_layer() const;
-    void set_layer(int layer);
-
-    bool is_dirty() const;
-    void reset_dirty();
-
-private:
-    float _radius = 16.f;
-    // renderer::ObjectRenderId _render_handle;
-    renderer::Color _color;
-    int _layer = 0;
-    bool _is_dirty = true;
+struct Circle {
+    float radius = 16.f;
+    renderer::Color color = renderer::Color::White;
+    int layer = 0;
 };
 
-class Text {
-public:
-    Text();
-    Text(std::string content, renderer::AssetId font, renderer::ObjectRenderId render_handle);
-    ~Text() = default;
-
-    const std::string& get_content() const;
-    void set_content(std::string content);
-
-    renderer::AssetId get_font() const;
-    void set_font(renderer::AssetId font);
-
-    renderer::ObjectRenderId get_render_handle() const;
-    void set_render_handle(renderer::ObjectRenderId handle);
-
-    float get_size() const;
-    void set_size(float size);
-
-    renderer::Color get_color() const;
-    void set_color(renderer::Color color);
-
-    int get_layer() const;
-    void set_layer(int layer);
-
-    bool is_dirty() const;
-    void reset_dirty();
-
-private:
-    std::string _content;
-    renderer::AssetId _font;
-    renderer::ObjectRenderId _render_handle;
-    float _size = 16.f;
-    renderer::Color _color = renderer::Color::White;
-    int _layer = 0;
-    bool _is_dirty = true;
+struct Text {
+    std::string content;
+    renderer::AssetId font{0};
+    renderer::ObjectRenderId render_handle{0};
+    float size = 16.f;
+    renderer::Color color = renderer::Color::White;
+    int layer = 0;
 };
 
-class Visibility {
-public:
-    Visibility();
-    explicit Visibility(bool visible);
-    ~Visibility() = default;
+struct Visibility {
+    bool visible = true;
+};
 
-    bool get_visible() const;
-    void set_visible(bool visible);
-
-    bool is_dirty() const;
-    void reset_dirty();
-
-private:
-    bool _visible = true;
-    bool _is_dirty = true;
+// A 2D camera. Position (the world point it looks at) comes from the
+// entity's own GlobalTransform, like every other 2d component — and
+// offset (the screen point that world position maps to) isn't camera
+// state either, it's a viewport concern: the render system derives it
+// from WindowInfo (screen center) rather than storing it here. Only one
+// Camera2D should be `active` at a time; the render system uses the
+// first active one it finds and falls back to plain screen space if none
+// is active.
+struct Camera2D {
+    float rotation = 0.0f;
+    float zoom = 1.0f;
+    bool active = false;
 };
 
 } // namespace components2d
