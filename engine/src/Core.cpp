@@ -101,6 +101,7 @@ void Core::register_native_components()
     _reg.register_component<components2d::Visibility>();
     _reg.register_component<components2d::Circle>();
     _reg.register_component<components2d::Rect>();
+    _reg.register_component<components2d::Camera2D>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
 }

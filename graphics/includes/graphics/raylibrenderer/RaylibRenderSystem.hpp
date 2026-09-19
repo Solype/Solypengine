@@ -5,6 +5,7 @@
 #include "ecs/EngineState.hpp"
 #include "game/GlobalTransform.hpp"
 #include "graphics/components2d.hpp"
+#include "graphics/WindowInfo.hpp"
 
 namespace renderer {
 
@@ -15,9 +16,10 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::Circle,
         components2d::Sprite,
         components2d::Text,
-        components2d::Visibility
+        components2d::Visibility,
+        components2d::Camera2D
     >,
-    ecs::Resources<ecs::EngineState>
+    ecs::Resources<ecs::EngineState, WindowInfo>
 > {
 
 public:
