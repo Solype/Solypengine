@@ -14,7 +14,8 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::Rect,
         components2d::Circle,
         components2d::Sprite,
-        components2d::Text
+        components2d::Text,
+        components2d::Visibility
     >,
     ecs::Resources<ecs::EngineState>
 > {

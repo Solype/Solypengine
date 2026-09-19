@@ -28,9 +28,18 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     BeginDrawing();
     ClearBackground(::BLACK);
 
+    auto is_visible = [&sys_con](ecs::entity entity) {
+        auto &vis = sys_con.get<components2d::Visibility>(entity);
+        return !vis || vis->get_visible();
+    };
+
     // --- Rects ---
     for (auto [entity, rect] : sys_con.query<components2d::Rect>())
     {
+        if (!is_visible(entity)) {
+            continue;
+        }
+
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
         if (!global) {
             continue;
@@ -46,6 +55,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // --- Circles ---
     for (auto [entity, circle] : sys_con.query<components2d::Circle>())
     {
+        if (!is_visible(entity)) {
+            continue;
+        }
+
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
         if (!global) {
             continue;
@@ -61,6 +74,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // --- Sprites ---
     for (auto [entity, sprite] : sys_con.query<components2d::Sprite>())
     {
+        if (!is_visible(entity)) {
+            continue;
+        }
+
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
         if (!global) {
             continue;
@@ -80,6 +97,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // --- Text ---
     for (auto [entity, text] : sys_con.query<components2d::Text>())
     {
+        if (!is_visible(entity)) {
+            continue;
+        }
+
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
         if (!global) {
             continue;
