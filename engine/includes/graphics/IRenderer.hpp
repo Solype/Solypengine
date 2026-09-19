@@ -35,6 +35,12 @@ public:
     // instead of calling the backend's input functions directly.
     virtual std::unique_ptr<ecs::ISystem> get_input_system() const = 0;
 
+    // --- Audio ---
+    // Plays a sound whenever an entity's audio::AudioSource::play_requested
+    // is true (Graphics category — the audio device, like the window, is
+    // bound to the thread that owns the backend's context).
+    virtual std::unique_ptr<ecs::ISystem> get_audio_system() const = 0;
+
     // --- Loading assets ---
     virtual void load_assets(assets::AssetStore const &) = 0;
 };

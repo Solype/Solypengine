@@ -1,4 +1,6 @@
 #include "Core.hpp"
+#include "audio/AudioSource.hpp"
+#include "audio/MusicSource.hpp"
 #include "graphics/components2d.hpp"
 #include "graphics/RendererEntryPoint.hpp"
 #include "nativesytems/Tick.hpp"
@@ -57,6 +59,8 @@ void Core::register_native_components()
     _reg.register_component<components2d::Visibility>();
     _reg.register_component<components2d::Circle>();
     _reg.register_component<components2d::Rect>();
+    _reg.register_component<audio::AudioSource>();
+    _reg.register_component<audio::MusicSource>();
 }
 
 void Core::register_native_resources()
@@ -74,6 +78,7 @@ void Core::register_native_systems()
     _reg.systems().add_system(_renderer->get_close_window_system());
     _reg.systems().add_system(_renderer->get_render_system());
     _reg.systems().add_system(_renderer->get_input_system());
+    _reg.systems().add_system(_renderer->get_audio_system());
     _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
