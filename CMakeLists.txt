@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# content (and any future game/renderer plugin) is a shared library, and
+# static deps like raylib must be built as position-independent code to be
+# linkable into one. Set before FetchContent so raylib/glm pick it up too.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 include(FetchContent)
 
