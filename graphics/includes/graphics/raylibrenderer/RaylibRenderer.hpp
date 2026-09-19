@@ -20,11 +20,16 @@ public:
     std::unique_ptr<ecs::ISystem> get_render_system() const override;
     std::unique_ptr<ecs::ISystem> get_input_system() const override;
     std::unique_ptr<ecs::ISystem> get_audio_system() const override;
-    void load_assets(assets::AssetStore const& store) override;
+    std::unique_ptr<ecs::ISystem> get_load_assets_system() override;
+
+    // Called only by the system returned by get_load_assets_system() above.
+    void load_assets(assets::AssetStore const& store);
 
     // Accès pour les systèmes de rendu (lecture seule)
     const Texture2D* get_texture(AssetId id) const;
     const Font* get_font(AssetId id) const;
+    const Sound* get_sound(AssetId id) const;
+    const Music* get_music(AssetId id) const;
 
     // Appelés uniquement par les systèmes renvoyés ci-dessus, sur le thread
     // qui possède le contexte raylib.

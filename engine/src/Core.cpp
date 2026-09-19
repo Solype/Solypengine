@@ -1,6 +1,7 @@
 #include "Core.hpp"
 #include "audio/AudioSource.hpp"
 #include "audio/MusicSource.hpp"
+#include "graphics/AssetStore.hpp"
 #include "graphics/components2d.hpp"
 #include "nativesytems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
@@ -118,12 +119,16 @@ void Core::register_native_resources()
     _reg.emplace_resource<ecs::Event<input::CursorMovedEvent>>();
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<ecs::Event<physics::CollisionEvent>>();
+    _reg.emplace_resource<assets::AssetStore>();
 }
 
 void Core::register_native_systems()
 {
     _reg.systems().add_system(_renderer->get_init_window_system());
     _reg.systems().add_system(_renderer->get_close_window_system());
+    // Registered after init-window (Startup systems run in registration
+    // order) so the window/audio device already exist when assets load.
+    _reg.systems().add_system(_renderer->get_load_assets_system());
     _reg.systems().add_system(_renderer->get_render_system());
     _reg.systems().add_system(_renderer->get_input_system());
     _reg.systems().add_system(_renderer->get_audio_system());
