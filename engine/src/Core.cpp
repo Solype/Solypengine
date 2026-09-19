@@ -25,12 +25,22 @@ Core::Core()
 {
     SafeDirectoryLister list;
 
-    list.open(".", false);
-    while (list.isGood()) {
-        _available_library.push_back(list.get());
+    try {
+        list.open("./games", false);
+        while (list.isGood()) {
+            std::string entry = list.get();
+            if (entry.ends_with(".so"))
+                _available_library.push_back(entry);
+        }
+    } catch (IDirectoryLister::OpenFailureException const&) {
     }
-    for (auto &str : _available_library) {
-        printf("%s\n", str.c_str());
+
+    if (_available_library.empty()) {
+        printf("No game found in ./games\n");
+    } else {
+        for (auto &str : _available_library) {
+            printf("Game found: %s\n", str.c_str());
+        }
     }
 
     _renderer = starter();
