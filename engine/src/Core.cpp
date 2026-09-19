@@ -15,6 +15,8 @@
 #include "graphics/WindowInfo.hpp"
 
 #include <cstdio>
+#include <iostream>
+#include <limits>
 #include <memory>
 #include <raylib.h>
 #include <chrono>
@@ -80,10 +82,47 @@ void Core::register_native_systems()
     _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
+void Core::load_game()
+{
+    if (_available_library.empty())
+        return;
+
+    std::string chosen = _available_library.front();
+
+    if (_available_library.size() > 1) {
+        printf("Available games:\n");
+        for (size_t i = 0; i < _available_library.size(); ++i) {
+            printf("  %zu: %s\n", i + 1, _available_library[i].c_str());
+        }
+
+        std::size_t choice = 0;
+        do {
+            printf("Select a game [1-%zu]: ", _available_library.size());
+            fflush(stdout);
+            if (!(std::cin >> choice)) {
+                std::cin.clear();
+                std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+                choice = 0;
+            }
+        } while (choice < 1 || choice > _available_library.size());
+
+        chosen = _available_library[choice - 1];
+    }
+
+    try {
+        _game_loader.open("./games/" + chosen);
+        _game = _game_loader.getSym("starter");
+        printf("Loaded game: %s\n", _game->name.c_str());
+    } catch (DLLdr::DLLoaderException const& e) {
+        printf("Failed to load game '%s': %s\n", chosen.c_str(), e.what());
+    }
+}
+
 #include "ecs/TestSystems.hpp"
 
 void Core::run()
 {
+    load_game();
     register_native_components();
     register_native_resources();
     register_native_systems();
