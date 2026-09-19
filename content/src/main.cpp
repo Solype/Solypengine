@@ -1,18 +1,10 @@
-#include <GameInterface.hpp>
-#include <ISystem.hpp>
+#include "DemoGame.hpp"
 #include <memory>
-
 
 extern "C"
 std::unique_ptr<GameInterface> starter()
 {
-    return std::make_unique<GameInterface>();
+    auto game = std::make_unique<DemoGame>();
+    game->name = "Demo";
+    return game;
 }
-
-class MySys : public ecs::ISystem
-{
-    void run(float deltatime, ecs::SystemContext &syscon, ecs::Command &command) override
-    {
-        printf("bonjour !\n");
-    }
-};
