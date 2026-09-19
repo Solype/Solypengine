@@ -5,6 +5,7 @@
 #include "audio/AudioSource.hpp"
 #include "audio/MusicSource.hpp"
 #include "ecs/Entity.hpp"
+#include "graphics/AssetStore.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
 #include "graphics/Color.hpp"
@@ -48,7 +49,14 @@ void DemoGame::on_init(ecs::registry& reg)
 
     ecs::entity music_entity = reg.create_entity();
     auto &music = reg.emplace_component<audio::MusicSource>(music_entity);
-    music.path = "./games/grand_project-wonders-of-the-earth-550792.mp3";
+    if (auto *store = reg.resource<assets::AssetStore>()) {
+        // register_asset<T>(Args&&...) is a .cpp-only template, explicitly
+        // instantiated only for `const std::string&` — a raw string
+        // literal deduces a different (never-instantiated) Args and fails
+        // to link, so go through an actual const std::string.
+        const std::string music_path = "./games/grand_project-wonders-of-the-earth-550792.mp3";
+        music.music = store->register_asset<assets::MusicAsset>(music_path);
+    }
     music.looping = true;
     music.play_requested = true;
 }

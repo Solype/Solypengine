@@ -4,6 +4,7 @@
 #include "graphics/raylibrenderer/RaylibCloseWindowSystem.hpp"
 #include "graphics/raylibrenderer/RaylibInputSystem.hpp"
 #include "graphics/raylibrenderer/RaylibAudioSystem.hpp"
+#include "graphics/raylibrenderer/RaylibLoadAssetsSystem.hpp"
 #include "raylib.h"
 
 namespace renderer {
@@ -71,7 +72,12 @@ std::unique_ptr<ecs::ISystem> RaylibRenderer::get_input_system() const
 
 std::unique_ptr<ecs::ISystem> RaylibRenderer::get_audio_system() const
 {
-    return std::make_unique<RaylibAudioSystem>();
+    return std::make_unique<RaylibAudioSystem>(*this);
+}
+
+std::unique_ptr<ecs::ISystem> RaylibRenderer::get_load_assets_system()
+{
+    return std::make_unique<RaylibLoadAssetsSystem>(*this);
 }
 
 const Texture2D* RaylibRenderer::get_texture(AssetId id) const
@@ -84,6 +90,18 @@ const Font* RaylibRenderer::get_font(AssetId id) const
 {
     auto it = _fonts.find(id);
     return it != _fonts.end() ? &it->second : nullptr;
+}
+
+const Sound* RaylibRenderer::get_sound(AssetId id) const
+{
+    auto it = _sounds.find(id);
+    return it != _sounds.end() ? &it->second : nullptr;
+}
+
+const Music* RaylibRenderer::get_music(AssetId id) const
+{
+    auto it = _musics.find(id);
+    return it != _musics.end() ? &it->second : nullptr;
 }
 
 void RaylibRenderer::unload_all()

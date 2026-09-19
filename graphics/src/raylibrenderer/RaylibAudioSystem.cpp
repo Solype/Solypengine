@@ -9,8 +9,8 @@ namespace renderer {
 namespace {
 
 // A short synthesized beep, used as the built-in test sound for an
-// AudioSource with an empty path — no asset file needed to exercise the
-// AudioSource -> RaylibAudioSystem path.
+// AudioSource with no valid/registered sound — no asset file needed to
+// exercise the AudioSource -> RaylibAudioSystem path.
 Wave generate_beep_wave()
 {
     constexpr unsigned int sample_rate = 44100;
@@ -35,78 +35,69 @@ Wave generate_beep_wave()
 
 }
 
+RaylibAudioSystem::RaylibAudioSystem(RaylibRenderer const& renderer)
+    : _renderer(renderer)
+{
+}
+
 RaylibAudioSystem::~RaylibAudioSystem()
 {
     if (_beep_loaded)
         UnloadSound(_beep);
-    for (auto& [path, sound] : _sounds)
-        UnloadSound(sound);
-    for (auto& [path, music] : _musics)
-        UnloadMusicStream(music);
-}
-
-Sound RaylibAudioSystem::get_or_load_sound(std::string const& path)
-{
-    if (path.empty()) {
-        if (!_beep_loaded) {
-            Wave wave = generate_beep_wave();
-            _beep = LoadSoundFromWave(wave);
-            UnloadWave(wave);
-            _beep_loaded = true;
-        }
-        return _beep;
-    }
-
-    auto it = _sounds.find(path);
-    if (it != _sounds.end())
-        return it->second;
-
-    Sound sound = LoadSound(path.c_str());
-    return _sounds.emplace(path, sound).first->second;
-}
-
-Music& RaylibAudioSystem::get_or_load_music(std::string const& path)
-{
-    auto it = _musics.find(path);
-    if (it != _musics.end())
-        return it->second;
-
-    Music music = LoadMusicStream(path.c_str());
-    return _musics.emplace(path, music).first->second;
 }
 
 void RaylibAudioSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
     for (auto [entity, source] : sys_con.query<audio::AudioSource>())
     {
-        if (source.play_requested) {
-            PlaySound(get_or_load_sound(source.path));
-            source.play_requested = false;
+        if (!source.play_requested)
+            continue;
+
+        source.play_requested = false;
+
+        if (const Sound* sound = _renderer.get_sound(source.sound)) {
+            PlaySound(*sound);
+            continue;
         }
+
+        if (!_beep_loaded) {
+            Wave wave = generate_beep_wave();
+            _beep = LoadSoundFromWave(wave);
+            UnloadWave(wave);
+            _beep_loaded = true;
+        }
+        PlaySound(_beep);
     }
 
     for (auto [entity, music] : sys_con.query<audio::MusicSource>())
     {
-        if (music.path.empty())
+        const Music* stream = _renderer.get_music(music.music);
+        if (!stream)
             continue;
 
-        Music& stream = get_or_load_music(music.path);
+        // PlayMusicStream/UpdateMusicStream/StopMusicStream take Music by
+        // value, but it's a handle-like struct sharing the underlying
+        // decoder state, so calling them on a fresh copy each time (with
+        // the current looping flag applied) is fine — it isn't a deep
+        // copy of audio data, and there's no other way to flip `looping`
+        // through a const getter.
+        Music playable = *stream;
+        playable.looping = music.looping;
 
         if (music.play_requested) {
-            stream.looping = music.looping;
-            PlayMusicStream(stream);
+            PlayMusicStream(playable);
             music.is_playing = true;
             music.play_requested = false;
         }
 
         if (music.stop_requested) {
-            StopMusicStream(stream);
+            StopMusicStream(playable);
             music.is_playing = false;
             music.stop_requested = false;
         }
 
         if (music.is_playing)
-            UpdateMusicStream(stream);
+            UpdateMusicStream(playable);
     }
 }
 

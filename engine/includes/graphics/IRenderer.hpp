@@ -41,8 +41,14 @@ public:
     // bound to the thread that owns the backend's context).
     virtual std::unique_ptr<ecs::ISystem> get_audio_system() const = 0;
 
-    // --- Loading assets ---
-    virtual void load_assets(assets::AssetStore const &) = 0;
+    // --- Assets ---
+    // Loads every asset registered in the assets::AssetStore resource into
+    // the backend (Startup category, runs after the init-window system so
+    // the window/audio device already exist). Not const: it populates the
+    // backend's own asset cache. Register with the AssetStore resource
+    // before Startup systems run (e.g. from GameInterface::on_init) —
+    // anything registered later won't be picked up automatically.
+    virtual std::unique_ptr<ecs::ISystem> get_load_assets_system() = 0;
 };
 
 } // namespace renderer
