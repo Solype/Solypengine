@@ -3,8 +3,13 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "game/Transform.hpp"
+#include "input/ButtonInput.hpp"
+#include "input/KeyCode.hpp"
 
-class DemoMovementSystem : public ecs::BaseSystem<ecs::Components<ecs::Transform>> {
+class DemoMovementSystem : public ecs::BaseSystem<
+    ecs::Components<ecs::Transform>,
+    ecs::Resources<input::ButtonInput<input::KeyCode>>
+> {
 public:
     DemoMovementSystem(ecs::entity parent, ecs::entity child1, ecs::entity child2);
 

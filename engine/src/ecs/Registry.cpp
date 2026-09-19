@@ -64,6 +64,7 @@ void ecs::registry::run_systems(float delta_time)
     SystemContext syscon(*this);
     Command command(*this);
 
+    _runner.run_sequential(ecs::SystemCategory::Input, delta_time, syscon, command);
     _runner.run(delta_time, syscon, command);
     _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
     command.flush();

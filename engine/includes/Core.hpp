@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ecs/ISystem.hpp"
 #include "ecs/Registry.hpp"
 #include "environment/loader/DLLoader.hpp"
 #include "game/GameInterface.hpp"
