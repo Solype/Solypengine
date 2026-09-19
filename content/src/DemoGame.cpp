@@ -1,4 +1,5 @@
 #include "DemoGame.hpp"
+#include "DemoCollisionSystem.hpp"
 #include "DemoMovementSystem.hpp"
 #include "DemoSoundSystem.hpp"
 #include "audio/AudioSource.hpp"
@@ -8,6 +9,7 @@
 #include "game/Transform.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
+#include "physics/Collider2D.hpp"
 #include <memory>
 
 void DemoGame::on_init(ecs::registry& reg)
@@ -26,6 +28,10 @@ void DemoGame::on_init(ecs::registry& reg)
 
     reg.emplace_component<components2d::Circle>(child1, 8, renderer::Color::Green);
     reg.emplace_component<components2d::Circle>(parent, 10, renderer::Color::Red);
+
+    reg.emplace_component<physics::Collider2D>(child1).half_extents = {8.f, 8.f};
+    reg.emplace_component<physics::Collider2D>(parent).half_extents = {10.f, 10.f};
+    reg.systems().add_system(std::make_unique<DemoCollisionSystem>());
 
     // Camera — replaces the removed third ball, driven by the same keys
     // (I/J/K/L) it used to move on.
