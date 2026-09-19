@@ -21,7 +21,7 @@ struct Entry {
 
 void CollisionSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
-    auto events = sys_con.resource<ecs::Event<physics::CollisionEvent>>();
+    auto events = sys_con.event<physics::CollisionEvent>();
     if (!events.is_valid())
         return;
 

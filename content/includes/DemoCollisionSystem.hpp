@@ -8,7 +8,8 @@
 // Collider2D -> CollisionSystem -> ecs::Event<CollisionEvent>.
 class DemoCollisionSystem : public ecs::BaseSystem<
     ecs::Components<>,
-    ecs::Resources<ecs::Event<physics::CollisionEvent>>
+    ecs::Resources<>,
+    ecs::Events<physics::CollisionEvent>
 > {
 public:
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;

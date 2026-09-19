@@ -116,13 +116,17 @@ void Core::register_native_resources()
 {
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
     _reg.emplace_resource<ecs::EngineState>();
-    _reg.emplace_resource<ecs::Event<input::KeyEvent>>();
-    _reg.emplace_resource<ecs::Event<input::CursorMovedEvent>>();
-    _reg.emplace_resource<ecs::Event<input::MouseButtonEvent>>();
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
-    _reg.emplace_resource<ecs::Event<physics::CollisionEvent>>();
     _reg.emplace_resource<assets::AssetStore>();
+}
+
+void Core::register_native_events()
+{
+    _reg.register_event<input::KeyEvent>();
+    _reg.register_event<input::CursorMovedEvent>();
+    _reg.register_event<input::MouseButtonEvent>();
+    _reg.register_event<physics::CollisionEvent>();
 }
 
 void Core::register_native_systems()
@@ -187,6 +191,7 @@ void Core::run()
     load_renderer();
     register_native_components();
     register_native_resources();
+    register_native_events();
     register_native_systems();
     load_game();
 

@@ -11,7 +11,8 @@
 // with broad-phase partitioning if that stops being true.
 class CollisionSystem : public ecs::BaseSystem<
     ecs::Components<ecs::GlobalTransform, physics::Collider2D>,
-    ecs::Resources<ecs::Event<physics::CollisionEvent>>
+    ecs::Resources<>,
+    ecs::Events<physics::CollisionEvent>
 > {
 public:
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;

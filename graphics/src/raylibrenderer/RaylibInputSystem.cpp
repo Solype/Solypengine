@@ -135,11 +135,11 @@ input::MouseButton map_mouse_button(int raylib_button)
 
 void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
-    auto key_events = sys_con.resource<ecs::Event<input::KeyEvent>>();
+    auto key_events = sys_con.event<input::KeyEvent>();
     auto button_input = sys_con.resource<input::ButtonInput<input::KeyCode>>();
 
-    if (key_events.is_valid())
-        key_events->clear();
+    // key_events is reset automatically by the registry at end of frame —
+    // only button_input (a resource, not an event) needs clearing here.
     if (button_input.is_valid())
         button_input->clear();
 
@@ -169,10 +169,8 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
-    auto cursor = sys_con.resource<ecs::Event<input::CursorMovedEvent>>();
+    auto cursor = sys_con.event<input::CursorMovedEvent>();
     if (cursor.is_valid()) {
-        cursor->clear();
-
         Vector2 pos = GetMousePosition();
         if (pos.x != _last_cursor_x || pos.y != _last_cursor_y) {
             cursor->send({pos.x, pos.y});
@@ -181,11 +179,9 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
-    auto mouse_events = sys_con.resource<ecs::Event<input::MouseButtonEvent>>();
+    auto mouse_events = sys_con.event<input::MouseButtonEvent>();
     auto mouse_buttons = sys_con.resource<input::ButtonInput<input::MouseButton>>();
 
-    if (mouse_events.is_valid())
-        mouse_events->clear();
     if (mouse_buttons.is_valid())
         mouse_buttons->clear();
 
