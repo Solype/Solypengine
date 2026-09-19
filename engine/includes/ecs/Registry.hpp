@@ -13,6 +13,7 @@
 #include <set>
 #include <functional>
 #include <memory>
+#include <type_traits>
 
 
 namespace ecs {
@@ -47,6 +48,16 @@ class registry {
         sparse_array<Component> const &get_components() const;
 
         entity create_entity();
+
+        // Creates an entity and immediately emplaces each argument as a
+        // component on it (one per type in the pack). Unlike
+        // Command::create_entity, this is synchronous — for setup code
+        // that already has direct registry access (GameInterface::on_init,
+        // Startup systems), not for use mid-frame from inside a Game
+        // system's execute() (use Command there instead).
+        template<typename... Components>
+        entity create_entity(Components&&... comps);
+
         entity reserve_entity();
         entity entity_from_index(std::size_t idx);
         bool is_entity_valid(entity const &e) const;

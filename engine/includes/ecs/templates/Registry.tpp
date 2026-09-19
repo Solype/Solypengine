@@ -52,6 +52,14 @@ Component &ecs::registry::emplace_component(entity const &to, Params &&...p)
     return components.emplace_at(to, std::forward<Params>(p)...);
 }
 
+template<typename... Components>
+ecs::entity ecs::registry::create_entity(Components&&... comps)
+{
+    entity e = this->create_entity();
+    (this->emplace_component<std::decay_t<Components>>(e, std::forward<Components>(comps)), ...);
+    return e;
+}
+
 template<typename Component>
 void ecs::registry::remove_component(entity const &from)
 {
