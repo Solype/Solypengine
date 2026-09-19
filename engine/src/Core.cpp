@@ -5,6 +5,7 @@
 #include "nativesytems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
+#include "nativesytems/CollisionSystem.hpp"
 #include "nativesytems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Event.hpp"
@@ -15,6 +16,8 @@
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
+#include "physics/Collider2D.hpp"
+#include "physics/CollisionEvent.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -104,6 +107,7 @@ void Core::register_native_components()
     _reg.register_component<components2d::Camera2D>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
+    _reg.register_component<physics::Collider2D>();
 }
 
 void Core::register_native_resources()
@@ -113,6 +117,7 @@ void Core::register_native_resources()
     _reg.emplace_resource<ecs::Event<input::KeyEvent>>();
     _reg.emplace_resource<ecs::Event<input::CursorMovedEvent>>();
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
+    _reg.emplace_resource<ecs::Event<physics::CollisionEvent>>();
 }
 
 void Core::register_native_systems()
@@ -122,7 +127,14 @@ void Core::register_native_systems()
     _reg.systems().add_system(_renderer->get_render_system());
     _reg.systems().add_system(_renderer->get_input_system());
     _reg.systems().add_system(_renderer->get_audio_system());
-    _reg.systems().add_system(std::make_unique<TransformSystem>());
+    auto transform_id = _reg.systems().add_system(std::make_unique<TransformSystem>());
+
+    // Explicit dependency: component-conflict layering alone doesn't
+    // guarantee CollisionSystem runs after TransformSystem within the
+    // same layer-selection pass, and it needs this frame's up-to-date
+    // GlobalTransform, not last frame's.
+    auto collision_id = _reg.systems().add_system(std::make_unique<CollisionSystem>());
+    collision_id.depends_on(transform_id);
 }
 
 void Core::load_renderer()
