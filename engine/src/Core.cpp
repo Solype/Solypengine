@@ -1,7 +1,4 @@
 #include "Core.hpp"
-#include "ecs/Command.hpp"
-#include "ecs/Entity.hpp"
-#include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "graphics/RendererEntryPoint.hpp"
 #include "nativesytems/Tick.hpp"
@@ -18,7 +15,6 @@
 #include <iostream>
 #include <limits>
 #include <memory>
-#include <raylib.h>
 #include <chrono>
 
 using Clock = std::chrono::steady_clock;
@@ -46,15 +42,6 @@ Core::Core()
     }
 
     _renderer = starter();
-}
-
-Vec3 getPosition(const Mat4& m)
-{
-    return {
-        m[3][0],
-        m[3][1],
-        m[3][2]
-    };
 }
 
 void Core::register_native_components()
@@ -113,6 +100,7 @@ void Core::load_game()
         _game_loader.open("./games/" + chosen);
         _game = _game_loader.getSym("starter");
         printf("Loaded game: %s\n", _game->name.c_str());
+        _game->on_init(_reg);
     } catch (DLLdr::DLLoaderException const& e) {
         printf("Failed to load game '%s': %s\n", chosen.c_str(), e.what());
     }
@@ -122,30 +110,12 @@ void Core::load_game()
 
 void Core::run()
 {
-    load_game();
     register_native_components();
     register_native_resources();
     register_native_systems();
-    ecs::entity child1 = _reg.create_entity();
-    ecs::entity child2 = _reg.create_entity();
-    ecs::entity parent = _reg.create_entity();
-    _reg.emplace_component<ecs::GlobalTransform>(parent);
-    _reg.emplace_component<ecs::GlobalTransform>(child1);
-    _reg.emplace_component<ecs::GlobalTransform>(child2);
-    _reg.get_components<ecs::GlobalTransform>()[child1]->_parent = parent;
-    _reg.get_components<ecs::GlobalTransform>()[child2]->_parent = parent;
-    _reg.emplace_component<ecs::Transform>(parent);
-    _reg.emplace_component<ecs::Transform>(child1);
-    _reg.emplace_component<ecs::Transform>(child2);
-    _reg.get_components<ecs::Transform>()[parent]->set_local_position({100.f, 100.f, 100.f});
-    _reg.get_components<ecs::Transform>()[child1]->set_local_position({60.f, 0.f, 0.f});
-    _reg.get_components<ecs::Transform>()[child2]->set_local_position({0.f, 30.f, 0.f});
-    _reg.emplace_component<components2d::Circle>(child1, 8, renderer::Color::Green);
-    _reg.emplace_component<components2d::Circle>(child2, 6, renderer::Color::Blue);
-    _reg.emplace_component<components2d::Circle>(parent, 10, renderer::Color::Red);
+    load_game();
 
     GameTime time;
-    const float speed = 50.0f;
 
     _reg.systems().build_dependencies();
     _reg.run_startup_systems();
@@ -154,33 +124,6 @@ void Core::run()
         time.tick();
         float dt = time.delta_time();
         _reg.run_systems(dt);
-
-        {
-            Vec3 pos = _reg.get_components<ecs::Transform>()[parent]->get_local_position();
-            if (IsKeyDown(KEY_RIGHT)) pos.x += speed * dt;
-            if (IsKeyDown(KEY_LEFT))  pos.x -= speed * dt;
-            if (IsKeyDown(KEY_UP))    pos.y -= speed * dt; // écran: y vers le haut
-            if (IsKeyDown(KEY_DOWN))  pos.y += speed * dt;
-            _reg.get_components<ecs::Transform>()[parent]->set_local_position(pos);
-        }
-
-        {
-            Vec3 pos = _reg.get_components<ecs::Transform>()[child1]->get_local_position();
-            if (IsKeyDown(KEY_D)) pos.x += speed * dt;
-            if (IsKeyDown(KEY_A)) pos.x -= speed * dt;
-            if (IsKeyDown(KEY_W)) pos.y -= speed * dt;
-            if (IsKeyDown(KEY_S)) pos.y += speed * dt;
-            _reg.get_components<ecs::Transform>()[child1]->set_local_position(pos);
-        }
-
-        {
-            Vec3 pos = _reg.get_components<ecs::Transform>()[child2]->get_local_position();
-            if (IsKeyDown(KEY_L)) pos.x += speed * dt;
-            if (IsKeyDown(KEY_J)) pos.x -= speed * dt;
-            if (IsKeyDown(KEY_I)) pos.y -= speed * dt;
-            if (IsKeyDown(KEY_K)) pos.y += speed * dt;
-            _reg.get_components<ecs::Transform>()[child2]->set_local_position(pos);
-        }
     }
     _reg.run_shutdown_systems();
 }
