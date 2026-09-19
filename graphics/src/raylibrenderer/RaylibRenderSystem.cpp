@@ -23,6 +23,20 @@ inline ::Color to_raylib_color(renderer::Color const& c)
     };
 }
 
+// XY scale as raylib wants it; z is ignored, this is a 2D renderer.
+inline Vector2 to_raylib_scale2d(ecs::GlobalTransform const& global)
+{
+    Vec3 s = global.get_scale();
+    return Vector2{ s.x, s.y };
+}
+
+// raylib's rotation params are degrees around the drawing plane's normal
+// (Z for our 2D content), matching GlobalTransform::get_rotation()'s z.
+inline float to_raylib_rotation_degrees(ecs::GlobalTransform const& global)
+{
+    return global.get_rotation().z;
+}
+
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
     BeginDrawing();
@@ -80,11 +94,16 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             continue;
         }
 
-        Vector2 size = { rect.size.x, rect.size.y };
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 scale = to_raylib_scale2d(*global);
         ::Color color = to_raylib_color(rect.color);
 
-        DrawRectangleV(pos, size, color);
+        // pos is the rect's center (like Circle, below) so rotation has a
+        // sensible pivot — origin is the offset from rec.x/y to that pivot.
+        Rectangle rec = { pos.x, pos.y, rect.size.x * scale.x, rect.size.y * scale.y };
+        Vector2 origin = { rec.width / 2.0f, rec.height / 2.0f };
+
+        DrawRectanglePro(rec, origin, to_raylib_rotation_degrees(*global), color);
     }
 
     // --- Circles ---
@@ -100,9 +119,13 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         }
 
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 scale = to_raylib_scale2d(*global);
         ::Color color = to_raylib_color(circle.color);
 
-        DrawCircleV(pos, circle.radius, color);
+        // A circle stays a circle under non-uniform scale only by
+        // averaging the two axes — no rotation either, it'd be invisible
+        // on a plain fill.
+        DrawCircleV(pos, circle.radius * (scale.x + scale.y) * 0.5f, color);
     }
 
     // --- Sprites ---
@@ -121,11 +144,17 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         if (!tex) continue;
 
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 origin = { sprite.origin.x, sprite.origin.y };
+        Vector2 scale = to_raylib_scale2d(*global);
         ::Color tint = to_raylib_color(sprite.tint);
 
-        DrawTextureEx(*tex, pos, 0.0f, 1.0f, tint);
-        (void)origin; // à intégrer selon le système de rotation/scale voulu
+        // DrawTextureEx has no origin param (it always pivots on pos), so
+        // go through DrawTexturePro to honor sprite.origin as the
+        // rotation/position pivot, scaled the same as the sprite itself.
+        Rectangle source = { 0.0f, 0.0f, (float)tex->width, (float)tex->height };
+        Rectangle dest = { pos.x, pos.y, tex->width * scale.x, tex->height * scale.y };
+        Vector2 origin = { sprite.origin.x * scale.x, sprite.origin.y * scale.y };
+
+        DrawTexturePro(*tex, source, dest, origin, to_raylib_rotation_degrees(*global), tint);
     }
 
     // --- Text ---
@@ -142,12 +171,14 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
         const Font* font = _renderer.get_font(text.font);
         Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 scale = to_raylib_scale2d(*global);
         ::Color c = to_raylib_color(text.color);
 
-        if (font)
-            DrawTextEx(*font, text.content.c_str(), pos, text.size, 1.0f, c);
-        else
-            DrawText(text.content.c_str(), (int)pos.x, (int)pos.y, (int)text.size, c);
+        // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation;
+        // GetFontDefault() covers the no-custom-font case so both paths
+        // go through the same call.
+        DrawTextPro(font ? *font : GetFontDefault(), text.content.c_str(), pos,
+            { 0.0f, 0.0f }, to_raylib_rotation_degrees(*global), text.size * scale.y, 1.0f, c);
     }
 
     if (has_active_camera) {
