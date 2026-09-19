@@ -2,7 +2,6 @@
 #include "audio/AudioSource.hpp"
 #include "audio/MusicSource.hpp"
 #include "graphics/components2d.hpp"
-#include "graphics/RendererEntryPoint.hpp"
 #include "nativesytems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
@@ -18,6 +17,7 @@
 #include "input/KeyCode.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -27,17 +27,8 @@ using Clock = std::chrono::steady_clock;
 
 Core::Core()
 {
-    SafeDirectoryLister list;
-
-    try {
-        list.open("./games", false);
-        while (list.isGood()) {
-            std::string entry = list.get();
-            if (entry.ends_with(".so"))
-                _available_library.push_back(entry);
-        }
-    } catch (IDirectoryLister::OpenFailureException const&) {
-    }
+    _available_library = scan_for_libraries("./games");
+    _available_renderers = scan_for_libraries("./renderers");
 
     if (_available_library.empty()) {
         printf("No game found in ./games\n");
@@ -47,7 +38,58 @@ Core::Core()
         }
     }
 
-    _renderer = starter();
+    if (_available_renderers.empty()) {
+        printf("No renderer found in ./renderers\n");
+    } else {
+        for (auto &str : _available_renderers) {
+            printf("Renderer found: %s\n", str.c_str());
+        }
+    }
+}
+
+std::vector<std::string> Core::scan_for_libraries(std::string const& dir)
+{
+    std::vector<std::string> found;
+    SafeDirectoryLister list;
+
+    try {
+        list.open(dir, false);
+        while (list.isGood()) {
+            std::string entry = list.get();
+            if (entry.ends_with(".so"))
+                found.push_back(entry);
+        }
+    } catch (IDirectoryLister::OpenFailureException const&) {
+    }
+
+    return found;
+}
+
+std::string Core::select_library(std::vector<std::string> const& options, std::string const& kind)
+{
+    if (options.empty())
+        return "";
+
+    if (options.size() == 1)
+        return options.front();
+
+    printf("Available %s:\n", kind.c_str());
+    for (size_t i = 0; i < options.size(); ++i) {
+        printf("  %zu: %s\n", i + 1, options[i].c_str());
+    }
+
+    std::size_t choice = 0;
+    do {
+        printf("Select a %s [1-%zu]: ", kind.c_str(), options.size());
+        fflush(stdout);
+        if (!(std::cin >> choice)) {
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            choice = 0;
+        }
+    } while (choice < 1 || choice > options.size());
+
+    return options[choice - 1];
 }
 
 void Core::register_native_components()
@@ -82,32 +124,31 @@ void Core::register_native_systems()
     _reg.systems().add_system(std::make_unique<TransformSystem>());
 }
 
+void Core::load_renderer()
+{
+    std::string chosen = select_library(_available_renderers, "renderer");
+
+    if (chosen.empty()) {
+        fprintf(stderr, "Fatal: no renderer found in ./renderers, cannot continue.\n");
+        std::exit(1);
+    }
+
+    try {
+        _renderer_loader.open("./renderers/" + chosen);
+        _renderer = _renderer_loader.getSym("starter");
+        printf("Loaded renderer: %s\n", chosen.c_str());
+    } catch (DLLdr::DLLoaderException const& e) {
+        fprintf(stderr, "Fatal: failed to load renderer '%s': %s\n", chosen.c_str(), e.what());
+        std::exit(1);
+    }
+}
+
 void Core::load_game()
 {
-    if (_available_library.empty())
+    std::string chosen = select_library(_available_library, "game");
+
+    if (chosen.empty())
         return;
-
-    std::string chosen = _available_library.front();
-
-    if (_available_library.size() > 1) {
-        printf("Available games:\n");
-        for (size_t i = 0; i < _available_library.size(); ++i) {
-            printf("  %zu: %s\n", i + 1, _available_library[i].c_str());
-        }
-
-        std::size_t choice = 0;
-        do {
-            printf("Select a game [1-%zu]: ", _available_library.size());
-            fflush(stdout);
-            if (!(std::cin >> choice)) {
-                std::cin.clear();
-                std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-                choice = 0;
-            }
-        } while (choice < 1 || choice > _available_library.size());
-
-        chosen = _available_library[choice - 1];
-    }
 
     try {
         _game_loader.open("./games/" + chosen);
@@ -123,6 +164,7 @@ void Core::load_game()
 
 void Core::run()
 {
+    load_renderer();
     register_native_components();
     register_native_resources();
     register_native_systems();
