@@ -27,6 +27,12 @@ ecs::Resource<T> ecs::SystemContext::add_resource(Args &&...args)
 }
 
 template<typename T>
+ecs::Resource<ecs::Event<T>> ecs::SystemContext::event()
+{
+    return _registry.event<T>();
+}
+
+template<typename T>
 std::optional<T>& ecs::SystemContext::get(ecs::entity e)
 {
     if (!_registry.is_entity_valid(e)) {

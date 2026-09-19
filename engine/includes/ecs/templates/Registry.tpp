@@ -109,3 +109,31 @@ void ecs::registry::remove_resource()
 {
     _resources.erase(typeid(T));
 }
+
+template<typename T>
+void ecs::registry::register_event()
+{
+    // Same shared_ptr indirection as emplace_resource, for the same
+    // reason: ResourceCell<Event<T>> owns a mutex, so std::any can't hold
+    // it directly.
+    auto cell = std::make_shared<ecs::detail::ResourceCell<ecs::Event<T>>>();
+    auto* raw = cell.get();
+
+    _events[typeid(T)] = std::move(cell);
+    _event_resetters.push_back([raw]() {
+        std::lock_guard<std::recursive_mutex> lock(raw->mutex);
+        raw->value.clear();
+    });
+}
+
+template<typename T>
+ecs::Resource<ecs::Event<T>> ecs::registry::event()
+{
+    auto it = _events.find(typeid(T));
+
+    if (it == _events.end())
+        return ecs::Resource<ecs::Event<T>>(nullptr, nullptr);
+
+    auto& cell = std::any_cast<std::shared_ptr<ecs::detail::ResourceCell<ecs::Event<T>>>&>(it->second);
+    return ecs::Resource<ecs::Event<T>>(&cell->value, &cell->mutex);
+}

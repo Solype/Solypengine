@@ -67,7 +67,14 @@ void ecs::registry::run_systems(float delta_time)
     _runner.run_sequential(ecs::SystemCategory::Input, delta_time, syscon, command);
     _runner.run(delta_time, syscon, command);
     _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
+    reset_events();
     command.flush();
+}
+
+void ecs::registry::reset_events()
+{
+    for (auto& reset : _event_resetters)
+        reset();
 }
 
 void ecs::registry::run_shutdown_systems()

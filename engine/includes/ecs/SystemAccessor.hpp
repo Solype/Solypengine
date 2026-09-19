@@ -4,6 +4,7 @@
 #include "ecs/SystemContext.hpp"
 #include "ecs/TypeList.hpp"
 #include "ecs/Resource.hpp"
+#include "ecs/Event.hpp"
 
 namespace ecs {
 
@@ -14,11 +15,11 @@ inline constexpr bool is_one_of_v = std::disjunction_v<std::is_same<T, Pack>...>
 
 }
 
-template <typename ComponentList, typename ResourceList = ecs::Resources<>>
+template <typename ComponentList, typename ResourceList = ecs::Resources<>, typename EventList = ecs::Events<>>
 class SystemAccessor;
 
-template <typename... Components, typename... Resources>
-class SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>> {
+template <typename... Components, typename... Resources, typename... Events>
+class SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>> {
 public:
     explicit SystemAccessor(SystemContext& con) : _context(con) {}
 
@@ -46,6 +47,13 @@ public:
     {
         static_assert(detail::is_one_of_v<T, Resources...>, "SystemAccessor::resource : this resource is not declared in this system's resource list");
         return _context.resource<T>();
+    }
+
+    template <typename T>
+    ecs::Resource<ecs::Event<T>> event()
+    {
+        static_assert(detail::is_one_of_v<T, Events...>, "SystemAccessor::event : this event is not declared in this system's event list");
+        return _context.event<T>();
     }
 
 private:
