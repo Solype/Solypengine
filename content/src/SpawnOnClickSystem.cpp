@@ -1,8 +1,10 @@
 #include "SpawnOnClickSystem.hpp"
+#include "ClickMarker.hpp"
 #include "ecs/Command.hpp"
 #include "game/GlobalTransform.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
+#include "physics/Collider2D.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <optional>
 #include <random>
@@ -43,7 +45,9 @@ void SpawnOnClickSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
         command.create_entity(
             ecs::GlobalTransform{ std::nullopt, matrix },
-            components2d::Rect{ size, renderer::Color::from_rgba8(255, 220, 0) }
+            components2d::Rect{ size, renderer::Color::from_rgba8(255, 220, 0) },
+            physics::Collider2D{ size / 2.0f },
+            game::ClickMarker{}
         );
     }
 }

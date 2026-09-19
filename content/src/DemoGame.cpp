@@ -1,4 +1,6 @@
 #include "DemoGame.hpp"
+#include "ClickMarker.hpp"
+#include "MarkerCleanupSystem.hpp"
 #include "PlayerMovementSystem.hpp"
 #include "Score.hpp"
 #include "ScoreSystem.hpp"
@@ -12,16 +14,19 @@
 #include "game/Transform.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
+#include "nativesytems/CollisionSystem.hpp"
 #include "physics/Collider2D.hpp"
 #include <memory>
 
 // "Catch the dot": move the blue square onto the green circle with the
 // arrow keys to score — the circle teleports away on every hit and a beep
-// plays. Left-click drops a yellow marker wherever the cursor is. The red
-// square just spins.
+// plays. Left-click drops a randomly sized/rotated yellow rectangle
+// wherever the cursor is; touching one with the player deletes it. The
+// red square just spins (and collides, but nothing reacts to that).
 void DemoGame::on_init(ecs::registry& reg)
 {
     reg.emplace_resource<game::Score>();
+    reg.register_component<game::ClickMarker>();
 
     // Fixed camera at the world origin, so (0,0) maps to screen center —
     // without an active camera, positions are raw screen pixels with
@@ -64,8 +69,19 @@ void DemoGame::on_init(ecs::registry& reg)
 
     reg.systems().add_system(std::make_unique<PlayerMovementSystem>(player));
     reg.systems().add_system(std::make_unique<SpinnerSystem>(spinner));
-    reg.systems().add_system(std::make_unique<ScoreSystem>(player, target, beep, score_text));
+    auto score_id = reg.systems().add_system(std::make_unique<ScoreSystem>(player, target, beep, score_text));
     reg.systems().add_system(std::make_unique<SpawnOnClickSystem>());
+    auto marker_cleanup_id = reg.systems().add_system(std::make_unique<MarkerCleanupSystem>(player));
+
+    // Both read this frame's CollisionEvent — component-conflict layering
+    // has no idea they need to run after CollisionSystem (events don't
+    // feed it, see BaseSystem::get_dependencies), so without this they can
+    // land in an earlier layer and always see a stale/empty queue instead.
+    auto collision_id = reg.systems().find_system<CollisionSystem>();
+    if (collision_id) {
+        score_id.depends_on(*collision_id);
+        marker_cleanup_id.depends_on(*collision_id);
+    }
 
     ecs::entity music_entity = reg.create_entity();
     auto &music = reg.emplace_component<audio::MusicSource>(music_entity);
