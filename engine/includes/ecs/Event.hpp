@@ -5,21 +5,22 @@
 
 namespace ecs {
 
-// A simple per-type event queue, meant to be registered as a resource —
-// one ecs::Event<T> per event type T (registry::emplace_resource<Event<T>>()).
-// Producing systems declare Resources<Event<T>> and call send(); consuming
-// systems declare the same and iterate read().
+// A simple per-type event queue — one ecs::Event<T> per event payload type
+// T, registered once via registry::register_event<T>() and accessed
+// through SystemAccessor::event<T>() (declare it in a system's Events<...>
+// list). Producing systems call send(); consuming systems iterate read().
 //
-// Nothing clears the queue automatically: call clear() once per frame, at
-// whatever point in the frame makes sense for that event type (typically
-// right before the systems that produce it run), otherwise events pile up
-// across frames.
+// Unlike a plain resource, an event queue is reset automatically: the
+// registry clears every registered one once per frame, after Graphics —
+// see registry::reset_events(). No producer needs to remember to clear()
+// itself, and no consumer needs to worry about stale events from two
+// frames ago.
 //
-// Every access goes through Resource<T>::operator->, which locks this
-// object's mutex for exactly one call — so if a producer needs several
-// calls to compute this frame's events (e.g. clear(), then send() in a
-// loop), a concurrent reader (another Game system with no component in
-// common, so no longer serialized against it — see BaseSystem::get_
+// Every access still goes through Resource<Event<T>>::operator->, which
+// locks this object's mutex for exactly one call — so if a producer needs
+// several calls to compute this frame's events (e.g. several send() calls
+// in a loop), a concurrent reader (another Game system with no component
+// in common, so not serialized against it — see BaseSystem::get_
 // dependencies) could observe it mid-update. Build the frame's events in
 // a local container first, then publish them in one call with replace()
 // instead, whenever more than one consumer might be reading concurrently.

@@ -4,6 +4,7 @@
 #include "Entity.hpp"
 #include "ISystem.hpp"
 #include "Resource.hpp"
+#include "Event.hpp"
 #include "ecs/SystemManager.hpp"
 #include "ecs/SystemRunner.hpp"
 #include <mutex>
@@ -14,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <type_traits>
+#include <vector>
 
 
 namespace ecs {
@@ -93,6 +95,21 @@ class registry {
         template<typename T>
         void remove_resource();
 
+        // --- Events --- //
+        // Registers an event payload type once, before any system runs
+        // (mirrors emplace_resource, same single-threaded-setup caveat).
+        // Unlike a plain resource, an event queue is reset automatically —
+        // see reset_events() — so producers never manage their own clear.
+        template<typename T>
+        void register_event();
+
+        // Returns a handle whose is_valid() is false if the event type
+        // was never registered. Same locked operator-> access as
+        // resource<T>(): send()/read()/replace() on the ecs::Event<T>
+        // each take the lock for one call.
+        template<typename T>
+        Resource<Event<T>> event();
+
         SystemManager &systems();
 
         // Runs all enabled Startup systems once, sequentially, on the
@@ -120,6 +137,15 @@ class registry {
         std::size_t _total_entity_count = 0;
 
         std::unordered_map<std::type_index, std::any> _resources;
+
+        std::unordered_map<std::type_index, std::any> _events;
+        std::vector<std::function<void()>> _event_resetters;
+
+        // Clears every registered event queue. Called once by
+        // run_systems(), after Graphics — single-threaded at that point
+        // (Game has fully joined, Graphics runs sequentially on the
+        // calling thread), so no system can be mid-access.
+        void reset_events();
 
         SystemManager _systems;
         SystemRunner _runner;

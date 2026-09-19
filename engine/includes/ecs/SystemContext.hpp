@@ -4,6 +4,7 @@
 #include "Registry.hpp"
 #include "Command.hpp"
 #include "Resource.hpp"
+#include "Event.hpp"
 #include "ecs/Entity.hpp"
 
 namespace ecs {
@@ -27,6 +28,10 @@ namespace ecs {
         Resource<T> resource();
         template<typename T, typename... Args>
         Resource<T> add_resource(Args &&...);
+
+        // --- Event --- //
+        template<typename T>
+        Resource<Event<T>> event();
 
     private:
         registry& _registry;
