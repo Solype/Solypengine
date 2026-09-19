@@ -6,17 +6,18 @@
 #include "input/ButtonInput.hpp"
 #include "input/KeyCode.hpp"
 
-class DemoMovementSystem : public ecs::BaseSystem<
+// Moves one entity with the arrow keys — reads the aggregated held-key
+// state (input::ButtonInput<KeyCode>), not raw key events, since movement
+// wants "is it down right now", not individual press/release edges.
+class PlayerMovementSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform>,
     ecs::Resources<input::ButtonInput<input::KeyCode>>
 > {
 public:
-    DemoMovementSystem(ecs::entity parent, ecs::entity child1, ecs::entity camera);
+    explicit PlayerMovementSystem(ecs::entity player);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
-    ecs::entity _parent;
-    ecs::entity _child1;
-    ecs::entity _camera;
+    ecs::entity _player;
 };
