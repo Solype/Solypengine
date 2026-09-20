@@ -7,8 +7,8 @@
 #include "physics/Collider2D.hpp"
 #include "physics/Velocity.hpp"
 
-EnemySpawnSystem::EnemySpawnSystem(renderer::AssetId archer_texture)
-    : _archer_texture(archer_texture)
+EnemySpawnSystem::EnemySpawnSystem(std::string archer_texture_path)
+    : _archer_texture(std::move(archer_texture_path))
 {
 }
 
@@ -21,6 +21,8 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     _spawn_timer -= dt;
     if (_spawn_timer > 0.0f)
         return;
+
+    renderer::AssetId archer_texture = _archer_texture.get(sys_con.resource<assets::AssetStore>());
 
     std::uniform_real_distribution<float> interval_dist(1.0f, 1.6f);
     std::uniform_real_distribution<float> x_dist(-550.0f, 550.0f);
@@ -36,7 +38,7 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     transform.set_local_scale({1.25f, 1.25f, 1.25f});
 
     components2d::Sprite sprite;
-    sprite.texture = _archer_texture;
+    sprite.texture = archer_texture;
     sprite.origin = { 8.0f, 8.0f }; // frame center, so it pivots/positions like the old Rect did
 
     components2d::SpriteAnimation anim;
