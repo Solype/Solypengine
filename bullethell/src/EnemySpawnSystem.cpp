@@ -3,10 +3,14 @@
 #include "ecs/Command.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
-#include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "physics/Collider2D.hpp"
 #include "physics/Velocity.hpp"
+
+EnemySpawnSystem::EnemySpawnSystem(renderer::AssetId archer_texture)
+    : _archer_texture(archer_texture)
+{
+}
 
 void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
@@ -27,13 +31,28 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     // frame overwrites, same as every other moving entity in this engine.
     ecs::Transform transform;
     transform.set_local_position({x_dist(_rng), -380.0f, 0.0f});
+    // Native sprite size is 16x16, a bit small to read at a glance —
+    // scaled up to roughly match the old 20x20 placeholder Rect.
+    transform.set_local_scale({1.25f, 1.25f, 1.25f});
+
+    components2d::Sprite sprite;
+    sprite.texture = _archer_texture;
+    sprite.origin = { 8.0f, 8.0f }; // frame center, so it pivots/positions like the old Rect did
+
+    components2d::SpriteAnimation anim;
+    anim.frame_size = { 16.0f, 16.0f };
+    anim.frame_count = 4;
+    anim.columns = 4;
+    anim.frame_duration = 0.2f; // matches BrittleArcher.gif's own per-frame delay
 
     command.create_entity(
         ecs::GlobalTransform{},
         transform,
         bullethell::Enemy{},
         physics::Velocity{},
-        components2d::Rect{ glm::vec2{20.0f, 20.0f}, renderer::Color::from_rgba8(255, 0, 255) },
+        sprite,
+        anim,
+        components2d::SpriteFrame{}, // placeholder; SpriteAnimationSystem fills it in
         physics::Collider2D{ glm::vec2{10.0f, 10.0f} }
     );
 }
