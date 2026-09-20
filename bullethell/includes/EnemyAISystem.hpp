@@ -6,10 +6,11 @@
 #include "ecs/Entity.hpp"
 #include "game/Transform.hpp"
 
-// Drifts every Enemy slowly downward, has each one fire an EnemyBullet
-// aimed at the player's current position on its own timer, and deletes
-// any enemy that drifts past the bottom of the arena unfought. Frozen
-// entirely once Stats::game_over is set.
+// Steers every Enemy straight toward the player's current position, has
+// each one fire an EnemyBullet aimed the same way on its own timer, and
+// deletes any enemy that ends up way outside the arena (shouldn't happen
+// in normal play, since it's always heading for the player — just a
+// safety net). Frozen entirely once Stats::game_over is set.
 class EnemyAISystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, bullethell::Enemy>,
     ecs::Resources<bullethell::Stats>

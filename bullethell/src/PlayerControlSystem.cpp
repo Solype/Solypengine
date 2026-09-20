@@ -40,10 +40,10 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     const float speed = 220.0f;
     Vec3 pos = transform->get_local_position();
 
-    if (input->pressed(input::KeyCode::Right)) pos.x += speed * dt;
-    if (input->pressed(input::KeyCode::Left))  pos.x -= speed * dt;
-    if (input->pressed(input::KeyCode::Up))    pos.y -= speed * dt;
-    if (input->pressed(input::KeyCode::Down))  pos.y += speed * dt;
+    if (input->pressed(input::KeyCode::D)) pos.x += speed * dt;
+    if (input->pressed(input::KeyCode::Q)) pos.x -= speed * dt;
+    if (input->pressed(input::KeyCode::Z)) pos.y -= speed * dt;
+    if (input->pressed(input::KeyCode::S)) pos.y += speed * dt;
 
     transform->set_local_position(pos);
 
@@ -70,8 +70,11 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     float aim_angle = glm::degrees(std::atan2(aim_dir.y, aim_dir.x)) + 90.0f;
     transform->set_local_rotation(glm::angleAxis(glm::radians(aim_angle), Vec3{0.0f, 0.0f, 1.0f}));
 
+    auto mouse_buttons = sys_con.resource<input::ButtonInput<input::MouseButton>>();
+    bool firing = mouse_buttons.is_valid() && mouse_buttons->pressed(input::MouseButton::Left);
+
     _shoot_cooldown -= dt;
-    if (input->pressed(input::KeyCode::Space) && _shoot_cooldown <= 0.0f) {
+    if (firing && _shoot_cooldown <= 0.0f) {
         _shoot_cooldown = 0.15f;
 
         // TransformSystem recomputes GlobalTransform from this Transform
