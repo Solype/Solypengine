@@ -13,7 +13,6 @@
 #include "ecs/Entity.hpp"
 #include "game/GlobalTransform.hpp"
 #include "game/Transform.hpp"
-#include "graphics/AssetStore.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "nativesytems/CollisionSystem.hpp"
@@ -53,19 +52,11 @@ void BulletHellGame::on_init(ecs::registry& reg)
     text.content = "Time: 0.0s   Kills: 0";
     text.size = 22.f;
 
-    // register_asset<T>(Args&&...) is a .cpp-only template, explicitly
-    // instantiated only for `const std::string&` — a raw string literal
-    // deduces a different (never-instantiated) Args and fails to link, so
-    // go through an actual const std::string. See DemoGame::on_init.
-    renderer::AssetId archer_texture{0};
-    auto store = reg.resource<assets::AssetStore>();
-    if (store.is_valid()) {
-        const std::string archer_path = "./games/BrittleArcher.png";
-        archer_texture = store->register_asset<assets::TextureAsset>(archer_path);
-    }
-
     reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
-    reg.systems().add_system(std::make_unique<EnemySpawnSystem>(archer_texture));
+    // Just the path — EnemySpawnSystem resolves it into an AssetId itself
+    // (via the cache in AssetStore) whenever it actually spawns an enemy,
+    // so nothing here has to pre-load it or keep track of the id.
+    reg.systems().add_system(std::make_unique<EnemySpawnSystem>("./games/BrittleArcher.png"));
     reg.systems().add_system(std::make_unique<EnemyAISystem>(player));
     reg.systems().add_system(std::make_unique<BulletCleanupSystem>());
     reg.systems().add_system(std::make_unique<StatsDisplaySystem>(stats_text));
