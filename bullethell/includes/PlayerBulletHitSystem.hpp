@@ -4,7 +4,6 @@
 #include "Enemy.hpp"
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
-#include "ecs/Event.hpp"
 #include "physics/CollisionEvent.hpp"
 
 // Reads this frame's CollisionEvent stream (same one PlayerHitSystem
