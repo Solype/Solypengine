@@ -31,7 +31,7 @@ void PlayerHitSystem::execute(float, Accessor sys_con, ecs::Command&)
             player_rect->color = renderer::Color::from_rgba8(90, 90, 90);
 
         for (auto [moving_entity, velocity] : sys_con.query<physics::Velocity>())
-            velocity.value = glm::vec2{0.0f, 0.0f};
+            velocity.set(glm::vec2{0.0f, 0.0f}, 0.0f);
         break;
     }
 }

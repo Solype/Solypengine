@@ -24,5 +24,5 @@ void PlayerMovementSystem::execute(float, Accessor sys_con, ecs::Command&)
     if (input->pressed(input::KeyCode::Up))    move.y -= 1.0f;
     if (input->pressed(input::KeyCode::Down))  move.y += 1.0f;
 
-    velocity->value = move * speed;
+    velocity->set(move, speed);
 }
