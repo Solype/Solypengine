@@ -51,16 +51,23 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
 
     // Aim direction: from the player to the cursor's world position.
     // GetMousePosition() (behind CursorMovedEvent) is screen space,
-    // top-left origin — same offset conversion as SpawnOnClickSystem.
+    // top-left origin, centered on the CAMERA target — which, now that
+    // CameraFollowSystem snaps the camera onto the player every frame,
+    // is the player's own position, not the world origin. So the cursor's
+    // world position needs the player's position added back in before
+    // subtracting it again to get a direction — skipping the add (as
+    // before camera-follow existed) put the aim increasingly off the
+    // further the player wandered from the origin.
     auto window_info = sys_con.resource<renderer::WindowInfo>();
     glm::vec2 aim_dir{0.0f, -1.0f};
     if (window_info.is_valid()) {
         float half_width = window_info->width / 2.0f;
         float half_height = window_info->height / 2.0f;
-        glm::vec2 to_cursor{
-            (_cursor_x - half_width) - pos.x,
-            (_cursor_y - half_height) - pos.y
+        glm::vec2 cursor_world{
+            (_cursor_x - half_width) + pos.x,
+            (_cursor_y - half_height) + pos.y
         };
+        glm::vec2 to_cursor{ cursor_world.x - pos.x, cursor_world.y - pos.y };
         float len = glm::length(to_cursor);
         if (len > 0.0001f)
             aim_dir = to_cursor / len;
