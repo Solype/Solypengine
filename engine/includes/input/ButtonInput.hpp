@@ -12,29 +12,16 @@ namespace input {
 template<typename T>
 class ButtonInput {
 public:
-    void press(T button)
-    {
-        if (_pressed.insert(button).second)
-            _just_pressed.insert(button);
-    }
-
-    void release(T button)
-    {
-        if (_pressed.erase(button) > 0)
-            _just_released.insert(button);
-    }
+    void press(T button);
+    void release(T button);
 
     // Called once per frame, before processing that frame's events —
     // clears just_pressed/just_released, keeps pressed as-is.
-    void clear()
-    {
-        _just_pressed.clear();
-        _just_released.clear();
-    }
+    void clear();
 
-    bool pressed(T button) const { return _pressed.contains(button); }
-    bool just_pressed(T button) const { return _just_pressed.contains(button); }
-    bool just_released(T button) const { return _just_released.contains(button); }
+    bool pressed(T button) const;
+    bool just_pressed(T button) const;
+    bool just_released(T button) const;
 
 private:
     std::unordered_set<T> _pressed;
@@ -43,3 +30,5 @@ private:
 };
 
 }
+
+#include "templates/ButtonInput.tpp"

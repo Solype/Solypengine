@@ -27,19 +27,21 @@ namespace ecs {
 template<typename T>
 class Event {
 public:
-    void send(T event) { _events.push_back(std::move(event)); }
+    void send(T event);
 
-    std::vector<T> const& read() const { return _events; }
+    std::vector<T> const& read() const;
 
-    void clear() { _events.clear(); }
-    bool empty() const { return _events.empty(); }
+    void clear();
+    bool empty() const;
 
     // Atomically (from any -> caller's point of view) replaces the whole
     // queue in one call.
-    void replace(std::vector<T> new_events) { _events = std::move(new_events); }
+    void replace(std::vector<T> new_events);
 
 private:
     std::vector<T> _events;
 };
 
 }
+
+#include "templates/Event.tpp"
