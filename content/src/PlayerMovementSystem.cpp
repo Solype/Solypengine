@@ -6,23 +6,23 @@ PlayerMovementSystem::PlayerMovementSystem(ecs::entity player)
 {
 }
 
-void PlayerMovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)
+void PlayerMovementSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
     auto input = sys_con.resource<input::ButtonInput<input::KeyCode>>();
     if (!input.is_valid())
         return;
 
-    auto &transform = sys_con.get<ecs::Transform>(_player);
-    if (!transform)
+    auto &velocity = sys_con.get<physics::Velocity>(_player);
+    if (!velocity)
         return;
 
     const float speed = 200.0f;
-    Vec3 pos = transform->get_local_position();
+    glm::vec2 move{0.0f, 0.0f};
 
-    if (input->pressed(input::KeyCode::Right)) pos.x += speed * dt;
-    if (input->pressed(input::KeyCode::Left))  pos.x -= speed * dt;
-    if (input->pressed(input::KeyCode::Up))    pos.y -= speed * dt;
-    if (input->pressed(input::KeyCode::Down))  pos.y += speed * dt;
+    if (input->pressed(input::KeyCode::Right)) move.x += 1.0f;
+    if (input->pressed(input::KeyCode::Left))  move.x -= 1.0f;
+    if (input->pressed(input::KeyCode::Up))    move.y -= 1.0f;
+    if (input->pressed(input::KeyCode::Down))  move.y += 1.0f;
 
-    transform->set_local_position(pos);
+    velocity->value = move * speed;
 }
