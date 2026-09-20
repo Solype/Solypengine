@@ -7,6 +7,7 @@
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "nativesytems/CollisionSystem.hpp"
+#include "nativesytems/MovementSystem.hpp"
 #include "nativesytems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Event.hpp"
@@ -20,6 +21,7 @@
 #include "input/MouseButton.hpp"
 #include "physics/Collider2D.hpp"
 #include "physics/CollisionEvent.hpp"
+#include "physics/Velocity.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -110,6 +112,7 @@ void Core::register_native_components()
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<physics::Collider2D>();
+    _reg.register_component<physics::Velocity>();
 }
 
 void Core::register_native_resources()
@@ -140,7 +143,15 @@ void Core::register_native_systems()
     _reg.systems().add_system(_renderer->get_render_system());
     _reg.systems().add_system(_renderer->get_input_system());
     _reg.systems().add_system(_renderer->get_audio_system());
+
+    auto movement_id = _reg.systems().add_system(std::make_unique<MovementSystem>());
     auto transform_id = _reg.systems().add_system(std::make_unique<TransformSystem>());
+    // Explicit dependency, same reasoning as collision_id below:
+    // component-conflict layering alone doesn't guarantee TransformSystem
+    // runs after MovementSystem within the same layer-selection pass, and
+    // it needs this frame's up-to-date Transform (moved by velocity), not
+    // last frame's.
+    transform_id.depends_on(movement_id);
 
     // Explicit dependency: component-conflict layering alone doesn't
     // guarantee CollisionSystem runs after TransformSystem within the
