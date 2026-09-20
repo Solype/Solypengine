@@ -147,14 +147,6 @@ class registry {
         // calling thread), so no system can be mid-access.
         void reset_events();
 
-        // Debug aid: prints how many entity ids have ever been handed
-        // out, how many are back in the free list (ready for
-        // create_entity()/reserve_entity() to reuse), and how many are
-        // actually alive right now — so recycling behavior is visible
-        // instead of assumed. Called once by run_systems(), after
-        // command.flush() so this tick's creates/deletes are reflected.
-        void print_entity_stats() const;
-
         SystemManager _systems;
         SystemRunner _runner;
         // std::vector<std::unique_ptr<ISystem>> _systems;
