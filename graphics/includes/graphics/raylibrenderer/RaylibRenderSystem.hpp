@@ -15,6 +15,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::Rect,
         components2d::Circle,
         components2d::Sprite,
+        components2d::SpriteFrame,
         components2d::Text,
         components2d::Visibility,
         components2d::Camera2D

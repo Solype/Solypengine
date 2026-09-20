@@ -8,6 +8,7 @@
 
 #include "nativesytems/CollisionSystem.hpp"
 #include "nativesytems/MovementSystem.hpp"
+#include "nativesytems/SpriteAnimationSystem.hpp"
 #include "nativesytems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Event.hpp"
@@ -104,6 +105,8 @@ void Core::register_native_components()
     _reg.register_component<ecs::GlobalTransform>();
     _reg.register_component<ecs::Transform>();
     _reg.register_component<components2d::Sprite>();
+    _reg.register_component<components2d::SpriteFrame>();
+    _reg.register_component<components2d::SpriteAnimation>();
     _reg.register_component<components2d::Text>();
     _reg.register_component<components2d::Visibility>();
     _reg.register_component<components2d::Circle>();
@@ -159,6 +162,11 @@ void Core::register_native_systems()
     // GlobalTransform, not last frame's.
     auto collision_id = _reg.systems().add_system(std::make_unique<CollisionSystem>());
     collision_id.depends_on(transform_id);
+
+    // No explicit ordering needed relative to rendering: this is Game
+    // category, RaylibRenderSystem is Graphics, and Graphics only starts
+    // once every Game system has finished for the frame.
+    _reg.systems().add_system(std::make_unique<SpriteAnimationSystem>());
 }
 
 void Core::load_renderer()
