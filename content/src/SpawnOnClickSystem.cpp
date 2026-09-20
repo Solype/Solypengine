@@ -1,10 +1,10 @@
 #include "SpawnOnClickSystem.hpp"
 #include "ClickMarker.hpp"
 #include "ecs/Command.hpp"
-#include "game/GlobalTransform.hpp"
+#include "components/GlobalTransform.hpp"
 #include "graphics/Color.hpp"
-#include "graphics/components2d.hpp"
-#include "physics/Collider2D.hpp"
+#include "components/components2d.hpp"
+#include "components/Collider2D.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <optional>
 #include <random>

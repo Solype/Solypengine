@@ -5,9 +5,9 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "graphics/components2d.hpp"
+#include "components/components2d.hpp"
 #include "physics/CollisionEvent.hpp"
-#include "physics/Velocity.hpp"
+#include "components/Velocity.hpp"
 
 // Reads this frame's CollisionEvent stream: if the player touched an
 // Enemy's body or an EnemyBullet, the run ends — sets Stats::game_over,

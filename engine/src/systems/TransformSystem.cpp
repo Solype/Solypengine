@@ -1,7 +1,7 @@
-#include "nativesytems/TransformSystem.hpp"
+#include "systems/TransformSystem.hpp"
 #include "ecs/Command.hpp"
-#include "game/Transform.hpp"
-#include "game/GlobalTransform.hpp"
+#include "components/Transform.hpp"
+#include "components/GlobalTransform.hpp"
 
 void TransformSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {

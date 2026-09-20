@@ -3,7 +3,7 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "graphics/components2d.hpp"
+#include "components/components2d.hpp"
 
 // Ticks Stats::survived_time forward (while alive) and keeps the score
 // text in sync every frame.

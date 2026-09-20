@@ -3,13 +3,13 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
+#include "components/Transform.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
 #include "input/MouseButton.hpp"
-#include "physics/Velocity.hpp"
+#include "components/Velocity.hpp"
 
 // ZQSD sets the player's Velocity (MovementSystem does the actual
 // moving); holding the left mouse button fires PlayerBullet entities

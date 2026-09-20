@@ -1,11 +1,11 @@
 #include "PlayerControlSystem.hpp"
 #include "Bullet.hpp"
 #include "ecs/Command.hpp"
-#include "game/GlobalTransform.hpp"
+#include "components/GlobalTransform.hpp"
 #include "graphics/Color.hpp"
-#include "graphics/components2d.hpp"
-#include "physics/Collider2D.hpp"
-#include "physics/Velocity.hpp"
+#include "components/components2d.hpp"
+#include "components/Collider2D.hpp"
+#include "components/Velocity.hpp"
 #include <cmath>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>

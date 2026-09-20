@@ -2,8 +2,8 @@
 
 #include <string>
 #include <glm/glm.hpp>
-#include "RenderId.hpp"
-#include "Color.hpp"
+#include "graphics/RenderId.hpp"
+#include "graphics/Color.hpp"
 
 namespace components2d {
 

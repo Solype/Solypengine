@@ -1,4 +1,4 @@
-#include "nativesytems/MovementSystem.hpp"
+#include "systems/MovementSystem.hpp"
 #include "ecs/Command.hpp"
 
 void MovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)

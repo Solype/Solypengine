@@ -4,8 +4,8 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
-#include "physics/Velocity.hpp"
+#include "components/Transform.hpp"
+#include "components/Velocity.hpp"
 
 // Sets every Enemy's Velocity to steer it straight toward the player's
 // current position (MovementSystem does the actual moving), has each one

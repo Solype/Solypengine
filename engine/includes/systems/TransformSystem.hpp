@@ -2,8 +2,8 @@
 
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
-#include "game/GlobalTransform.hpp"
-#include "game/Transform.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/Transform.hpp"
 #include <unordered_map>
 #include <unordered_set>
 

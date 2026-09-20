@@ -1,4 +1,4 @@
-#include "physics/Velocity.hpp"
+#include "components/Velocity.hpp"
 #include <algorithm>
 
 void physics::Velocity::set(glm::vec2 dir, float desired_speed)

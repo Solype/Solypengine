@@ -1,8 +1,8 @@
 #pragma once
 
 #include "RaylibRenderer.hpp"
-#include "audio/AudioSource.hpp"
-#include "audio/MusicSource.hpp"
+#include "components/AudioSource.hpp"
+#include "components/MusicSource.hpp"
 #include "ecs/BaseSystem.hpp"
 #include <raylib.h>
 

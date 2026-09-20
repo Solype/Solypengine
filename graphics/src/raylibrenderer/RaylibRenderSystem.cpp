@@ -2,8 +2,8 @@
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
-#include "graphics/components2d.hpp"
-#include "game/GlobalTransform.hpp"
+#include "components/components2d.hpp"
+#include "components/GlobalTransform.hpp"
 #include "raylib.h"
 #include <algorithm>
 

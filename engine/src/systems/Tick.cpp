@@ -1,4 +1,4 @@
-#include "nativesytems/Tick.hpp"
+#include "systems/Tick.hpp"
 
 GameTime::GameTime()
 {

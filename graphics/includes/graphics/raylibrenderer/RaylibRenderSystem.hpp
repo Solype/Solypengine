@@ -3,8 +3,8 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
 #include "ecs/EngineState.hpp"
-#include "game/GlobalTransform.hpp"
-#include "graphics/components2d.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/components2d.hpp"
 #include "graphics/WindowInfo.hpp"
 
 namespace renderer {

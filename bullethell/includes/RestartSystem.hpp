@@ -5,8 +5,8 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
-#include "graphics/components2d.hpp"
+#include "components/Transform.hpp"
+#include "components/components2d.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/KeyCode.hpp"
 
