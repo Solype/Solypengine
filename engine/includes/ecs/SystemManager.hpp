@@ -46,14 +46,7 @@ public:
     // producer within the same frame needs this, not luck of the layering
     // draw. std::nullopt if no system of that type was added.
     template<typename T>
-    std::optional<SystemId> find_system()
-    {
-        for (auto& sys : _all_systems) {
-            if (T* found = dynamic_cast<T*>(sys.get()))
-                return SystemId(this, found);
-        }
-        return std::nullopt;
-    }
+    std::optional<SystemId> find_system();
 
     void build_dependencies();
 
@@ -120,6 +113,7 @@ private:
 
 } // namespace ecs
 
+#include "templates/SystemManager.tpp"
 
 namespace std {
     template <>
