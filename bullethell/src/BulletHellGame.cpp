@@ -19,10 +19,11 @@
 #include "physics/Collider2D.hpp"
 #include <memory>
 
-// Arrow keys to move, mouse to aim, hold Space to fire. Enemies drift
-// down from the top, firing aimed shots on their own timer; touching one
-// (or its bullets) ends the run — press Enter to start over. Two scores:
-// how long you survived, and how many enemies you killed along the way.
+// ZQSD to move, mouse to aim, hold the left mouse button to fire. Enemies
+// spawn from the top and steer straight for the player, firing aimed
+// shots on their own timer; touching one (or its bullets) ends the run —
+// press Enter to start over. Two scores: how long you survived, and how
+// many enemies you killed along the way.
 void BulletHellGame::on_init(ecs::registry& reg)
 {
     reg.register_component<bullethell::Enemy>();
