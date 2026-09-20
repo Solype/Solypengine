@@ -5,10 +5,11 @@
 #include "ecs/BaseSystem.hpp"
 #include "game/Transform.hpp"
 
-// Advances every bullet (player's and enemies') by its own velocity, and
-// deletes any that drift out of the arena — otherwise they'd accumulate
-// forever. Frozen entirely once Stats::game_over is set.
-class BulletMovementSystem : public ecs::BaseSystem<
+// Deletes any bullet (player's or enemies') that drifts out of the arena
+// — otherwise they'd accumulate forever. Movement itself is handled by
+// the engine's native MovementSystem, from the Velocity each bullet was
+// spawned with. Frozen entirely once Stats::game_over is set.
+class BulletCleanupSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, bullethell::PlayerBullet, bullethell::EnemyBullet>,
     ecs::Resources<bullethell::Stats>
 > {

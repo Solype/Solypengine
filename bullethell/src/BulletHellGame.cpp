@@ -1,6 +1,6 @@
 #include "BulletHellGame.hpp"
 #include "Bullet.hpp"
-#include "BulletMovementSystem.hpp"
+#include "BulletCleanupSystem.hpp"
 #include "Enemy.hpp"
 #include "EnemyAISystem.hpp"
 #include "EnemySpawnSystem.hpp"
@@ -17,6 +17,7 @@
 #include "graphics/components2d.hpp"
 #include "nativesytems/CollisionSystem.hpp"
 #include "physics/Collider2D.hpp"
+#include "physics/Velocity.hpp"
 #include <memory>
 
 // ZQSD to move, mouse to aim, hold the left mouse button to fire. Enemies
@@ -42,6 +43,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.emplace_component<ecs::Transform>(player).set_local_position({0.f, 250.f, 0.f});
     reg.emplace_component<components2d::Rect>(player, glm::vec2{16.f, 16.f}, renderer::Color::from_rgba8(0, 255, 255));
     reg.emplace_component<physics::Collider2D>(player).half_extents = {8.f, 8.f};
+    reg.emplace_component<physics::Velocity>(player);
 
     ecs::entity stats_text = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(stats_text);
@@ -53,7 +55,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
     reg.systems().add_system(std::make_unique<EnemySpawnSystem>());
     reg.systems().add_system(std::make_unique<EnemyAISystem>(player));
-    reg.systems().add_system(std::make_unique<BulletMovementSystem>());
+    reg.systems().add_system(std::make_unique<BulletCleanupSystem>());
     reg.systems().add_system(std::make_unique<StatsDisplaySystem>(stats_text));
     reg.systems().add_system(std::make_unique<RestartSystem>(player));
     auto bullet_hit_id = reg.systems().add_system(std::make_unique<PlayerBulletHitSystem>());

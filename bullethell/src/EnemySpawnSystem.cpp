@@ -6,6 +6,7 @@
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "physics/Collider2D.hpp"
+#include "physics/Velocity.hpp"
 
 void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
@@ -31,6 +32,7 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
         ecs::GlobalTransform{},
         transform,
         bullethell::Enemy{},
+        physics::Velocity{},
         components2d::Rect{ glm::vec2{20.0f, 20.0f}, renderer::Color::from_rgba8(255, 0, 255) },
         physics::Collider2D{ glm::vec2{10.0f, 10.0f} }
     );
