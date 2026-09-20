@@ -23,6 +23,7 @@
 #include "components/Collider2D.hpp"
 #include "physics/CollisionEvent.hpp"
 #include "components/Velocity.hpp"
+#include "components/RigidBody.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -116,6 +117,7 @@ void Core::register_native_components()
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<physics::Collider2D>();
     _reg.register_component<physics::Velocity>();
+    _reg.register_component<physics::RigidBody>();
 }
 
 void Core::register_native_resources()
