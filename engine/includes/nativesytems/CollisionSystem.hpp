@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ecs/BaseSystem.hpp"
-#include "ecs/Event.hpp"
 #include "game/GlobalTransform.hpp"
 #include "physics/Collider2D.hpp"
 #include "physics/CollisionEvent.hpp"
