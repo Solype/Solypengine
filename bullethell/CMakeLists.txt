@@ -30,6 +30,6 @@ target_link_libraries(bullethell
 
 # Ship assets alongside the game's own .so, not the source tree — a real
 # deployment only has ./games, not bullethell/.
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/BrittleArcher.png
+file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/BrittleArcher.png ${CMAKE_CURRENT_SOURCE_DIR}/Background.jpg
     DESTINATION ${CMAKE_SOURCE_DIR}/games
 )

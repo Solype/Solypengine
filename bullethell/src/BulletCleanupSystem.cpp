@@ -1,17 +1,14 @@
 #include "BulletCleanupSystem.hpp"
 #include "ecs/Command.hpp"
-#include <cmath>
+#include <glm/glm.hpp>
 
 namespace {
-
-constexpr float kBoundX = 700.0f;
-constexpr float kBoundY = 450.0f;
-
-bool out_of_bounds(Vec3 const& pos)
-{
-    return std::abs(pos.x) > kBoundX || std::abs(pos.y) > kBoundY;
+constexpr float kBound = 700.0f;
 }
 
+BulletCleanupSystem::BulletCleanupSystem(ecs::entity player)
+    : _player(player)
+{
 }
 
 void BulletCleanupSystem::execute(float, Accessor sys_con, ecs::Command &command)
@@ -19,6 +16,15 @@ void BulletCleanupSystem::execute(float, Accessor sys_con, ecs::Command &command
     auto stats = sys_con.resource<bullethell::Stats>();
     if (stats.is_valid() && stats->game_over)
         return;
+
+    auto &player_transform = sys_con.get<ecs::Transform>(_player);
+    if (!player_transform)
+        return;
+    Vec3 player_pos = player_transform->get_local_position();
+
+    auto out_of_bounds = [&player_pos](Vec3 const& pos) {
+        return glm::length(glm::vec2{pos.x - player_pos.x, pos.y - player_pos.y}) > kBound;
+    };
 
     for (auto [entity, bullet] : sys_con.query<bullethell::PlayerBullet>()) {
         auto &transform = sys_con.get<ecs::Transform>(entity);
