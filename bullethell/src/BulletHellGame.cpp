@@ -7,6 +7,7 @@
 #include "PlayerBulletHitSystem.hpp"
 #include "PlayerControlSystem.hpp"
 #include "PlayerHitSystem.hpp"
+#include "RestartSystem.hpp"
 #include "Stats.hpp"
 #include "StatsDisplaySystem.hpp"
 #include "ecs/Entity.hpp"
@@ -18,10 +19,10 @@
 #include "physics/Collider2D.hpp"
 #include <memory>
 
-// Arrow keys to move, hold Space to fire upward. Enemies drift down from
-// the top, firing aimed shots on their own timer; touching one (or its
-// bullets) ends the run. Two scores: how long you survived, and how many
-// enemies you killed along the way.
+// Arrow keys to move, mouse to aim, hold Space to fire. Enemies drift
+// down from the top, firing aimed shots on their own timer; touching one
+// (or its bullets) ends the run — press Enter to start over. Two scores:
+// how long you survived, and how many enemies you killed along the way.
 void BulletHellGame::on_init(ecs::registry& reg)
 {
     reg.register_component<bullethell::Enemy>();
@@ -53,6 +54,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.systems().add_system(std::make_unique<EnemyAISystem>(player));
     reg.systems().add_system(std::make_unique<BulletMovementSystem>());
     reg.systems().add_system(std::make_unique<StatsDisplaySystem>(stats_text));
+    reg.systems().add_system(std::make_unique<RestartSystem>(player));
     auto bullet_hit_id = reg.systems().add_system(std::make_unique<PlayerBulletHitSystem>());
     auto player_hit_id = reg.systems().add_system(std::make_unique<PlayerHitSystem>(player));
 

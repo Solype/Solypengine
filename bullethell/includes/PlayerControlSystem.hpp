@@ -4,15 +4,19 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "game/Transform.hpp"
+#include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
+#include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
 
 // Arrow keys move the player freely in the arena; holding Space fires
-// PlayerBullet entities upward at a fixed rate. Does nothing once
-// Stats::game_over is set.
+// PlayerBullet entities toward the mouse cursor at a fixed rate (the
+// player's own rotation follows the aim direction too, so it's visible,
+// not just felt). Does nothing once Stats::game_over is set.
 class PlayerControlSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform>,
-    ecs::Resources<input::ButtonInput<input::KeyCode>, bullethell::Stats>
+    ecs::Resources<input::ButtonInput<input::KeyCode>, bullethell::Stats, renderer::WindowInfo>,
+    ecs::Events<input::CursorMovedEvent>
 > {
 public:
     explicit PlayerControlSystem(ecs::entity player);
@@ -22,4 +26,9 @@ public:
 private:
     ecs::entity _player;
     float _shoot_cooldown = 0.0f;
+    // Cursor only sends events when it moves, so the last known position
+    // has to be cached across frames — same reasoning as
+    // SpawnOnClickSystem's own _cursor_x/_cursor_y.
+    float _cursor_x = 0.0f;
+    float _cursor_y = 0.0f;
 };
