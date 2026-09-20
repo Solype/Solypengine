@@ -147,11 +147,18 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color tint = to_raylib_color(sprite.tint);
 
+        // A SpriteFrame (set directly, or driven by SpriteAnimationSystem)
+        // picks out a sub-rectangle of the texture instead of the whole
+        // thing — lets one texture double as a sprite sheet.
+        auto &frame = sys_con.get<components2d::SpriteFrame>(entity);
+        Rectangle source = (frame && frame->size.x > 0.0f && frame->size.y > 0.0f)
+            ? Rectangle{ frame->offset.x, frame->offset.y, frame->size.x, frame->size.y }
+            : Rectangle{ 0.0f, 0.0f, (float)tex->width, (float)tex->height };
+
         // DrawTextureEx has no origin param (it always pivots on pos), so
         // go through DrawTexturePro to honor sprite.origin as the
         // rotation/position pivot, scaled the same as the sprite itself.
-        Rectangle source = { 0.0f, 0.0f, (float)tex->width, (float)tex->height };
-        Rectangle dest = { pos.x, pos.y, tex->width * scale.x, tex->height * scale.y };
+        Rectangle dest = { pos.x, pos.y, source.width * scale.x, source.height * scale.y };
         Vector2 origin = { sprite.origin.x * scale.x, sprite.origin.y * scale.y };
 
         DrawTexturePro(*tex, source, dest, origin, to_raylib_rotation_degrees(*global), tint);

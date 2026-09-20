@@ -13,6 +13,32 @@ struct Sprite {
     renderer::Color tint = renderer::Color::White;
 };
 
+// The sub-rectangle of a Sprite's texture to actually draw, in source
+// pixels — lets one texture double as a sprite sheet. Absent: the render
+// system draws the whole texture, same as before this existed. Set it
+// directly for a static sub-sprite, or let SpriteAnimation drive it.
+struct SpriteFrame {
+    glm::vec2 offset{0.0f, 0.0f};
+    glm::vec2 size{0.0f, 0.0f};
+};
+
+// Cycles a SpriteFrame through a sequence of equally-sized frames packed
+// into a sprite sheet — a horizontal strip if columns >= frame_count, or
+// wrapping into more rows otherwise, frames numbered left-to-right then
+// top-to-bottom starting at (0,0). SpriteAnimationSystem is what actually
+// advances current_frame/timer and writes the resulting SpriteFrame each
+// tick; both components go on the same entity.
+struct SpriteAnimation {
+    glm::vec2 frame_size{16.0f, 16.0f};
+    int frame_count{1};
+    int columns{1};
+    float frame_duration{0.1f};
+    bool looping{true};
+
+    float timer{0.0f};
+    int current_frame{0};
+};
+
 struct Rect {
     glm::vec2 size{32.f, 32.f};
     renderer::Color color = renderer::Color::White;
