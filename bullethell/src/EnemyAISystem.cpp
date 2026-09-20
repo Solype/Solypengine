@@ -6,16 +6,15 @@
 #include "graphics/components2d.hpp"
 #include "physics/Collider2D.hpp"
 #include "physics/Velocity.hpp"
-#include <cmath>
 #include <glm/glm.hpp>
 
 namespace {
 constexpr float kMoveSpeed = 45.0f;
 constexpr float kShootInterval = 1.4f;
 constexpr float kBulletSpeed = 150.0f;
-// Distance past which an enemy is considered lost rather than pursuing —
-// generous margin beyond the visible arena, same idea as bullets'
-// out-of-bounds cleanup.
+// Distance from the player past which an enemy is considered lost rather
+// than pursuing — relative to the player, not a fixed world position,
+// since the camera follows the player wherever it wanders.
 constexpr float kBound = 700.0f;
 }
 
@@ -50,7 +49,7 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 
         velocity->set(direction, kMoveSpeed);
 
-        if (std::abs(pos.x) > kBound || std::abs(pos.y) > kBound) {
+        if (len > kBound) {
             command.delete_entity(entity);
             continue;
         }

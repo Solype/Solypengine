@@ -2,29 +2,33 @@
 
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
+#include "ecs/Entity.hpp"
+#include "game/Transform.hpp"
 #include "graphics/AssetStore.hpp"
 #include "graphics/LazyAsset.hpp"
 #include <random>
 
-// Spawns one enemy at a random X near the top of the arena on a fixed
-// interval, animated from the Brittle Archer sprite sheet. Stops once
-// Stats::game_over is set, so the scene doesn't keep growing after the
-// run has ended.
+// Spawns one enemy near the top of the arena — relative to the player,
+// not a fixed world position, since the camera now follows the player
+// wherever it wanders — on a fixed interval, animated from the Brittle
+// Archer sprite sheet. Stops once Stats::game_over is set, so the scene
+// doesn't keep growing after the run has ended.
 //
 // Takes the texture's path, not a pre-resolved AssetId: LazyAsset
 // resolves it into one at most once (the first time it's actually
 // needed) and caches the result itself, so nothing has to pre-load it
 // during setup or keep track of the id.
 class EnemySpawnSystem : public ecs::BaseSystem<
-    ecs::Components<>,
+    ecs::Components<ecs::Transform>,
     ecs::Resources<bullethell::Stats, assets::AssetStore>
 > {
 public:
-    explicit EnemySpawnSystem(std::string archer_texture_path);
+    EnemySpawnSystem(ecs::entity player, std::string archer_texture_path);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
+    ecs::entity _player;
     assets::LazyAsset<assets::TextureAsset> _archer_texture;
     float _spawn_timer = 0.0f;
     // Only ever touched by this system's own execute() — see
