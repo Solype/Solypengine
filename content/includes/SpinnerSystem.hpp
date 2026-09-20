@@ -2,7 +2,7 @@
 
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
+#include "components/Transform.hpp"
 
 // Spins one entity continuously — purely decorative, demonstrates that
 // rendering now reads rotation from GlobalTransform (see

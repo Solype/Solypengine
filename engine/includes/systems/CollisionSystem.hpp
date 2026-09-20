@@ -1,8 +1,8 @@
 #pragma once
 
 #include "ecs/BaseSystem.hpp"
-#include "game/GlobalTransform.hpp"
-#include "physics/Collider2D.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/Collider2D.hpp"
 #include "physics/CollisionEvent.hpp"
 
 // Naive O(n^2) oriented-box (OBB) overlap check over every Collider2D

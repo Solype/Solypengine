@@ -2,7 +2,7 @@
 
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
+#include "components/Transform.hpp"
 
 // Snaps the camera's own position onto the target's every frame — lets
 // the player wander the arena instead of being confined to the window.

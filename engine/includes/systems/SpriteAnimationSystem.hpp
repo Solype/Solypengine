@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ecs/BaseSystem.hpp"
-#include "graphics/components2d.hpp"
+#include "components/components2d.hpp"
 
 // Advances every SpriteAnimation by dt and writes the frame it lands on
 // into that same entity's SpriteFrame — the one place that turns "this

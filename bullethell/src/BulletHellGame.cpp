@@ -12,14 +12,14 @@
 #include "Stats.hpp"
 #include "StatsDisplaySystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/GlobalTransform.hpp"
-#include "game/Transform.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/Transform.hpp"
 #include "graphics/AssetStore.hpp"
 #include "graphics/Color.hpp"
-#include "graphics/components2d.hpp"
-#include "nativesytems/CollisionSystem.hpp"
-#include "physics/Collider2D.hpp"
-#include "physics/Velocity.hpp"
+#include "components/components2d.hpp"
+#include "systems/CollisionSystem.hpp"
+#include "components/Collider2D.hpp"
+#include "components/Velocity.hpp"
 #include <memory>
 
 // ZQSD to move, mouse to aim, hold the left mouse button to fire. Enemies

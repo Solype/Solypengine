@@ -3,7 +3,7 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
+#include "components/Transform.hpp"
 #include "graphics/AssetStore.hpp"
 #include "graphics/LazyAsset.hpp"
 #include "graphics/WindowInfo.hpp"

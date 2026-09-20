@@ -1,4 +1,4 @@
-#include "nativesytems/CollisionSystem.hpp"
+#include "systems/CollisionSystem.hpp"
 #include "ecs/Command.hpp"
 #include <array>
 #include <cmath>

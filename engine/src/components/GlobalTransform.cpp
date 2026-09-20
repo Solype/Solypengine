@@ -1,5 +1,5 @@
 
-#include "game/GlobalTransform.hpp"
+#include "components/GlobalTransform.hpp"
 #include "glm/gtc/quaternion.hpp"
 #include "glm/trigonometric.hpp"
 

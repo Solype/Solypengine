@@ -4,7 +4,7 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
+#include "components/Transform.hpp"
 
 // Deletes any bullet (player's or enemies') that drifts too far from the
 // player — otherwise they'd accumulate forever. Relative to the player,

@@ -1,4 +1,4 @@
-#include "nativesytems/SpriteAnimationSystem.hpp"
+#include "systems/SpriteAnimationSystem.hpp"
 #include "ecs/Command.hpp"
 
 void SpriteAnimationSystem::execute(float dt, Accessor sys_con, ecs::Command&)

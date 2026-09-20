@@ -1,12 +1,12 @@
 #pragma once
 
 #include "Score.hpp"
-#include "audio/AudioSource.hpp"
+#include "components/AudioSource.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "ecs/Event.hpp"
-#include "game/Transform.hpp"
-#include "graphics/components2d.hpp"
+#include "components/Transform.hpp"
+#include "components/components2d.hpp"
 #include "physics/CollisionEvent.hpp"
 
 // Reads the collision events CollisionSystem (engine-native) publishes

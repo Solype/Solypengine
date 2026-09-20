@@ -1,11 +1,11 @@
 #include "EnemySpawnSystem.hpp"
 #include "Enemy.hpp"
 #include "ecs/Command.hpp"
-#include "game/GlobalTransform.hpp"
-#include "game/Transform.hpp"
-#include "graphics/components2d.hpp"
-#include "physics/Collider2D.hpp"
-#include "physics/Velocity.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/Transform.hpp"
+#include "components/components2d.hpp"
+#include "components/Collider2D.hpp"
+#include "components/Velocity.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>

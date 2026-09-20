@@ -2,10 +2,10 @@
 
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "game/Transform.hpp"
+#include "components/Transform.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/KeyCode.hpp"
-#include "physics/Velocity.hpp"
+#include "components/Velocity.hpp"
 
 // Sets one entity's Velocity from the arrow keys — reads the aggregated
 // held-key state (input::ButtonInput<KeyCode>), not raw key events, since

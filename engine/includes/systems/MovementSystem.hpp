@@ -1,8 +1,8 @@
 #pragma once
 
 #include "ecs/BaseSystem.hpp"
-#include "game/Transform.hpp"
-#include "physics/Velocity.hpp"
+#include "components/Transform.hpp"
+#include "components/Velocity.hpp"
 
 // Integrates position from velocity for every entity carrying both a
 // Transform and a Velocity: pos += velocity * dt, once, every frame. The
