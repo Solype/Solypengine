@@ -16,6 +16,7 @@
 #include "graphics/components2d.hpp"
 #include "nativesytems/CollisionSystem.hpp"
 #include "physics/Collider2D.hpp"
+#include "physics/Velocity.hpp"
 #include <memory>
 
 // "Catch the dot": move the blue square onto the green circle with the
@@ -41,6 +42,7 @@ void DemoGame::on_init(ecs::registry& reg)
     reg.emplace_component<ecs::Transform>(player).set_local_position({-150.f, 80.f, 0.f});
     reg.emplace_component<components2d::Rect>(player, glm::vec2{24.f, 24.f}, renderer::Color::Blue);
     reg.emplace_component<physics::Collider2D>(player).half_extents = {12.f, 12.f};
+    reg.emplace_component<physics::Velocity>(player);
 
     ecs::entity target = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(target);

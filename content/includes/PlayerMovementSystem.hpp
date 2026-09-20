@@ -5,12 +5,14 @@
 #include "game/Transform.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/KeyCode.hpp"
+#include "physics/Velocity.hpp"
 
-// Moves one entity with the arrow keys — reads the aggregated held-key
-// state (input::ButtonInput<KeyCode>), not raw key events, since movement
-// wants "is it down right now", not individual press/release edges.
+// Sets one entity's Velocity from the arrow keys — reads the aggregated
+// held-key state (input::ButtonInput<KeyCode>), not raw key events, since
+// movement wants "is it down right now", not individual press/release
+// edges. The engine's native MovementSystem is what actually moves it.
 class PlayerMovementSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform>,
+    ecs::Components<physics::Velocity>,
     ecs::Resources<input::ButtonInput<input::KeyCode>>
 > {
 public:
