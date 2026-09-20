@@ -69,6 +69,16 @@ void ecs::registry::run_systems(float delta_time)
     _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
     reset_events();
     command.flush();
+    print_entity_stats();
+}
+
+void ecs::registry::print_entity_stats() const
+{
+    std::size_t recycled = _unused_entities.size();
+    std::size_t alive = _total_entity_count - recycled;
+
+    printf("[ECS] entities: alive=%zu recycled=%zu total_allocated=%zu\n",
+        alive, recycled, _total_entity_count);
 }
 
 void ecs::registry::reset_events()
