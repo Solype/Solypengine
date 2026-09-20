@@ -5,6 +5,7 @@
 #include "graphics/components2d.hpp"
 #include "game/GlobalTransform.hpp"
 #include "raylib.h"
+#include <algorithm>
 
 namespace renderer {
 
@@ -35,6 +36,30 @@ inline Vector2 to_raylib_scale2d(ecs::GlobalTransform const& global)
 inline float to_raylib_rotation_degrees(ecs::GlobalTransform const& global)
 {
     return global.get_rotation().z;
+}
+
+// Transform's Z is otherwise unused by a 2D renderer — repurposed here as
+// a parallax distance: z=0 (the default, so every existing entity is
+// unaffected) sits exactly on the camera's own plane and moves normally;
+// larger z reads as "further away" and drifts less than the camera as it
+// moves; z approaching -1 reads as "closer" and drifts more. It's up to
+// whoever places an entity to pick a z that gives the look they want —
+// this just applies whatever they picked.
+//
+// Solved by finding the world position that, once the camera's own
+// uniform transform (BeginMode2D) is applied on top, lands wherever the
+// parallax-scaled offset from the camera target says it should: target +
+// (world - target) * factor. No change to the camera pipeline itself.
+inline Vector2 apply_parallax(Vector2 world_pos, float z, Vector2 camera_target, bool has_active_camera)
+{
+    if (!has_active_camera)
+        return world_pos;
+
+    float factor = 1.0f / std::max(1.0f + z, 0.01f);
+    return {
+        camera_target.x + (world_pos.x - camera_target.x) * factor,
+        camera_target.y + (world_pos.y - camera_target.y) * factor
+    };
 }
 
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
@@ -82,6 +107,49 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         BeginMode2D(camera);
     }
 
+    // --- Sprites ---
+    // Drawn first (before Rects/Circles/Text) so a background sprite —
+    // typically a high-z, slow-parallax entity created before anything
+    // else — naturally ends up behind gameplay shapes, without needing
+    // real depth-sorted rendering. Entities within this same loop still
+    // draw in creation order, so later (foreground) sprites layer over
+    // earlier ones as usual.
+    for (auto [entity, sprite] : sys_con.query<components2d::Sprite>())
+    {
+        if (!is_visible(entity)) {
+            continue;
+        }
+
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
+
+        const Texture2D* tex = _renderer.get_texture(sprite.texture);
+        if (!tex) continue;
+
+        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
+        Vector2 scale = to_raylib_scale2d(*global);
+        ::Color tint = to_raylib_color(sprite.tint);
+
+        // A SpriteFrame (set directly, or driven by SpriteAnimationSystem)
+        // picks out a sub-rectangle of the texture instead of the whole
+        // thing — lets one texture double as a sprite sheet.
+        auto &frame = sys_con.get<components2d::SpriteFrame>(entity);
+        Rectangle source = (frame && frame->size.x > 0.0f && frame->size.y > 0.0f)
+            ? Rectangle{ frame->offset.x, frame->offset.y, frame->size.x, frame->size.y }
+            : Rectangle{ 0.0f, 0.0f, (float)tex->width, (float)tex->height };
+
+        // DrawTextureEx has no origin param (it always pivots on pos), so
+        // go through DrawTexturePro to honor sprite.origin as the
+        // rotation/position pivot, scaled the same as the sprite itself.
+        Rectangle dest = { pos.x, pos.y, source.width * scale.x, source.height * scale.y };
+        Vector2 origin = { sprite.origin.x * scale.x, sprite.origin.y * scale.y };
+
+        DrawTexturePro(*tex, source, dest, origin, to_raylib_rotation_degrees(*global), tint);
+    }
+
     // --- Rects ---
     for (auto [entity, rect] : sys_con.query<components2d::Rect>())
     {
@@ -94,7 +162,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             continue;
         }
 
-        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color color = to_raylib_color(rect.color);
 
@@ -118,7 +187,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             continue;
         }
 
-        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color color = to_raylib_color(circle.color);
 
@@ -126,42 +196,6 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // averaging the two axes — no rotation either, it'd be invisible
         // on a plain fill.
         DrawCircleV(pos, circle.radius * (scale.x + scale.y) * 0.5f, color);
-    }
-
-    // --- Sprites ---
-    for (auto [entity, sprite] : sys_con.query<components2d::Sprite>())
-    {
-        if (!is_visible(entity)) {
-            continue;
-        }
-
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!global) {
-            continue;
-        }
-
-        const Texture2D* tex = _renderer.get_texture(sprite.texture);
-        if (!tex) continue;
-
-        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 scale = to_raylib_scale2d(*global);
-        ::Color tint = to_raylib_color(sprite.tint);
-
-        // A SpriteFrame (set directly, or driven by SpriteAnimationSystem)
-        // picks out a sub-rectangle of the texture instead of the whole
-        // thing — lets one texture double as a sprite sheet.
-        auto &frame = sys_con.get<components2d::SpriteFrame>(entity);
-        Rectangle source = (frame && frame->size.x > 0.0f && frame->size.y > 0.0f)
-            ? Rectangle{ frame->offset.x, frame->offset.y, frame->size.x, frame->size.y }
-            : Rectangle{ 0.0f, 0.0f, (float)tex->width, (float)tex->height };
-
-        // DrawTextureEx has no origin param (it always pivots on pos), so
-        // go through DrawTexturePro to honor sprite.origin as the
-        // rotation/position pivot, scaled the same as the sprite itself.
-        Rectangle dest = { pos.x, pos.y, source.width * scale.x, source.height * scale.y };
-        Vector2 origin = { sprite.origin.x * scale.x, sprite.origin.y * scale.y };
-
-        DrawTexturePro(*tex, source, dest, origin, to_raylib_rotation_degrees(*global), tint);
     }
 
     // --- Text ---
@@ -177,7 +211,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         }
 
         const Font* font = _renderer.get_font(text.font);
-        Vector2 pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color c = to_raylib_color(text.color);
 
