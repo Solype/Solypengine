@@ -5,6 +5,7 @@
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "physics/Collider2D.hpp"
+#include "physics/Velocity.hpp"
 #include <cmath>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -34,18 +35,19 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
         return;
 
     auto &transform = sys_con.get<ecs::Transform>(_player);
-    if (!transform)
+    auto &velocity = sys_con.get<physics::Velocity>(_player);
+    if (!transform || !velocity)
         return;
 
     const float speed = 220.0f;
     Vec3 pos = transform->get_local_position();
 
-    if (input->pressed(input::KeyCode::D)) pos.x += speed * dt;
-    if (input->pressed(input::KeyCode::Q)) pos.x -= speed * dt;
-    if (input->pressed(input::KeyCode::Z)) pos.y -= speed * dt;
-    if (input->pressed(input::KeyCode::S)) pos.y += speed * dt;
-
-    transform->set_local_position(pos);
+    glm::vec2 move{0.0f, 0.0f};
+    if (input->pressed(input::KeyCode::D)) move.x += 1.0f;
+    if (input->pressed(input::KeyCode::Q)) move.x -= 1.0f;
+    if (input->pressed(input::KeyCode::Z)) move.y -= 1.0f;
+    if (input->pressed(input::KeyCode::S)) move.y += 1.0f;
+    velocity->value = move * speed;
 
     // Aim direction: from the player to the cursor's world position.
     // GetMousePosition() (behind CursorMovedEvent) is screen space,
@@ -85,7 +87,8 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
         command.create_entity(
             ecs::GlobalTransform{},
             bullet_transform,
-            bullethell::PlayerBullet{ aim_dir * 500.0f },
+            bullethell::PlayerBullet{},
+            physics::Velocity{ aim_dir * 500.0f },
             components2d::Circle{ 4.0f, renderer::Color::White },
             physics::Collider2D{ glm::vec2{4.0f, 4.0f} }
         );

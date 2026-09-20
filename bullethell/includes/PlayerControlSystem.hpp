@@ -9,13 +9,15 @@
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
 #include "input/MouseButton.hpp"
+#include "physics/Velocity.hpp"
 
-// ZQSD moves the player freely in the arena; holding the left mouse
-// button fires PlayerBullet entities toward the cursor at a fixed rate
-// (the player's own rotation follows the aim direction too, so it's
-// visible, not just felt). Does nothing once Stats::game_over is set.
+// ZQSD sets the player's Velocity (MovementSystem does the actual
+// moving); holding the left mouse button fires PlayerBullet entities
+// toward the cursor at a fixed rate (the player's own rotation follows
+// the aim direction too, so it's visible, not just felt). Does nothing
+// once Stats::game_over is set.
 class PlayerControlSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform>,
+    ecs::Components<ecs::Transform, physics::Velocity>,
     ecs::Resources<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,

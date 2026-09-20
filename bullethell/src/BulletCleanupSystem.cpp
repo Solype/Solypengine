@@ -1,4 +1,4 @@
-#include "BulletMovementSystem.hpp"
+#include "BulletCleanupSystem.hpp"
 #include "ecs/Command.hpp"
 #include <cmath>
 
@@ -14,7 +14,7 @@ bool out_of_bounds(Vec3 const& pos)
 
 }
 
-void BulletMovementSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
+void BulletCleanupSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
     auto stats = sys_con.resource<bullethell::Stats>();
     if (stats.is_valid() && stats->game_over)
@@ -22,33 +22,13 @@ void BulletMovementSystem::execute(float dt, Accessor sys_con, ecs::Command &com
 
     for (auto [entity, bullet] : sys_con.query<bullethell::PlayerBullet>()) {
         auto &transform = sys_con.get<ecs::Transform>(entity);
-        if (!transform)
-            continue;
-
-        Vec3 pos = transform->get_local_position();
-        pos.x += bullet.velocity.x * dt;
-        pos.y += bullet.velocity.y * dt;
-
-        if (out_of_bounds(pos)) {
+        if (transform && out_of_bounds(transform->get_local_position()))
             command.delete_entity(entity);
-            continue;
-        }
-        transform->set_local_position(pos);
     }
 
     for (auto [entity, bullet] : sys_con.query<bullethell::EnemyBullet>()) {
         auto &transform = sys_con.get<ecs::Transform>(entity);
-        if (!transform)
-            continue;
-
-        Vec3 pos = transform->get_local_position();
-        pos.x += bullet.velocity.x * dt;
-        pos.y += bullet.velocity.y * dt;
-
-        if (out_of_bounds(pos)) {
+        if (transform && out_of_bounds(transform->get_local_position()))
             command.delete_entity(entity);
-            continue;
-        }
-        transform->set_local_position(pos);
     }
 }

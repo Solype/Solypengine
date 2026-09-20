@@ -5,6 +5,7 @@
 #include "graphics/Color.hpp"
 #include "graphics/components2d.hpp"
 #include "physics/Collider2D.hpp"
+#include "physics/Velocity.hpp"
 #include <cmath>
 #include <glm/glm.hpp>
 
@@ -37,7 +38,8 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 
     for (auto [entity, enemy] : sys_con.query<bullethell::Enemy>()) {
         auto &transform = sys_con.get<ecs::Transform>(entity);
-        if (!transform)
+        auto &velocity = sys_con.get<physics::Velocity>(entity);
+        if (!transform || !velocity)
             continue;
 
         Vec3 pos = transform->get_local_position();
@@ -46,9 +48,7 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         float len = glm::length(to_player);
         glm::vec2 direction = len > 0.0001f ? to_player / len : glm::vec2{0.0f, 1.0f};
 
-        pos.x += direction.x * kMoveSpeed * dt;
-        pos.y += direction.y * kMoveSpeed * dt;
-        transform->set_local_position(pos);
+        velocity->value = direction * kMoveSpeed;
 
         if (std::abs(pos.x) > kBound || std::abs(pos.y) > kBound) {
             command.delete_entity(entity);
@@ -66,7 +66,8 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         command.create_entity(
             ecs::GlobalTransform{},
             bullet_transform,
-            bullethell::EnemyBullet{ direction * kBulletSpeed },
+            bullethell::EnemyBullet{},
+            physics::Velocity{ direction * kBulletSpeed },
             components2d::Circle{ 4.0f, renderer::Color::Red },
             physics::Collider2D{ glm::vec2{4.0f, 4.0f} }
         );
