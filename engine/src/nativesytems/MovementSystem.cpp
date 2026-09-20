@@ -8,9 +8,10 @@ void MovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         if (!transform)
             continue;
 
+        glm::vec2 v = velocity.vector();
         Vec3 pos = transform->get_local_position();
-        pos.x += velocity.value.x * dt;
-        pos.y += velocity.value.y * dt;
+        pos.x += v.x * dt;
+        pos.y += v.y * dt;
         transform->set_local_position(pos);
     }
 }

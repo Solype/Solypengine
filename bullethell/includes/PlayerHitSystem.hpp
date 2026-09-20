@@ -5,7 +5,6 @@
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "ecs/Event.hpp"
 #include "graphics/components2d.hpp"
 #include "physics/CollisionEvent.hpp"
 #include "physics/Velocity.hpp"

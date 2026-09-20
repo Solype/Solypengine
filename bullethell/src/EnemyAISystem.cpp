@@ -48,7 +48,7 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         float len = glm::length(to_player);
         glm::vec2 direction = len > 0.0001f ? to_player / len : glm::vec2{0.0f, 1.0f};
 
-        velocity->value = direction * kMoveSpeed;
+        velocity->set(direction, kMoveSpeed);
 
         if (std::abs(pos.x) > kBound || std::abs(pos.y) > kBound) {
             command.delete_entity(entity);
@@ -63,11 +63,14 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         ecs::Transform bullet_transform;
         bullet_transform.set_local_position(pos);
 
+        physics::Velocity bullet_velocity;
+        bullet_velocity.set(direction, kBulletSpeed);
+
         command.create_entity(
             ecs::GlobalTransform{},
             bullet_transform,
             bullethell::EnemyBullet{},
-            physics::Velocity{ direction * kBulletSpeed },
+            bullet_velocity,
             components2d::Circle{ 4.0f, renderer::Color::Red },
             physics::Collider2D{ glm::vec2{4.0f, 4.0f} }
         );

@@ -47,7 +47,7 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     if (input->pressed(input::KeyCode::Q)) move.x -= 1.0f;
     if (input->pressed(input::KeyCode::Z)) move.y -= 1.0f;
     if (input->pressed(input::KeyCode::S)) move.y += 1.0f;
-    velocity->value = move * speed;
+    velocity->set(move, speed);
 
     // Aim direction: from the player to the cursor's world position.
     // GetMousePosition() (behind CursorMovedEvent) is screen space,
@@ -84,11 +84,14 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
         ecs::Transform bullet_transform;
         bullet_transform.set_local_position(pos);
 
+        physics::Velocity bullet_velocity;
+        bullet_velocity.set(aim_dir, 500.0f);
+
         command.create_entity(
             ecs::GlobalTransform{},
             bullet_transform,
             bullethell::PlayerBullet{},
-            physics::Velocity{ aim_dir * 500.0f },
+            bullet_velocity,
             components2d::Circle{ 4.0f, renderer::Color::White },
             physics::Collider2D{ glm::vec2{4.0f, 4.0f} }
         );
