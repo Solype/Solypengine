@@ -2,24 +2,30 @@
 
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
-#include "graphics/RenderId.hpp"
+#include "graphics/AssetStore.hpp"
+#include "graphics/LazyAsset.hpp"
 #include <random>
 
 // Spawns one enemy at a random X near the top of the arena on a fixed
 // interval, animated from the Brittle Archer sprite sheet. Stops once
 // Stats::game_over is set, so the scene doesn't keep growing after the
 // run has ended.
+//
+// Takes the texture's path, not a pre-resolved AssetId: LazyAsset
+// resolves it into one at most once (the first time it's actually
+// needed) and caches the result itself, so nothing has to pre-load it
+// during setup or keep track of the id.
 class EnemySpawnSystem : public ecs::BaseSystem<
     ecs::Components<>,
-    ecs::Resources<bullethell::Stats>
+    ecs::Resources<bullethell::Stats, assets::AssetStore>
 > {
 public:
-    explicit EnemySpawnSystem(renderer::AssetId archer_texture);
+    explicit EnemySpawnSystem(std::string archer_texture_path);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
-    renderer::AssetId _archer_texture;
+    assets::LazyAsset<assets::TextureAsset> _archer_texture;
     float _spawn_timer = 0.0f;
     // Only ever touched by this system's own execute() — see
     // SpawnOnClickSystem for the same reasoning.
