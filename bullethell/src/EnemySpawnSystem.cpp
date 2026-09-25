@@ -5,6 +5,7 @@
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
 #include "components/Collider2D.hpp"
+#include "components/RigidBody.hpp"
 #include "components/Velocity.hpp"
 #include <algorithm>
 #include <cmath>
@@ -84,6 +85,12 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
         sprite,
         anim,
         components2d::SpriteFrame{}, // placeholder; SpriteAnimationSystem fills it in
-        physics::Collider2D{ glm::vec2{10.0f, 10.0f} }
+        physics::Collider2D{ glm::vec2{10.0f, 10.0f} },
+        // The player has no RigidBody, so this only ever resolves against
+        // other enemies: without it, a pack chasing the same player point
+        // just stacks perfectly on top of each other; with it, CollisionSystem
+        // pushes overlapping enemies apart every frame, so a swarm visibly
+        // jostles/spreads out instead of overlapping into one sprite.
+        physics::RigidBody{}
     );
 }
