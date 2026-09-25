@@ -94,16 +94,19 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.systems().add_system(std::make_unique<StatsDisplaySystem>(stats_text));
     reg.systems().add_system(std::make_unique<RestartSystem>(player));
     auto bullet_hit_id = reg.systems().add_system(std::make_unique<PlayerBulletHitSystem>());
-    auto player_hit_id = reg.systems().add_system(std::make_unique<PlayerHitSystem>(player));
+    // PlayerHitSystem (ends the run on player/enemy or player/bullet
+    // contact) temporarily not registered: with no way to lose, enemies
+    // and bullets keep piling up instead of the run getting cut short,
+    // which is the point for stress-testing collision/movement with a lot
+    // of live entities. Re-add it to restore the normal game-over.
 
-    // Both read this frame's CollisionEvent — component-conflict layering
-    // has no idea they need to run after CollisionSystem (events don't
-    // feed it), so without this they'd land in an earlier layer and
-    // always see a stale/empty queue. See DemoGame::on_init for the same
-    // fix applied there.
+    // Reads this frame's CollisionEvent — component-conflict layering has
+    // no idea it needs to run after CollisionSystem (events don't feed
+    // it), so without this it'd land in an earlier layer and always see a
+    // stale/empty queue. See DemoGame::on_init for the same fix applied
+    // there.
     auto collision_id = reg.systems().find_system<CollisionSystem>();
     if (collision_id) {
         bullet_hit_id.depends_on(*collision_id);
-        player_hit_id.depends_on(*collision_id);
     }
 }
