@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ecs/BaseSystem.hpp"
+#include "components/Collider2D.hpp"
 #include "components/Transform.hpp"
 #include "components/Velocity.hpp"
 #include "quadtree/Quadtree.hpp"
@@ -11,15 +12,16 @@
 // actual position change — game code sets Velocity and never hand-rolls
 // its own pos += v * dt.
 //
-// Declares physics::Quadtree as a resource so it has access to the same
-// broad-phase spatial index CollisionSystem maintains (see
-// quadtree/Quadtree.hpp) — CollisionSystem runs later in the frame and
-// rebuilds it from this frame's positions, so what's visible here is last
-// frame's snapshot. Not read yet; this is groundwork for movement-time
-// spatial queries (e.g. avoidance) without every such feature needing to
-// build its own index.
+// Also the one place that rebuilds the shared physics::Quadtree
+// broad-phase index every frame (reset() then insert() for every
+// Collider2D, moving or not) — this system already computes each mover's
+// fresh position, and Transform (not GlobalTransform, which
+// TransformSystem hasn't recomputed yet at this point in the frame) is
+// exactly what the tree needs, so building it here means CollisionSystem
+// (which runs later, after TransformSystem) can just read it instead of
+// rebuilding its own.
 class MovementSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::Velocity>,
+    ecs::Components<ecs::Transform, physics::Velocity, physics::Collider2D>,
     ecs::Resources<physics::Quadtree>
 > {
 public:
