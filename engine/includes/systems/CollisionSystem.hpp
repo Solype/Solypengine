@@ -7,14 +7,27 @@
 #include "components/Velocity.hpp"
 #include "components/RigidBody.hpp"
 #include "physics/CollisionEvent.hpp"
+#include "quadtree/Quadtree.hpp"
 
-// Naive O(n^2) oriented-box (OBB) overlap check over every Collider2D
-// entity, each frame — Collider2D itself stays an axis-aligned half-extent
-// box, but the entity's own GlobalTransform rotation (z) is applied before
-// testing, via the separating-axis theorem, so a rotated entity's actual
-// (rotated) bounds are what get tested, not its unrotated AABB. Fine for
-// the entity counts this engine deals with today; revisit with
-// broad-phase partitioning if that stops being true.
+// Oriented-box (OBB) overlap check over every Collider2D entity, each
+// frame — Collider2D itself stays an axis-aligned half-extent box, but the
+// entity's own GlobalTransform rotation (z) is applied before testing, via
+// the separating-axis theorem, so a rotated entity's actual (rotated)
+// bounds are what get tested, not its unrotated AABB.
+//
+// The broad phase is a physics::Quadtree (see quadtree/Quadtree.hpp): a
+// shared resource, not a local — this system rebuilds it every frame
+// (reset() then insert() for every collider) instead of owning a private
+// tree, so anything else that wants the same spatial index (MovementSystem
+// declares it too) can read it without recomputing one. Candidate pairs
+// are only the ones whose AABBs could plausibly overlap, instead of every
+// pair in the scene.
+//
+// Two Collider2D only reach the narrow-phase SAT test at all if they
+// share a channel bit (see Collider2D::channels) — same idea as Unity's
+// collision layers, letting entities exist in the same space without
+// interacting (e.g. two channels of bullets that shouldn't hit each
+// other).
 //
 // Entities carrying Velocity get their test box "swept" (recentered on
 // this frame's travel and inflated along it) before the SAT check, so a
@@ -23,13 +36,13 @@
 // continuous collision detection (not exact time-of-impact), but it's
 // symmetric and only changes behavior for entities that actually move.
 //
-// CollisionEvent is published for every overlapping pair regardless.
-// Physical response (push-apart + velocity cancel/reflect) only happens
-// for pairs where BOTH sides carry a RigidBody — everything else stays
-// detection-only, same as before.
+// CollisionEvent is published for every overlapping (same-channel) pair
+// regardless. Physical response (push-apart + velocity cancel/reflect)
+// only happens for pairs where BOTH sides carry a RigidBody — everything
+// else stays detection-only, same as before.
 class CollisionSystem : public ecs::BaseSystem<
     ecs::Components<ecs::GlobalTransform, ecs::Transform, physics::Collider2D, physics::Velocity, physics::RigidBody>,
-    ecs::Resources<>,
+    ecs::Resources<physics::Quadtree>,
     ecs::Events<physics::CollisionEvent>
 > {
 public:

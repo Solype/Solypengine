@@ -2,8 +2,10 @@
 #include "ecs/Command.hpp"
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@ struct Entry {
     glm::vec2 sweep_half_extents;   // half-extents used for the SAT test (may be inflated by this frame's travel)
     glm::vec2 axis_x;               // the box's own local axes, already rotated into
     glm::vec2 axis_y;               // world space (unit vectors)
+    std::uint32_t channels;
     physics::Velocity* velocity;
     physics::RigidBody* rigid_body;
     ecs::Transform* transform;
@@ -94,6 +97,18 @@ void resolve_rigid_bodies(Entry &a, Entry &b, glm::vec2 const& normal, float dep
         cancel_velocity_toward(*b.velocity, -normal, b.rigid_body->restitution);
 }
 
+// The world-axis-aligned box that fully bounds a (possibly swept) OBB —
+// the standard rotated-half-extents-onto-world-axes projection. Fed to
+// the shared Quadtree as this entity's broad-phase bound.
+physics::AABB bounding_aabb(Entry const& e)
+{
+    glm::vec2 const extent{
+        std::abs(e.axis_x.x) * e.sweep_half_extents.x + std::abs(e.axis_y.x) * e.sweep_half_extents.y,
+        std::abs(e.axis_x.y) * e.sweep_half_extents.x + std::abs(e.axis_y.y) * e.sweep_half_extents.y
+    };
+    return physics::AABB{ e.sweep_position - extent, e.sweep_position + extent };
+}
+
 }
 
 void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
@@ -140,6 +155,7 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
             sweep_half_extents,
             axis_x,
             axis_y,
+            collider.channels,
             velocity_opt ? &*velocity_opt : nullptr,
             rigid_body_opt ? &*rigid_body_opt : nullptr,
             transform_opt ? &*transform_opt : nullptr,
@@ -153,15 +169,45 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
     // ecs::Event<T>::replace.
     std::vector<physics::CollisionEvent> new_events;
 
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        for (std::size_t j = i + 1; j < entries.size(); ++j) {
+    if (!entries.empty()) {
+        std::unordered_map<ecs::entity, std::size_t> index_of;
+        index_of.reserve(entries.size());
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            index_of.emplace(entries[i].entity, i);
+
+        glm::vec2 world_min{ std::numeric_limits<float>::max() };
+        glm::vec2 world_max{ std::numeric_limits<float>::lowest() };
+        std::vector<physics::AABB> boxes(entries.size());
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            boxes[i] = bounding_aabb(entries[i]);
+            world_min = glm::min(world_min, boxes[i].min);
+            world_max = glm::max(world_max, boxes[i].max);
+        }
+
+        // Rebuilds the shared tree in place every frame (see
+        // quadtree/Quadtree.hpp for why that's still cheap) instead of
+        // keeping a private one — MovementSystem reads the same resource.
+        auto quadtree = sys_con.resource<physics::Quadtree>();
+        quadtree->reset(physics::AABB{ world_min - glm::vec2{1.0f}, world_max + glm::vec2{1.0f} });
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            quadtree->insert(entries[i].entity, boxes[i]);
+
+        quadtree->for_each_pair([&](ecs::entity a_entity, ecs::entity b_entity) {
+            std::size_t const i = index_of.at(a_entity);
+            std::size_t const j = index_of.at(b_entity);
+
+            // Same idea as Unity's collision layers: two Collider2D only
+            // interact at all if they share a channel bit.
+            if ((entries[i].channels & entries[j].channels) == 0)
+                return;
+
             auto const mtv = obb_mtv(entries[i], entries[j]);
             if (!mtv)
-                continue;
+                return;
 
             new_events.push_back({ entries[i].entity, entries[j].entity });
             resolve_rigid_bodies(entries[i], entries[j], mtv->first, mtv->second);
-        }
+        });
     }
 
     events->replace(std::move(new_events));

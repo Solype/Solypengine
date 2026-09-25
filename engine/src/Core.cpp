@@ -24,6 +24,7 @@
 #include "physics/CollisionEvent.hpp"
 #include "components/Velocity.hpp"
 #include "components/RigidBody.hpp"
+#include "quadtree/Quadtree.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -127,6 +128,10 @@ void Core::register_native_resources()
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
     _reg.emplace_resource<assets::AssetStore>();
+    // Shared broad-phase spatial index: CollisionSystem rebuilds it every
+    // frame, MovementSystem (and anything else that declares it) can read
+    // the same one instead of computing its own. See quadtree/Quadtree.hpp.
+    _reg.emplace_resource<physics::Quadtree>();
 }
 
 void Core::register_native_events()
