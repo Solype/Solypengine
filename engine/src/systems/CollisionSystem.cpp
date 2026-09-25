@@ -119,6 +119,25 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
 
     std::vector<Entry> entries;
 
+    // sparse_array<T>::operator[] (what get<T>() calls under the hood)
+    // grows its backing vector on demand the first time it sees a given
+    // entity id (SparseArray.tpp's ensure_size) — which can reallocate
+    // it. The loop below takes pointers into Velocity/RigidBody/Transform
+    // storage and keeps them around past that same entity's iteration
+    // (in Entry, used again all the way through resolve_rigid_bodies), so
+    // touching a later entity's storage for the first time would
+    // silently invalidate an earlier entity's already-cached pointer.
+    // Touching every entity's slot once here — before any pointer below
+    // is taken — forces all three vectors to their final size for this
+    // frame up front, so nothing after this point can still trigger a
+    // reallocation.
+    for (auto [entity, collider] : sys_con.query<physics::Collider2D>()) {
+        (void)collider;
+        sys_con.get<physics::Velocity>(entity);
+        sys_con.get<physics::RigidBody>(entity);
+        sys_con.get<ecs::Transform>(entity);
+    }
+
     for (auto [entity, collider] : sys_con.query<physics::Collider2D>())
     {
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
