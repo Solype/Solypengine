@@ -16,12 +16,13 @@
 // bounds are what get tested, not its unrotated AABB.
 //
 // The broad phase is a physics::Quadtree (see quadtree/Quadtree.hpp): a
-// shared resource, not a local — this system rebuilds it every frame
-// (reset() then insert() for every collider) instead of owning a private
-// tree, so anything else that wants the same spatial index (MovementSystem
-// declares it too) can read it without recomputing one. Candidate pairs
-// are only the ones whose AABBs could plausibly overlap, instead of every
-// pair in the scene.
+// shared resource this system only reads. MovementSystem is the one that
+// rebuilds it every frame (reset() then insert() for every collider,
+// moving or not) — it runs earlier in the frame and already computes
+// everyone's fresh position, so it keeps the index in sync as a side
+// effect instead of this system recomputing an equivalent one of its own.
+// Candidate pairs are only the ones whose AABBs could plausibly overlap,
+// instead of every pair in the scene.
 //
 // Two Collider2D only reach the narrow-phase SAT test at all if they
 // share a channel bit (see Collider2D::channels) — same idea as Unity's

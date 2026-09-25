@@ -97,18 +97,6 @@ void resolve_rigid_bodies(Entry &a, Entry &b, glm::vec2 const& normal, float dep
         cancel_velocity_toward(*b.velocity, -normal, b.rigid_body->restitution);
 }
 
-// The world-axis-aligned box that fully bounds a (possibly swept) OBB —
-// the standard rotated-half-extents-onto-world-axes projection. Fed to
-// the shared Quadtree as this entity's broad-phase bound.
-physics::AABB bounding_aabb(Entry const& e)
-{
-    glm::vec2 const extent{
-        std::abs(e.axis_x.x) * e.sweep_half_extents.x + std::abs(e.axis_y.x) * e.sweep_half_extents.y,
-        std::abs(e.axis_x.y) * e.sweep_half_extents.x + std::abs(e.axis_y.y) * e.sweep_half_extents.y
-    };
-    return physics::AABB{ e.sweep_position - extent, e.sweep_position + extent };
-}
-
 }
 
 void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
@@ -194,26 +182,23 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         for (std::size_t i = 0; i < entries.size(); ++i)
             index_of.emplace(entries[i].entity, i);
 
-        glm::vec2 world_min{ std::numeric_limits<float>::max() };
-        glm::vec2 world_max{ std::numeric_limits<float>::lowest() };
-        std::vector<physics::AABB> boxes(entries.size());
-        for (std::size_t i = 0; i < entries.size(); ++i) {
-            boxes[i] = bounding_aabb(entries[i]);
-            world_min = glm::min(world_min, boxes[i].min);
-            world_max = glm::max(world_max, boxes[i].max);
-        }
-
-        // Rebuilds the shared tree in place every frame (see
-        // quadtree/Quadtree.hpp for why that's still cheap) instead of
-        // keeping a private one — MovementSystem reads the same resource.
+        // Read-only: MovementSystem rebuilt this same frame's tree
+        // already (see its own comment). index_of.find() rather than
+        // .at() — this engine always creates Transform+GlobalTransform
+        // together for a positioned entity, so the tree (built from
+        // Transform there) and `entries` (built from GlobalTransform
+        // here) should always agree on which entities exist, but a
+        // lookup miss failing this pair silently beats an uncaught
+        // exception taking the whole frame down if that invariant were
+        // ever broken.
         auto quadtree = sys_con.resource<physics::Quadtree>();
-        quadtree->reset(physics::AABB{ world_min - glm::vec2{1.0f}, world_max + glm::vec2{1.0f} });
-        for (std::size_t i = 0; i < entries.size(); ++i)
-            quadtree->insert(entries[i].entity, boxes[i]);
-
         quadtree->for_each_pair([&](ecs::entity a_entity, ecs::entity b_entity) {
-            std::size_t const i = index_of.at(a_entity);
-            std::size_t const j = index_of.at(b_entity);
+            auto const it_a = index_of.find(a_entity);
+            auto const it_b = index_of.find(b_entity);
+            if (it_a == index_of.end() || it_b == index_of.end())
+                return;
+            std::size_t const i = it_a->second;
+            std::size_t const j = it_b->second;
 
             // Same idea as Unity's collision layers: two Collider2D only
             // interact at all if they share a channel bit.
