@@ -128,14 +128,31 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // sets, every native 2d/physics system leaves z at 0 — become the
         // render world's (x, z) ground plane; render Y is "height above
         // the ground," a purely visual convention (see Cuboid/Sphere3D
-        // below), never read from gameplay data. This camera entity's own
-        // ground-plane spot is pulled back by height/back_distance and
-        // always looked at head-on from there — it can't sit exactly
-        // where it looks, unlike Camera2D.
+        // below), never read from gameplay data.
         Vec3 pos = global->get_position();
         Vector3 look_at{ pos.x, 0.0f, pos.y };
 
-        camera3d.position = { look_at.x, cam.height, look_at.z - cam.back_distance };
+        // Third-person: pulled back behind wherever this entity is
+        // currently FACING (its own rotation — typically copied from
+        // whatever it's chasing, e.g. CameraFollowSystem), not a fixed
+        // world direction, so the camera swings around behind the player
+        // as they turn to aim instead of always looking the same way.
+        //
+        // matrix[1] is the entity's local +Y axis after rotation, already
+        // scaled (same trick MovementSystem/CollisionSystem use for their
+        // own axis extraction) — normalizing removes the scale. Whoever
+        // sets this rotation (PlayerControlSystem, aiming at the cursor)
+        // builds it as angleAxis(atan2(aim.y, aim.x) + 90°, {0,0,1}),
+        // which puts the facing/aim direction at -matrix[1] in gameplay
+        // (x, y) space — negated here to turn it back into "forward."
+        glm::vec2 gameplay_forward = -glm::normalize(glm::vec2(global->matrix[1]));
+        Vector3 forward{ gameplay_forward.x, 0.0f, gameplay_forward.y };
+
+        camera3d.position = {
+            look_at.x - forward.x * cam.back_distance,
+            cam.height,
+            look_at.z - forward.z * cam.back_distance
+        };
         camera3d.target = look_at;
         camera3d.up = { 0.0f, 1.0f, 0.0f };
         camera3d.fovy = cam.fov;

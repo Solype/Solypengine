@@ -14,4 +14,5 @@ void CameraFollowSystem::execute(float, Accessor sys_con, ecs::Command&)
         return;
 
     camera_transform->set_local_position(target_transform->get_local_position());
+    camera_transform->set_local_rotation(target_transform->get_local_rotation());
 }
