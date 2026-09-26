@@ -6,22 +6,12 @@
 #include <cstddef>
 #include <cstdio>
 #include <mutex>
-#include <thread>
 
 using SysId = ecs::SystemManager::SystemId;
 
 ecs::registry::registry() :
     _runner(_systems)
 {
-    // hardware_concurrency() can return 0 (not always detectable); never
-    // start a pool with zero workers.
-    unsigned int const workers = std::max(1u, std::thread::hardware_concurrency());
-    _foreach_pool.run(workers);
-}
-
-threadpool::ThreadPool &ecs::registry::foreach_pool()
-{
-    return _foreach_pool;
 }
 
 ecs::entity ecs::registry::create_entity()

@@ -9,13 +9,12 @@
 void MovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)
 {
     // Measured (not assumed) before settling on a plain loop here:
-    // dispatching this per-entity via Command::foreach costs ~0.2-1.7ms
-    // just in thread-pool overhead (lock + queue + condition_variable
-    // wake) at the entity counts this engine actually sees (20-200) —
-    // 5-50x slower than just doing the (a few float ops) work inline. The
-    // fixed dispatch cost per task only pays for itself once the work
-    // per item is heavy enough to dwarf it; plain position integration
-    // never gets there. See Command::foreach's own doc comment.
+    // dispatching this per-entity across threads cost ~0.2-1.7ms just in
+    // thread-pool overhead (lock + queue + condition_variable wake) at the
+    // entity counts this engine actually sees (20-200) — 5-50x slower than
+    // just doing the (a few float ops) work inline. The fixed dispatch
+    // cost per task only pays for itself once the work per item is heavy
+    // enough to dwarf it; plain position integration never gets there.
     //
     // A multi-component query already only yields entities that have
     // every requested component (as real references, not optionals) —

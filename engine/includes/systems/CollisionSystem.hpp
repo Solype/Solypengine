@@ -16,13 +16,13 @@
 // bounds are what get tested, not its unrotated AABB.
 //
 // Both the per-entity test-data pass and the pair test/resolution pass
-// are plain sequential loops, not Command::foreach()/parallel_for() —
-// tried, measured, and reverted: at this engine's actual scale (a few
-// hundred entities, a few hundred candidate pairs at most) the per-task
-// dispatch cost (lock + queue + condition_variable wake) ran 5x to 250x
-// slower than just doing the arithmetic inline. foreach/parallel_for only
-// pay for themselves once the work per item is heavy enough to dwarf that
-// fixed cost, which nothing in here is.
+// are plain sequential loops, not dispatched across threads — tried,
+// measured, and reverted: at this engine's actual scale (a few hundred
+// entities, a few hundred candidate pairs at most) per-task dispatch
+// overhead (lock + queue + condition_variable wake) ran 5x to 250x slower
+// than just doing the arithmetic inline. Parallelizing only pays for
+// itself once the work per item is heavy enough to dwarf that fixed cost,
+// which nothing in here is.
 //
 // The broad phase is a physics::SpatialGrid (see
 // spatialgrid/SpatialGrid.hpp): a shared resource this system only reads.
