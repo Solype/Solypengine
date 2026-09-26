@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ecs/Entity.hpp"
-#include <cstddef>
 #include <functional>
 #include <list>
 #include <mutex>
