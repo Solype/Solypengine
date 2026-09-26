@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Enemy.hpp"
-#include "Stats.hpp"
+#include "GameFlow.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "components/Transform.hpp"
@@ -16,7 +16,7 @@
 // EnemyBullet aimed the same way on its own timer, and deletes any enemy
 // that ends up way outside the arena (shouldn't happen in normal play,
 // since it's always heading for the player — just a safety net). Frozen
-// entirely once Stats::game_over is set.
+// entirely outside GameFlow's Playing phase.
 //
 // Before committing to that toward-the-player velocity, an enemy already
 // touching another RigidBody enemy has the into-the-neighbor component of
@@ -27,7 +27,7 @@
 // pile instead of letting it spread out around the player.
 class EnemyAISystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, bullethell::Enemy, physics::Velocity, physics::Collider2D, physics::RigidBody, physics::Airborne>,
-    ecs::Resources<bullethell::Stats, physics::SpatialGrid>
+    ecs::Resources<bullethell::GameFlow, physics::SpatialGrid>
 > {
 public:
     explicit EnemyAISystem(ecs::entity player);

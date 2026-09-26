@@ -1,0 +1,69 @@
+#include "DebugOverlaySystem.hpp"
+#include "ecs/Command.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/Transform.hpp"
+#include "graphics/Color.hpp"
+#include <cstdio>
+
+namespace {
+// Frame times are averaged over this long before the readout refreshes:
+// steady enough to read, still reacts within a fraction of a second.
+constexpr float kAveragingWindow = 0.25f;
+}
+
+ecs::entity DebugOverlaySystem::create_entity(ecs::registry &reg, float screen_width)
+{
+    ecs::entity e = reg.create_entity();
+    reg.emplace_component<ecs::GlobalTransform>(e);
+    reg.emplace_component<ecs::Transform>(e).set_local_position({ screen_width - 20.0f, 20.0f, 0.0f });
+    auto &text = reg.emplace_component<components2d::Text>(e);
+    text.size = 18.0f;
+    text.align = components2d::Text::Align::Right;
+    text.color = renderer::Color::from_rgba8(120, 255, 140);
+    reg.emplace_component<components2d::Visibility>(e).visible = false;
+    return e;
+}
+
+DebugOverlaySystem::DebugOverlaySystem(ecs::entity text)
+    : _text(text)
+{
+}
+
+void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
+{
+    auto keys = sys_con.resource<input::ButtonInput<input::KeyCode>>();
+    if (keys.is_valid() && keys->just_pressed(input::KeyCode::F3))
+        _shown = !_shown;
+
+    if (auto &vis = sys_con.get<components2d::Visibility>(_text))
+        vis->visible = _shown;
+    if (!_shown)
+        return;
+
+    auto state = sys_con.resource<ecs::EngineState>();
+    if (state.is_valid()) {
+        _window_time += state->unscaled_delta_time;
+        ++_window_frames;
+    }
+    if (_window_time >= kAveragingWindow && _window_frames > 0) {
+        _avg_frame_ms = _window_time * 1000.0f / static_cast<float>(_window_frames);
+        _window_time = 0.0f;
+        _window_frames = 0;
+    }
+
+    std::size_t pairs = 0;
+    std::size_t contacts = 0;
+    if (auto collisions = sys_con.resource<physics::CollisionStats>(); collisions.is_valid()) {
+        pairs = collisions->candidate_pairs;
+        contacts = collisions->collisions;
+    }
+
+    char buffer[192];
+    std::snprintf(buffer, sizeof(buffer),
+        "%.0f FPS  (%.2f ms)\nEntités : %zu\nCollisions : %zu paires testées / %zu contacts",
+        _avg_frame_ms > 0.0f ? 1000.0f / _avg_frame_ms : 0.0f, _avg_frame_ms,
+        sys_con.entity_count(), pairs, contacts);
+
+    if (auto &text = sys_con.get<components2d::Text>(_text))
+        text->content = buffer;
+}

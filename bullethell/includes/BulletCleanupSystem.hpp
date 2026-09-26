@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Bullet.hpp"
-#include "Stats.hpp"
+#include "GameFlow.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "components/Transform.hpp"
@@ -11,10 +11,10 @@
 // not a fixed world position, since the camera follows the player
 // wherever it wanders. Movement itself is handled by the engine's native
 // MovementSystem, from the Velocity each bullet was spawned with. Frozen
-// entirely once Stats::game_over is set.
+// entirely outside GameFlow's Playing phase.
 class BulletCleanupSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, bullethell::PlayerBullet, bullethell::EnemyBullet>,
-    ecs::Resources<bullethell::Stats>
+    ecs::Resources<bullethell::GameFlow>
 > {
 public:
     explicit BulletCleanupSystem(ecs::entity player);

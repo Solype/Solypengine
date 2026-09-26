@@ -1,37 +1,67 @@
 #include "PlayerHitSystem.hpp"
 #include "ecs/Command.hpp"
 #include "graphics/Color.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace {
+constexpr float kBlinkPeriod = 0.15f;
+}
 
 PlayerHitSystem::PlayerHitSystem(ecs::entity player)
     : _player(player)
 {
 }
 
-void PlayerHitSystem::execute(float, Accessor sys_con, ecs::Command&)
+void PlayerHitSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
-    auto events = sys_con.event<physics::CollisionEvent>();
-    auto stats = sys_con.resource<bullethell::Stats>();
-    if (!events.is_valid() || !stats.is_valid() || stats->game_over)
+    auto flow = sys_con.resource<bullethell::GameFlow>();
+    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
         return;
 
-    for (auto const& hit : events->read()) {
-        if (hit.entity_a != _player && hit.entity_b != _player)
-            continue;
+    auto &health = sys_con.get<bullethell::Health>(_player);
+    if (!health)
+        return;
 
-        ecs::entity other = (hit.entity_a == _player) ? hit.entity_b : hit.entity_a;
+    if (health->invulnerable_timer > 0.0f)
+        health->invulnerable_timer = std::max(0.0f, health->invulnerable_timer - dt);
 
-        auto &enemy = sys_con.get<bullethell::Enemy>(other);
-        auto &enemy_bullet = sys_con.get<bullethell::EnemyBullet>(other);
-        if (!enemy && !enemy_bullet)
-            continue;
+    auto events = sys_con.event<physics::CollisionEvent>();
+    if (events.is_valid()) {
+        for (auto const& hit : events->read()) {
+            if (hit.entity_a != _player && hit.entity_b != _player)
+                continue;
+            ecs::entity const other = (hit.entity_a == _player) ? hit.entity_b : hit.entity_a;
 
-        stats->game_over = true;
-        auto &player_cuboid = sys_con.get<components3d::Cuboid>(_player);
-        if (player_cuboid)
-            player_cuboid->color = renderer::Color::from_rgba8(90, 90, 90);
+            bool const is_bullet = static_cast<bool>(sys_con.get<bullethell::EnemyBullet>(other));
+            if (!is_bullet && !sys_con.get<bullethell::Enemy>(other))
+                continue;
 
-        for (auto [moving_entity, velocity] : sys_con.query<physics::Velocity>())
-            velocity.set(glm::vec2{0.0f, 0.0f}, 0.0f);
-        break;
+            // Used up even when it lands during invulnerability — it hit
+            // something, it shouldn't fly on through.
+            if (is_bullet)
+                command.delete_entity(other);
+
+            if (health->invulnerable_timer > 0.0f)
+                continue;
+
+            health->current -= 1;
+            health->invulnerable_timer = bullethell::kInvulnerabilityDuration;
+
+            if (health->current <= 0) {
+                health->current = 0;
+                flow->phase = bullethell::Phase::GameOver;
+                flow->selected = 0;
+                break;
+            }
+        }
+    }
+
+    // Blink while invulnerable (alternating white / normal color every
+    // half period), normal color otherwise.
+    if (auto &cuboid = sys_con.get<components3d::Cuboid>(_player)) {
+        bool const flash = health->invulnerable_timer > 0.0f
+            && std::fmod(health->invulnerable_timer, kBlinkPeriod) > kBlinkPeriod * 0.5f;
+        cuboid->color = flash ? renderer::Color::White : bullethell::kPlayerColor;
     }
 }

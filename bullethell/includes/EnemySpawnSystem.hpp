@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Stats.hpp"
+#include "GameFlow.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "components/Transform.hpp"
@@ -9,11 +9,10 @@
 // Drops one enemy from the sky on a fixed interval, landing somewhere in
 // a ring around the player (engine gravity does the falling — see
 // physics::Airborne), inactive until it touches down (see
-// EnemyLandingSystem). Stops once Stats::game_over is set, so the scene
-// doesn't keep growing after the run has ended.
+// EnemyLandingSystem). Only while GameFlow is Playing.
 class EnemySpawnSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform>,
-    ecs::Resources<bullethell::Stats>
+    ecs::Resources<bullethell::GameFlow>
 > {
 public:
     explicit EnemySpawnSystem(ecs::entity player);

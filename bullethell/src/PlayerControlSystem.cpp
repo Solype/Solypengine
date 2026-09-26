@@ -18,9 +18,14 @@ PlayerControlSystem::PlayerControlSystem(ecs::entity player)
 
 void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
-    auto stats = sys_con.resource<bullethell::Stats>();
-    if (stats.is_valid() && stats->game_over)
+    auto flow = sys_con.resource<bullethell::GameFlow>();
+    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing) {
+        _mouse_frames_to_skip = 2;
         return;
+    }
+    bool const skip_mouse = _mouse_frames_to_skip > 0;
+    if (skip_mouse)
+        --_mouse_frames_to_skip;
 
     // Radians of yaw per pixel of horizontal mouse movement.
     constexpr float kMouseSensitivity = 0.003f;
@@ -30,8 +35,10 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
         // Increasing yaw turns forward toward the camera's screen-right
         // (d(forward)/d(yaw) == right, see below), so moving the mouse
         // right turns right.
-        for (auto const& moved : cursor->read())
-            _yaw += moved.dx * kMouseSensitivity;
+        for (auto const& moved : cursor->read()) {
+            if (!skip_mouse)
+                _yaw += moved.dx * kMouseSensitivity;
+        }
     }
 
     auto input = sys_con.resource<input::ButtonInput<input::KeyCode>>();
