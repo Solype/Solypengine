@@ -67,12 +67,28 @@ private:
     std::string _fragmentPath;
 };
 
+// A 3D model file (glTF/GLB, OBJ, IQM, M3D, VOX — whatever the backend's
+// loader supports), static or skinned. Any animations the file carries
+// are loaded along with it; see components3d::MeshRenderer and
+// components3d::SkeletalAnimation.
+class ModelAsset {
+public:
+    ModelAsset() = default;
+    explicit ModelAsset(std::string path);
+
+    const std::string& get_path() const;
+
+private:
+    std::string _path;
+};
+
 using AssetVariant = std::variant<
     TextureAsset,
     FontAsset,
     SoundAsset,
     MusicAsset,
-    ShaderAsset
+    ShaderAsset,
+    ModelAsset
 >;
 
 class AssetStore {

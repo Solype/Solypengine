@@ -71,6 +71,18 @@ const std::string& ShaderAsset::get_fragment_path() const
     return _fragmentPath;
 }
 
+// ----- ModelAsset -----
+
+ModelAsset::ModelAsset(std::string path)
+    : _path(std::move(path))
+{
+}
+
+const std::string& ModelAsset::get_path() const
+{
+    return _path;
+}
+
 template <typename T, typename... Args>
 renderer::AssetId AssetStore::register_asset(Args&&... args)
 {
@@ -163,12 +175,14 @@ template renderer::AssetId AssetStore::register_asset<FontAsset>(const std::stri
 template renderer::AssetId AssetStore::register_asset<SoundAsset>(const std::string&);
 template renderer::AssetId AssetStore::register_asset<MusicAsset>(const std::string&);
 template renderer::AssetId AssetStore::register_asset<ShaderAsset>(const std::string&, const std::string&);
+template renderer::AssetId AssetStore::register_asset<ModelAsset>(const std::string&);
 
 template const TextureAsset* AssetStore::get<TextureAsset>(renderer::AssetId) const;
 template const FontAsset* AssetStore::get<FontAsset>(renderer::AssetId) const;
 template const SoundAsset* AssetStore::get<SoundAsset>(renderer::AssetId) const;
 template const MusicAsset* AssetStore::get<MusicAsset>(renderer::AssetId) const;
 template const ShaderAsset* AssetStore::get<ShaderAsset>(renderer::AssetId) const;
+template const ModelAsset* AssetStore::get<ModelAsset>(renderer::AssetId) const;
 
 
 } // namespace assets

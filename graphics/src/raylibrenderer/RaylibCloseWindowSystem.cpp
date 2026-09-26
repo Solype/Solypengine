@@ -3,7 +3,7 @@
 
 namespace renderer {
 
-RaylibCloseWindowSystem::RaylibCloseWindowSystem(RaylibRenderer const& renderer)
+RaylibCloseWindowSystem::RaylibCloseWindowSystem(RaylibRenderer& renderer)
     : _renderer(renderer)
 {
 }

@@ -50,10 +50,17 @@ struct Circle {
 };
 
 struct Text {
+    // Which point of the text block the entity's position is: its left
+    // edge (default), its horizontal center, or its right edge — always
+    // its top. Lets a game center a title or right-align a counter
+    // without knowing how wide the backend's font renders it.
+    enum class Align { Left, Center, Right };
+
     std::string content;
     renderer::AssetId font{0};
     float size = 16.f;
     renderer::Color color = renderer::Color::White;
+    Align align = Align::Left;
 };
 
 struct Visibility {

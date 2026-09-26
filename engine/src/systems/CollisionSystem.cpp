@@ -195,6 +195,7 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
     // sequence could be observed mid-update by consumers. See
     // ecs::Event<T>::replace.
     std::vector<physics::CollisionEvent> new_events;
+    std::size_t candidate_pairs = 0;
     new_events.reserve(_last_event_count);
     _last_entry_count = entries.size();
 
@@ -215,6 +216,7 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         // ever broken.
         auto grid = sys_con.resource<physics::SpatialGrid>();
         grid->for_each_pair([&](ecs::entity a_entity, ecs::entity b_entity) {
+            ++candidate_pairs;
             auto const it_a = index_of.find(a_entity);
             auto const it_b = index_of.find(b_entity);
             if (it_a == index_of.end() || it_b == index_of.end())
@@ -237,5 +239,11 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
     }
 
     _last_event_count = new_events.size();
+
+    auto stats = sys_con.resource<physics::CollisionStats>();
+    if (stats.is_valid()) {
+        stats->candidate_pairs = candidate_pairs;
+        stats->collisions = new_events.size();
+    }
     events->replace(std::move(new_events));
 }

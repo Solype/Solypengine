@@ -6,19 +6,44 @@
 
 namespace components3d {
 
-// Mesh/material-asset-backed rendering — not wired into any render
-// system yet (no mesh-loading asset pipeline exists), kept as scaffolding
-// for when one does. Not registered by Core::register_native_components
-// on purpose: an unregistered component can still be defined here, it
-// just can't be emplaced on an entity yet.
+// Draws a model loaded from an assets::ModelAsset (register it on the
+// AssetStore, put the returned id here), static or skinned — add a
+// SkeletalAnimation next to it to play one of the file's animations.
+//
+// Placement follows the other 3d components: the model's origin sits at
+// the entity's ground position and altitude (Transform z), yawed by its
+// gameplay-plane rotation. The model is expected Y-up (glTF convention);
+// the entity's forward (gameplay -local Y, see e.g. bullethell's
+// PlayerControlSystem) comes out as model-space -Z.
+//
+// offset/rotation/scale are an import fix-up applied in model space
+// before the entity's own transform — for assets authored at another
+// scale, facing another way, or with their origin off-center. glTF
+// characters usually face +Z, so they want rotation = {0, 180, 0} to
+// face the entity's forward.
 struct MeshRenderer {
-    renderer::AssetId mesh;
-    renderer::AssetId material;
-    renderer::ObjectRenderId renderHandle;
+    renderer::AssetId model{0};
     renderer::Color tint = renderer::Color::White;
-    bool castShadows = true;
+    glm::vec3 offset{0.0f, 0.0f, 0.0f};
+    glm::vec3 rotation{0.0f, 0.0f, 0.0f}; // degrees, applied X then Y then Z
+    float scale = 1.0f;
 };
 
+// Plays animation `clip` (index into the model file's animations) of the
+// entity's MeshRenderer. SkeletalAnimationSystem advances `time` by
+// dt * speed while `playing`; the renderer turns it into a frame, looping
+// or holding the last frame depending on `looping`. Switching clips is up
+// to the game — reset `time` to 0 when doing so to start from the top.
+struct SkeletalAnimation {
+    int clip = 0;
+    float time = 0.0f;
+    float speed = 1.0f;
+    bool looping = true;
+    bool playing = true;
+};
+
+// Not wired into the renderer yet (everything is unlit) — kept as the
+// shape a light component will take. Not registered.
 struct Light {
     enum class Type { Point, Directional, Spot };
 
