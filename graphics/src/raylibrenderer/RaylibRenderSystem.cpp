@@ -5,7 +5,9 @@
 #include "components/components2d.hpp"
 #include "components/GlobalTransform.hpp"
 #include "raylib.h"
+#include "rlgl.h"
 #include <algorithm>
+#include <cmath>
 
 namespace renderer {
 
@@ -60,6 +62,17 @@ inline Vector2 apply_parallax(Vector2 world_pos, float z, Vector2 camera_target,
         camera_target.x + (world_pos.x - camera_target.x) * factor,
         camera_target.y + (world_pos.y - camera_target.y) * factor
     };
+}
+
+// A flat dark disc on the ground under something in the air, so its
+// landing spot reads at a glance. Darker and tighter the closer it gets
+// to the ground. gameplay_pos is in gameplay space (z = altitude).
+inline void draw_ground_shadow(Vec3 const& gameplay_pos, float radius)
+{
+    float const closeness = std::clamp(1.0f - gameplay_pos.z / 600.0f, 0.15f, 1.0f);
+    float const shadow_radius = radius * (1.6f - 0.6f * closeness);
+    DrawCylinder({ gameplay_pos.x, 0.05f, gameplay_pos.y }, shadow_radius, shadow_radius, 0.1f, 16,
+        Fade(::BLACK, 0.7f * closeness));
 }
 
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
@@ -178,11 +191,29 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Vec3 pos = global->get_position();
             Vec3 scale = global->get_scale();
             Vector3 size{ cuboid.size.x * scale.x, cuboid.size.y * scale.y, cuboid.size.z * scale.z };
-            // Resting on the ground plane: half the box's own height
-            // below its center, half above.
-            Vector3 draw_pos{ pos.x, size.y * 0.5f, pos.y };
+            // Bottom face at the entity's altitude (gameplay z, 0 = on
+            // the ground): half the box's own height above that.
+            Vector3 draw_pos{ pos.x, size.y * 0.5f + pos.z, pos.y };
+            ::Color color = to_raylib_color(cuboid.color);
 
-            DrawCube(draw_pos, size.x, size.y, size.z, to_raylib_color(cuboid.color));
+            // Yaw: the gameplay-plane angle of the entity's local X axis.
+            // The (x, y) -> (x, z) mapping flips handedness (gameplay's
+            // x-toward-y is render's x-toward-+z, which a positive
+            // rotation around +Y turns the other way), hence the negation.
+            float const yaw_deg = -glm::degrees(std::atan2(global->matrix[0][1], global->matrix[0][0]));
+
+            if (std::abs(yaw_deg) < 0.01f) {
+                DrawCube(draw_pos, size.x, size.y, size.z, color);
+            } else {
+                rlPushMatrix();
+                rlTranslatef(draw_pos.x, draw_pos.y, draw_pos.z);
+                rlRotatef(yaw_deg, 0.0f, 1.0f, 0.0f);
+                DrawCube({ 0.0f, 0.0f, 0.0f }, size.x, size.y, size.z, color);
+                rlPopMatrix();
+            }
+
+            if (pos.z > 0.5f)
+                draw_ground_shadow(pos, std::max(size.x, size.z) * 0.6f);
         }
 
         for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>())
@@ -198,9 +229,12 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Vec3 pos = global->get_position();
             Vec3 scale = global->get_scale();
             float radius = sphere.radius * (scale.x + scale.y + scale.z) / 3.0f;
-            Vector3 draw_pos{ pos.x, radius, pos.y };
+            Vector3 draw_pos{ pos.x, radius + pos.z, pos.y };
 
             _renderer.draw_sphere(draw_pos, radius, to_raylib_color(sphere.color));
+
+            if (pos.z > 0.5f)
+                draw_ground_shadow(pos, radius);
         }
 
         EndMode3D();

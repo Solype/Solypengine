@@ -31,20 +31,19 @@ struct Light {
     renderer::ObjectRenderId renderHandle;
 };
 
-// A box, centered on the entity's own GlobalTransform position like every
-// other 3d component. RaylibRenderSystem positions it resting on the
-// render-space ground plane (half its own height below the position,
-// half above) rather than reading a height from gameplay data — see that
-// system's own comment on the gameplay-to-render mapping. Rotation is not
-// applied to the drawn box (raylib's plain DrawCube doesn't take one) —
-// a deliberate scope cut, not an oversight.
+// A box, placed from the entity's own GlobalTransform like every other 3d
+// component: its bottom face sits at the entity's altitude (Transform z,
+// 0 = resting on the ground — see RaylibRenderSystem's gameplay-to-render
+// mapping), and it's yawed by the entity's rotation in the gameplay
+// plane. `size` is (width, height, depth) in render axes: x and z lie on
+// the ground plane, y is height.
 struct Cuboid {
     glm::vec3 size{1.0f, 1.0f, 1.0f};
     renderer::Color color = renderer::Color::White;
 };
 
-// A sphere, same ground-resting convention as Cuboid (its own radius
-// above the ground plane).
+// A sphere, same altitude convention as Cuboid (its lowest point at the
+// entity's altitude).
 struct Sphere3D {
     float radius = 0.5f;
     renderer::Color color = renderer::Color::White;
