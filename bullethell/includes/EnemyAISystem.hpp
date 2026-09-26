@@ -8,6 +8,7 @@
 #include "components/Velocity.hpp"
 #include "components/Collider2D.hpp"
 #include "components/RigidBody.hpp"
+#include "components/Airborne.hpp"
 #include "spatialgrid/SpatialGrid.hpp"
 
 // Sets every Enemy's Velocity to steer it toward the player's current
@@ -25,7 +26,7 @@
 // and turning a converging swarm into a jittering, near-fully-overlapped
 // pile instead of letting it spread out around the player.
 class EnemyAISystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, bullethell::Enemy, physics::Velocity, physics::Collider2D, physics::RigidBody>,
+    ecs::Components<ecs::Transform, bullethell::Enemy, physics::Velocity, physics::Collider2D, physics::RigidBody, physics::Airborne>,
     ecs::Resources<bullethell::Stats, physics::SpatialGrid>
 > {
 public:

@@ -78,7 +78,10 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
         // TransformSystem recomputes GlobalTransform from this Transform
         // every frame — the GlobalTransform{} here is just a placeholder.
         ecs::Transform bullet_transform;
-        bullet_transform.set_local_position(pos);
+        // From the barrel's tip (see BulletHellGame's barrel entity), not
+        // the player's center.
+        constexpr float kMuzzleDistance = 18.0f;
+        bullet_transform.set_local_position({ pos.x + forward.x * kMuzzleDistance, pos.y + forward.y * kMuzzleDistance, 0.0f });
 
         physics::Velocity bullet_velocity;
         bullet_velocity.set(aim_dir, 500.0f);
