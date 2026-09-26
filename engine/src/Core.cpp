@@ -8,6 +8,7 @@
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
 #include "systems/CollisionSystem.hpp"
+#include "systems/GravitySystem.hpp"
 #include "systems/MovementSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
 #include "systems/TransformSystem.hpp"
@@ -123,6 +124,7 @@ void Core::register_native_components()
     _reg.register_component<physics::Collider2D>();
     _reg.register_component<physics::Velocity>();
     _reg.register_component<physics::RigidBody>();
+    _reg.register_component<physics::Airborne>();
 }
 
 void Core::register_native_resources()
@@ -145,6 +147,7 @@ void Core::register_native_events()
     _reg.register_event<input::CursorMovedEvent>();
     _reg.register_event<input::MouseButtonEvent>();
     _reg.register_event<physics::CollisionEvent>();
+    _reg.register_event<physics::LandedEvent>();
 }
 
 void Core::register_native_systems()
@@ -174,6 +177,12 @@ void Core::register_native_systems()
     // GlobalTransform, not last frame's.
     auto collision_id = _reg.systems().add_system(std::make_unique<CollisionSystem>());
     collision_id.depends_on(transform_id);
+
+    // Before TransformSystem, same reason as MovementSystem: it changes
+    // Transform (altitude), and this frame's GlobalTransform should
+    // reflect it.
+    auto gravity_id = _reg.systems().add_system(std::make_unique<GravitySystem>());
+    transform_id.depends_on(gravity_id);
 
     // No explicit ordering needed relative to rendering: this is Game
     // category, RaylibRenderSystem is Graphics, and Graphics only starts
