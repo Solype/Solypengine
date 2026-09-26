@@ -2,10 +2,10 @@
 #include "ecs/Command.hpp"
 
 // Measured (not assumed) before settling on a plain loop here: dispatching
-// this per-entity via Command::foreach costs far more in thread-pool
-// overhead (lock + queue + condition_variable wake) than the handful of
-// arithmetic ops per entity it would be parallelizing — see
-// MovementSystem's identical note and Command::foreach's own doc comment.
+// this per-entity across threads costs far more in thread-pool overhead
+// (lock + queue + condition_variable wake) than the handful of arithmetic
+// ops per entity it would be parallelizing — see MovementSystem's
+// identical note.
 void SpriteAnimationSystem::execute(float dt, Accessor sys_con, ecs::Command&)
 {
     for (auto [entity, anim, frame] : sys_con.query<components2d::SpriteAnimation, components2d::SpriteFrame>()) {

@@ -123,12 +123,12 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
     // reallocation.
     //
     // This loop and the pair-resolution one below were both measured
-    // against Command::foreach()/parallel_for() at this engine's actual
-    // scale (a few hundred entities, a few hundred candidate pairs at
-    // most) and lost badly — 5x to 250x slower, dispatch overhead (lock +
-    // queue + condition_variable wake per task) dwarfing arithmetic this
-    // cheap. See MovementSystem's identical note. Plain sequential loops
-    // it is.
+    // against dispatching per-entity across threads at this engine's
+    // actual scale (a few hundred entities, a few hundred candidate pairs
+    // at most) and lost badly — 5x to 250x slower, dispatch overhead
+    // (lock + queue + condition_variable wake per task) dwarfing
+    // arithmetic this cheap. See MovementSystem's identical note. Plain
+    // sequential loops it is.
     for (auto [entity, collider] : sys_con.query<physics::Collider2D>()) {
         (void)collider;
         sys_con.get<ecs::GlobalTransform>(entity);

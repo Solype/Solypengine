@@ -12,12 +12,14 @@
 // actual position change — game code sets Velocity and never hand-rolls
 // its own pos += v * dt.
 //
-// A plain sequential loop, not Command::foreach() — tried, measured, and
-// reverted: at this engine's actual scale (a few hundred entities at
-// most) foreach's per-task dispatch cost (lock + queue + condition_
+// A plain sequential loop, not dispatched across threads — tried,
+// measured, and reverted: at this engine's actual scale (a few hundred
+// entities at most) per-task dispatch overhead (lock + queue + condition_
 // variable wake) ran 5x to 50x slower than just integrating inline.
-// foreach only pays for itself once the work per entity is heavy enough
-// to dwarf that fixed cost, and "a couple of float ops" never is.
+// Parallelizing only pays for itself once the work per entity is heavy
+// enough to dwarf that fixed cost, and "a couple of float ops" never is —
+// this engine has no per-entity dispatch primitive left for exactly that
+// reason (see Command.hpp's git history if reviving one is ever worth it).
 //
 // Also the one place that rebuilds the shared physics::SpatialGrid
 // broad-phase index every frame (reset() then insert() for every
