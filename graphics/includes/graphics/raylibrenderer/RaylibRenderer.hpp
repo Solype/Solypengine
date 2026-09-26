@@ -2,6 +2,7 @@
 
 #include "graphics/IRenderer.hpp"
 #include "graphics/AssetStore.hpp"
+#include "graphics/WindowInfo.hpp"
 #include "ecs/ISystem.hpp"
 #include <raylib.h>
 #include <unordered_map>
@@ -37,7 +38,7 @@ public:
     // Appelés uniquement par les systèmes renvoyés ci-dessus, sur le thread
     // qui possède le contexte raylib.
     void init_window(int width, int height, const std::string& title) const;
-    void set_cursor_visible(bool visible) const;
+    void set_cursor_mode(WindowInfo::CursorMode mode) const;
     void close_window() const;
     bool should_close() const;
 

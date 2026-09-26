@@ -127,12 +127,13 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     InitAudioDevice();
 }
 
-void RaylibRenderer::set_cursor_visible(bool visible) const
+void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
 {
-    if (visible)
-        ShowCursor();
-    else
-        HideCursor();
+    switch (mode) {
+        case WindowInfo::CursorMode::Visible: EnableCursor(); break;
+        case WindowInfo::CursorMode::Hidden:  HideCursor(); break;
+        case WindowInfo::CursorMode::Locked:  DisableCursor(); break;
+    }
 }
 
 void RaylibRenderer::close_window() const
