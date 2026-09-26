@@ -15,7 +15,7 @@ void RaylibInitWindowSystem::execute(float, Accessor sys_con, ecs::Command&)
         return;
 
     _renderer.init_window(info->width, info->height, info->title);
-    _renderer.set_cursor_visible(info->cursor_visible);
+    _renderer.set_cursor_mode(info->cursor_mode);
 }
 
 }

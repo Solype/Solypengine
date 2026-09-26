@@ -141,7 +141,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // matrix[1] is the entity's local +Y axis after rotation, already
         // scaled (same trick MovementSystem/CollisionSystem use for their
         // own axis extraction) — normalizing removes the scale. Whoever
-        // sets this rotation (PlayerControlSystem, aiming at the cursor)
+        // sets this rotation (e.g. bullethell's PlayerControlSystem)
         // builds it as angleAxis(atan2(aim.y, aim.x) + 90°, {0,0,1}),
         // which puts the facing/aim direction at -matrix[1] in gameplay
         // (x, y) space — negated here to turn it back into "forward."

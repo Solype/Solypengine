@@ -16,9 +16,15 @@ struct KeyEvent {
     bool pressed;
 };
 
+// x/y: screen-space position. dx/dy: movement since last frame — the
+// only meaningful part while the cursor is locked to the window
+// (WindowInfo::CursorMode::Locked), where the position itself is a
+// virtual, unbounded value rather than a spot on screen.
 struct CursorMovedEvent {
     float x;
     float y;
+    float dx = 0.0f;
+    float dy = 0.0f;
 };
 
 // Same idea as KeyEvent, for mouse buttons. Most gameplay code wants

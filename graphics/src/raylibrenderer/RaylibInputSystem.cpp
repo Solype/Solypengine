@@ -172,8 +172,9 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     auto cursor = sys_con.event<input::CursorMovedEvent>();
     if (cursor.is_valid()) {
         Vector2 pos = GetMousePosition();
-        if (pos.x != _last_cursor_x || pos.y != _last_cursor_y) {
-            cursor->send({pos.x, pos.y});
+        Vector2 delta = GetMouseDelta();
+        if (pos.x != _last_cursor_x || pos.y != _last_cursor_y || delta.x != 0.0f || delta.y != 0.0f) {
+            cursor->send({pos.x, pos.y, delta.x, delta.y});
             _last_cursor_x = pos.x;
             _last_cursor_y = pos.y;
         }
