@@ -2,36 +2,42 @@
 #include "ecs/Command.hpp"
 #include "components/Transform.hpp"
 #include "components/GlobalTransform.hpp"
+#include <algorithm>
 
 void TransformSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
-    std::unordered_map<ecs::entity, bool> resolved;
-    std::unordered_set<ecs::entity> resolving;
+    // Reused from last frame's capacity, just wiped back to Unvisited —
+    // see the .hpp for why this beats two hash containers rebuilt every
+    // frame.
+    std::fill(_state.begin(), _state.end(), ResolveState::Unvisited);
 
     for (auto [entity, local] : sys_con.query<ecs::Transform>())
-        resolve_global(entity, sys_con, command, resolved, resolving);
+        resolve_global(entity, sys_con, command);
 }
 
-bool TransformSystem::resolve_global(
-    ecs::entity entity,
-    Accessor sys_con,
-    ecs::Command &command,
-    std::unordered_map<ecs::entity, bool> &resolved,
-    std::unordered_set<ecs::entity> &resolving)
+bool TransformSystem::resolve_global(ecs::entity entity, Accessor sys_con, ecs::Command &command)
 {
-    if (auto it = resolved.find(entity); it != resolved.end())
-        return it->second;
+    std::size_t const id = static_cast<std::size_t>(entity);
+    if (id >= _state.size()) {
+        _state.resize(id + 1, ResolveState::Unvisited);
+        _changed.resize(id + 1, false);
+    }
 
-    if (!resolving.insert(entity).second) {
+    if (_state[id] == ResolveState::Done)
+        return static_cast<bool>(_changed[id]);
+
+    if (_state[id] == ResolveState::Resolving) {
         // Cyclic parent chain: stop propagating instead of recursing forever.
-        resolved[entity] = false;
+        _state[id] = ResolveState::Done;
+        _changed[id] = false;
         return false;
     }
+    _state[id] = ResolveState::Resolving;
 
     auto &local_opt = sys_con.get<ecs::Transform>(entity);
     if (!local_opt) {
-        resolving.erase(entity);
-        resolved[entity] = false;
+        _state[id] = ResolveState::Done;
+        _changed[id] = false;
         return false;
     }
     ecs::Transform &local = *local_opt;
@@ -42,7 +48,10 @@ bool TransformSystem::resolve_global(
 
     bool has_parent = static_cast<bool>(global._parent) && sys_con.is_entity_valid(global._parent.value());
     bool parent_has_transform = has_parent && sys_con.get<ecs::Transform>(*global._parent).has_value();
-    bool parent_changed = parent_has_transform && resolve_global(*global._parent, sys_con, command, resolved, resolving);
+    // May grow _state/_changed further (the parent's id, or an ancestor's,
+    // can be higher than entity's own) — every access below re-indexes by
+    // `id` fresh rather than holding a reference across this call.
+    bool parent_changed = parent_has_transform && resolve_global(*global._parent, sys_con, command);
 
     bool changed = local.is_dirty() || parent_changed;
 
@@ -63,7 +72,7 @@ bool TransformSystem::resolve_global(
         command.add_component<ecs::GlobalTransform>(entity, to_insert);
     }
 
-    resolving.erase(entity);
-    resolved[entity] = changed;
+    _state[id] = ResolveState::Done;
+    _changed[id] = changed;
     return changed;
 }
