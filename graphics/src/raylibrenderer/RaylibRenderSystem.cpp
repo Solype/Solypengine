@@ -200,7 +200,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             float radius = sphere.radius * (scale.x + scale.y + scale.z) / 3.0f;
             Vector3 draw_pos{ pos.x, radius, pos.y };
 
-            DrawSphere(draw_pos, radius, to_raylib_color(sphere.color));
+            _renderer.draw_sphere(draw_pos, radius, to_raylib_color(sphere.color));
         }
 
         EndMode3D();
