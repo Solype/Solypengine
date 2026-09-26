@@ -30,6 +30,7 @@ public:
     auto &get(ecs::entity e);
 
     bool is_entity_valid(ecs::entity e);
+    std::size_t entity_count();
 
     template <typename T>
     ecs::Resource<T> resource();
