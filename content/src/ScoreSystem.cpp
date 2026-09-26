@@ -45,7 +45,12 @@ void ScoreSystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
+    if (!score.is_valid() || score->value == _last_displayed_score)
+        return;
+
     auto &text = sys_con.get<components2d::Text>(_score_text);
-    if (text && score.is_valid())
+    if (text) {
         text->content = "Score: " + std::to_string(score->value);
+        _last_displayed_score = score->value;
+    }
 }
