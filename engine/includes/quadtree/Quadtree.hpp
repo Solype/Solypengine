@@ -70,6 +70,13 @@ private:
 
     std::vector<Node> _nodes;
     int _active_node_count = 0;
+
+    // Scratch space for for_each_pair()'s traversal, reused across calls
+    // instead of allocating a fresh vector every time — mutable because
+    // it's pure internal bookkeeping for a logically-const query, cleared
+    // (not deallocated) before each traversal via clear(), same "keep the
+    // capacity, drop the contents" idea as reset() above.
+    mutable std::vector<ecs::entity> _ancestors_buffer;
 };
 
 }
