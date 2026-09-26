@@ -22,6 +22,19 @@ project(MyEngine
     LANGUAGES CXX
 )
 
+# Default to Debug (keeps AddressSanitizer on, see engine/CMakeLists.txt)
+# when nothing was requested, same as before this existed — every target
+# was silently built with no optimization flag at all otherwise, since
+# CMake only injects CMAKE_CXX_FLAGS_<CONFIG> (Release's -O3, Debug's
+# plain -g) when CMAKE_BUILD_TYPE is actually set to one of them. Pass
+# -DCMAKE_BUILD_TYPE=Release (a separate build directory is simplest, e.g.
+# `cmake -B build-release -DCMAKE_BUILD_TYPE=Release`) to build every
+# target at -O3 and drop ASan from engine, for perf testing or shipping.
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release")
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
