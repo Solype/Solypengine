@@ -3,7 +3,7 @@
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
-#include "components/components2d.hpp"
+#include "graphics/components3d.hpp"
 #include "components/Collider2D.hpp"
 #include "components/RigidBody.hpp"
 #include "components/Velocity.hpp"
@@ -12,8 +12,8 @@
 #include <limits>
 #include <numbers>
 
-EnemySpawnSystem::EnemySpawnSystem(ecs::entity player, std::string archer_texture_path)
-    : _player(player), _archer_texture(std::move(archer_texture_path))
+EnemySpawnSystem::EnemySpawnSystem(ecs::entity player)
+    : _player(player)
 {
 }
 
@@ -31,8 +31,6 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     if (!player_transform)
         return;
     Vec3 player_pos = player_transform->get_local_position();
-
-    renderer::AssetId archer_texture = _archer_texture.get(sys_con.resource<assets::AssetStore>());
 
     auto window_info = sys_con.resource<renderer::WindowInfo>();
     float half_width = window_info.is_valid() ? window_info->width / 2.0f : 640.0f;
@@ -63,34 +61,19 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     // frame overwrites, same as every other moving entity in this engine.
     ecs::Transform transform;
     transform.set_local_position({player_pos.x + dir_x * radius, player_pos.y + dir_y * radius, 0.0f});
-    // Native sprite size is 16x16, a bit small to read at a glance —
-    // scaled up to roughly match the old 20x20 placeholder Rect.
-    transform.set_local_scale({1.25f, 1.25f, 1.25f});
-
-    components2d::Sprite sprite;
-    sprite.texture = archer_texture;
-    sprite.origin = { 8.0f, 8.0f }; // frame center, so it pivots/positions like the old Rect did
-
-    components2d::SpriteAnimation anim;
-    anim.frame_size = { 16.0f, 16.0f };
-    anim.frame_count = 4;
-    anim.columns = 4;
-    anim.frame_duration = 0.2f; // matches BrittleArcher.gif's own per-frame delay
 
     command.create_entity(
         ecs::GlobalTransform{},
         transform,
         bullethell::Enemy{},
         physics::Velocity{},
-        sprite,
-        anim,
-        components2d::SpriteFrame{}, // placeholder; SpriteAnimationSystem fills it in
+        components3d::Cuboid{ glm::vec3{20.0f, 20.0f, 20.0f}, renderer::Color::from_rgba8(200, 40, 40) },
         physics::Collider2D{ glm::vec2{10.0f, 10.0f} },
         // The player has no RigidBody, so this only ever resolves against
         // other enemies: without it, a pack chasing the same player point
         // just stacks perfectly on top of each other; with it, CollisionSystem
         // pushes overlapping enemies apart every frame, so a swarm visibly
-        // jostles/spreads out instead of overlapping into one sprite.
+        // jostles/spreads out instead of overlapping into one cube.
         physics::RigidBody{}
     );
 }

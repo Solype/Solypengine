@@ -6,7 +6,7 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "components/Transform.hpp"
-#include "components/components2d.hpp"
+#include "graphics/components3d.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/KeyCode.hpp"
 
@@ -15,7 +15,7 @@
 // and color, and resets Stats — a fresh run without restarting the
 // process.
 class RestartSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, components2d::Rect, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet>,
+    ecs::Components<ecs::Transform, components3d::Cuboid, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet>,
     ecs::Resources<bullethell::Stats, input::ButtonInput<input::KeyCode>>
 > {
 public:

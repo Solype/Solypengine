@@ -14,9 +14,9 @@
 #include "ecs/Entity.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
-#include "graphics/AssetStore.hpp"
 #include "graphics/Color.hpp"
 #include "components/components2d.hpp"
+#include "graphics/components3d.hpp"
 #include "systems/CollisionSystem.hpp"
 #include "components/Collider2D.hpp"
 #include "components/Velocity.hpp"
@@ -26,10 +26,11 @@
 // spawn from the top and steer straight for the player, firing aimed
 // shots on their own timer; touching one (or its bullets) ends the run —
 // press Enter to start over. Two scores: how long you survived, and how
-// many enemies you killed along the way. The camera follows the player
-// around an arena with no fixed bounds; a background sits far behind
-// everything (high Transform z — see RaylibRenderSystem's parallax) so
-// moving around actually shows some depth.
+// many enemies you killed along the way. The camera chases the player
+// around an arena with no fixed bounds, rendered in 3D (see
+// RaylibRenderSystem's gameplay-to-render mapping) — gameplay itself
+// (movement, aiming, collision) stays exactly the 2D (x, y) math it
+// always was, only the visuals and camera changed.
 void BulletHellGame::on_init(ecs::registry& reg)
 {
     reg.register_component<bullethell::Enemy>();
@@ -40,7 +41,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     ecs::entity camera = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(camera);
     reg.emplace_component<ecs::Transform>(camera);
-    reg.emplace_component<components2d::Camera2D>(camera).active = true;
+    reg.emplace_component<components3d::Camera>(camera).active = true;
 
     ecs::entity player = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(player);
@@ -48,46 +49,25 @@ void BulletHellGame::on_init(ecs::registry& reg)
     // recenters on the player every frame now (CameraFollowSystem), so
     // an absolute offset from origin no longer means "low in the view."
     reg.emplace_component<ecs::Transform>(player).set_local_position({0.f, 0.f, 0.f});
-    reg.emplace_component<components2d::Rect>(player, glm::vec2{16.f, 16.f}, renderer::Color::from_rgba8(0, 255, 255));
+    reg.emplace_component<components3d::Cuboid>(player, glm::vec3{16.f, 16.f, 16.f}, renderer::Color::from_rgba8(0, 255, 255));
     reg.emplace_component<physics::Collider2D>(player).half_extents = {8.f, 8.f};
     reg.emplace_component<physics::Velocity>(player);
 
-    // A far-away backdrop — z=4 (see RaylibRenderSystem's parallax) means
-    // it drifts at only 1/(1+4) = 20% of the camera's own movement, the
-    // classic "distant background barely moves" look. Sits at a fixed
-    // world position (not parented to the camera — that would move it in
-    // perfect lockstep and cancel the parallax out entirely). The image
-    // is 3840x2160, scaled down to exactly 1280x720 (the default window
-    // size) when seen undistorted.
-    ecs::entity background = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(background);
-    auto &bg_transform = reg.emplace_component<ecs::Transform>(background);
-    bg_transform.set_local_position({0.f, 0.f, 4.f});
-    bg_transform.set_local_scale({1280.f / 3840.f, 1280.f / 3840.f, 1.f});
-    auto &bg_sprite = reg.emplace_component<components2d::Sprite>(background);
-    bg_sprite.origin = { 1920.f, 1080.f };
-    auto store = reg.resource<assets::AssetStore>();
-    if (store.is_valid()) {
-        const std::string background_path = "./games/Background.jpg";
-        bg_sprite.texture = store->register_asset<assets::TextureAsset>(background_path);
-    }
-
-    // Parented to the camera, so its local position is relative to
-    // whatever the camera is currently looking at instead of a fixed
-    // world spot — otherwise it would drift off along with everything
-    // else once the camera starts following the player.
+    // Fixed screen position, not parented to the camera: with a 3D world
+    // camera active, RaylibRenderSystem's 2D pass (Text is the only part
+    // of it still running) never applies a camera transform of its own,
+    // so a plain screen-space Transform is already exactly "glued to the
+    // screen" on its own, unlike the old 2D camera-parenting trick this
+    // replaces.
     ecs::entity stats_text = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(stats_text)._parent = camera;
-    reg.emplace_component<ecs::Transform>(stats_text).set_local_position({-300.f, -340.f, 0.f});
+    reg.emplace_component<ecs::GlobalTransform>(stats_text);
+    reg.emplace_component<ecs::Transform>(stats_text).set_local_position({20.f, 20.f, 0.f});
     auto &text = reg.emplace_component<components2d::Text>(stats_text);
     text.content = "Time: 0.0s   Kills: 0";
     text.size = 22.f;
 
     reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
-    // Just the path — EnemySpawnSystem resolves it lazily (LazyAsset,
-    // resolved and cached the first time it's actually needed), so
-    // nothing here has to pre-load it or keep track of the id.
-    reg.systems().add_system(std::make_unique<EnemySpawnSystem>(player, "./games/BrittleArcher.png"));
+    reg.systems().add_system(std::make_unique<EnemySpawnSystem>(player));
     reg.systems().add_system(std::make_unique<EnemyAISystem>(player));
     reg.systems().add_system(std::make_unique<BulletCleanupSystem>(player));
     reg.systems().add_system(std::make_unique<CameraFollowSystem>(player, camera));

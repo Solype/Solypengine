@@ -3,7 +3,7 @@
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "graphics/Color.hpp"
-#include "components/components2d.hpp"
+#include "graphics/components3d.hpp"
 #include "components/Collider2D.hpp"
 #include "components/Velocity.hpp"
 #include <cmath>
@@ -99,7 +99,7 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
             bullet_transform,
             bullethell::PlayerBullet{},
             bullet_velocity,
-            components2d::Circle{ 4.0f, renderer::Color::White },
+            components3d::Sphere3D{ 4.0f, renderer::Color::White },
             physics::Collider2D{ glm::vec2{4.0f, 4.0f} }
         );
     }
