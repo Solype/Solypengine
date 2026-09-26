@@ -103,11 +103,98 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         break;
     }
 
-    if (has_active_camera) {
+    // --- 3D camera ---
+    // First active components3d::Camera wins, same "first active one
+    // found, fall back if none" convention as Camera2D above. When one is
+    // active, the whole 3D pass below runs INSTEAD of the 2D world pass
+    // (Sprites/Rects/Circles) — Text (HUD) always renders in plain 2D
+    // screen space regardless, further down, unaffected by either camera.
+    bool has_active_camera3d = false;
+    ::Camera3D camera3d{};
+
+    for (auto [entity, cam] : sys_con.query<components3d::Camera>())
+    {
+        if (!cam.active) {
+            continue;
+        }
+
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
+
+        // Gameplay-to-render mapping for the whole 3D pass: gameplay's
+        // (x, y) ground-plane axes — the only two anything currently
+        // sets, every native 2d/physics system leaves z at 0 — become the
+        // render world's (x, z) ground plane; render Y is "height above
+        // the ground," a purely visual convention (see Cuboid/Sphere3D
+        // below), never read from gameplay data. This camera entity's own
+        // ground-plane spot is pulled back by height/back_distance and
+        // always looked at head-on from there — it can't sit exactly
+        // where it looks, unlike Camera2D.
+        Vec3 pos = global->get_position();
+        Vector3 look_at{ pos.x, 0.0f, pos.y };
+
+        camera3d.position = { look_at.x, cam.height, look_at.z - cam.back_distance };
+        camera3d.target = look_at;
+        camera3d.up = { 0.0f, 1.0f, 0.0f };
+        camera3d.fovy = cam.fov;
+        camera3d.projection = CAMERA_PERSPECTIVE;
+        has_active_camera3d = true;
+        break;
+    }
+
+    if (has_active_camera3d) {
+        BeginMode3D(camera3d);
+        DrawGrid(64, 20.0f);
+
+        for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>())
+        {
+            if (!is_visible(entity)) {
+                continue;
+            }
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+
+            Vec3 pos = global->get_position();
+            Vec3 scale = global->get_scale();
+            Vector3 size{ cuboid.size.x * scale.x, cuboid.size.y * scale.y, cuboid.size.z * scale.z };
+            // Resting on the ground plane: half the box's own height
+            // below its center, half above.
+            Vector3 draw_pos{ pos.x, size.y * 0.5f, pos.y };
+
+            DrawCube(draw_pos, size.x, size.y, size.z, to_raylib_color(cuboid.color));
+        }
+
+        for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>())
+        {
+            if (!is_visible(entity)) {
+                continue;
+            }
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+
+            Vec3 pos = global->get_position();
+            Vec3 scale = global->get_scale();
+            float radius = sphere.radius * (scale.x + scale.y + scale.z) / 3.0f;
+            Vector3 draw_pos{ pos.x, radius, pos.y };
+
+            DrawSphere(draw_pos, radius, to_raylib_color(sphere.color));
+        }
+
+        EndMode3D();
+    }
+
+    if (!has_active_camera3d && has_active_camera) {
         BeginMode2D(camera);
     }
 
-    // --- Sprites ---
+    // --- Sprites --- (2D world pass — skipped while a 3D camera is active)
+    if (!has_active_camera3d) {
     // Drawn first (before Rects/Circles/Text) so a background sprite —
     // typically a high-z, slow-parallax entity created before anything
     // else — naturally ends up behind gameplay shapes, without needing
@@ -197,8 +284,14 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // on a plain fill.
         DrawCircleV(pos, circle.radius * (scale.x + scale.y) * 0.5f, color);
     }
+    } // !has_active_camera3d
 
-    // --- Text ---
+    if (!has_active_camera3d && has_active_camera) {
+        EndMode2D();
+    }
+
+    // --- Text --- (always 2d screen space — a HUD overlay, independent
+    // of whichever world camera, if any, is active above)
     for (auto [entity, text] : sys_con.query<components2d::Text>())
     {
         if (!is_visible(entity)) {
@@ -221,10 +314,6 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // go through the same call.
         DrawTextPro(font ? *font : GetFontDefault(), text.content.c_str(), pos,
             { 0.0f, 0.0f }, to_raylib_rotation_degrees(*global), text.size * scale.y, 1.0f, c);
-    }
-
-    if (has_active_camera) {
-        EndMode2D();
     }
 
     EndDrawing();

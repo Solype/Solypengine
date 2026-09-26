@@ -3,6 +3,7 @@
 #include "components/MusicSource.hpp"
 #include "graphics/AssetStore.hpp"
 #include "components/components2d.hpp"
+#include "graphics/components3d.hpp"
 #include "systems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
@@ -114,6 +115,9 @@ void Core::register_native_components()
     _reg.register_component<components2d::Circle>();
     _reg.register_component<components2d::Rect>();
     _reg.register_component<components2d::Camera2D>();
+    _reg.register_component<components3d::Cuboid>();
+    _reg.register_component<components3d::Sphere3D>();
+    _reg.register_component<components3d::Camera>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<physics::Collider2D>();
