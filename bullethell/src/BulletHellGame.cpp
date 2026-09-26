@@ -17,6 +17,7 @@
 #include "graphics/Color.hpp"
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
+#include "graphics/WindowInfo.hpp"
 #include "systems/CollisionSystem.hpp"
 #include "components/Collider2D.hpp"
 #include "components/Velocity.hpp"
@@ -37,6 +38,13 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.register_component<bullethell::PlayerBullet>();
     reg.register_component<bullethell::EnemyBullet>();
     reg.emplace_resource<bullethell::Stats>();
+
+    // Third-person aiming reads the cursor's screen position (see
+    // PlayerControlSystem) but the pointer itself has nothing to click on
+    // — hide it so it doesn't sit drawn over the action.
+    auto window_info = reg.resource<renderer::WindowInfo>();
+    if (window_info.is_valid())
+        window_info->cursor_visible = false;
 
     ecs::entity camera = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(camera);

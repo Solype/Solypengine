@@ -11,6 +11,11 @@ struct WindowInfo {
     int width;
     int height;
     std::string title;
+    // Applied once, at window creation (RaylibInitWindowSystem) — a game
+    // that wants to toggle it afterward (e.g. showing the cursor again on
+    // a pause menu) needs its own system calling the backend directly,
+    // this is only the initial state.
+    bool cursor_visible = true;
 };
 
 }
