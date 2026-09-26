@@ -33,3 +33,13 @@ void ecs::Command::add_component(entity e, T component)
     std::lock_guard<std::mutex> lock(_mutex);
     _create_ops.emplace_back(std::move(op));
 }
+
+template <typename T>
+void ecs::Command::remove_component(entity e)
+{
+    auto op = [e](registry& reg) {
+        reg.remove_component<T>(e);
+    };
+    std::lock_guard<std::mutex> lock(_mutex);
+    _create_ops.emplace_back(std::move(op));
+}

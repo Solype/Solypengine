@@ -20,6 +20,10 @@ public:
     template <typename T>
     void add_component(entity e, T component);
 
+    // Deferred like add_component: applied at flush, end of frame.
+    template <typename T>
+    void remove_component(entity e);
+
 private:
     friend registry;
     void flush();
