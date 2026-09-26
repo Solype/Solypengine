@@ -27,8 +27,8 @@ EnemySpawnSystem::EnemySpawnSystem(ecs::entity player)
 
 void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
-    auto stats = sys_con.resource<bullethell::Stats>();
-    if (stats.is_valid() && stats->game_over)
+    auto flow = sys_con.resource<bullethell::GameFlow>();
+    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
         return;
 
     _spawn_timer -= dt;

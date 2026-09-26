@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Stats.hpp"
+#include "GameFlow.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
 #include "components/Transform.hpp"
@@ -16,13 +16,13 @@
 // the rotation, RaylibRenderSystem sits behind it). ZQSD moves relative
 // to that facing — Z always toward where the camera looks — and holding
 // the left mouse button fires PlayerBullet entities straight ahead at a
-// fixed rate. Does nothing once Stats::game_over is set.
+// fixed rate. Does nothing outside GameFlow's Playing phase.
 class PlayerControlSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, physics::Velocity>,
     ecs::Resources<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,
-        bullethell::Stats
+        bullethell::GameFlow
     >,
     ecs::Events<input::CursorMovedEvent>
 > {
@@ -38,4 +38,11 @@ private:
     // at -90° so forward is (0, -1) — the same direction Z moved in back
     // when controls were screen-relative.
     float _yaw = -std::numbers::pi_v<float> / 2.0f;
+    // Frames of mouse motion still to ignore. The cursor is only locked
+    // while playing (GameFlowSystem), and locking it recenters it — that
+    // jump shows up as mouse movement, which would snap the view sideways
+    // on every resume. The lock is applied by the renderer at the END of
+    // the first Playing frame, so the jump lands in the frame after:
+    // both are dropped.
+    int _mouse_frames_to_skip = 0;
 };

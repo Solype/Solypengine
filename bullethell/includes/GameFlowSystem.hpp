@@ -1,0 +1,47 @@
+#pragma once
+
+#include "Bullet.hpp"
+#include "Enemy.hpp"
+#include "GameFlow.hpp"
+#include "Health.hpp"
+#include "Stats.hpp"
+#include "ecs/BaseSystem.hpp"
+#include "ecs/EngineState.hpp"
+#include "ecs/Entity.hpp"
+#include "components/Transform.hpp"
+#include "graphics/WindowInfo.hpp"
+#include "input/ButtonInput.hpp"
+#include "input/KeyCode.hpp"
+
+// The game's state machine: main menu -> playing <-> paused, playing ->
+// game over (PlayerHitSystem triggers that one) -> replay / main menu.
+//
+// Handles menu navigation (Z/S or arrows, Enter) and Escape (pause /
+// resume), starts and resets runs, counts survived time, and applies
+// what each phase means to the engine every frame: the simulation only
+// runs while Playing (EngineState::time_scale 0 otherwise — everything
+// dt-driven freezes, from movement to gravity to spawn timers), the
+// cursor is locked for mouse-look while Playing and free on menus, and
+// the Quit entry asks the engine to stop.
+class GameFlowSystem : public ecs::BaseSystem<
+    ecs::Components<ecs::Transform, bullethell::Health, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet>,
+    ecs::Resources<
+        bullethell::GameFlow,
+        bullethell::Stats,
+        ecs::EngineState,
+        renderer::WindowInfo,
+        input::ButtonInput<input::KeyCode>
+    >
+> {
+public:
+    explicit GameFlowSystem(ecs::entity player);
+
+    void execute(float dt, Accessor sys_con, ecs::Command &command) override;
+
+private:
+    // Wipes enemies/bullets, puts the player back at the origin at full
+    // health, zeroes the scores.
+    void reset_run(Accessor &sys_con, ecs::Command &command);
+
+    ecs::entity _player;
+};
