@@ -37,6 +37,7 @@ public:
     // Appelés uniquement par les systèmes renvoyés ci-dessus, sur le thread
     // qui possède le contexte raylib.
     void init_window(int width, int height, const std::string& title) const;
+    void set_cursor_visible(bool visible) const;
     void close_window() const;
     bool should_close() const;
 
