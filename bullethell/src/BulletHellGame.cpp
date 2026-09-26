@@ -4,6 +4,7 @@
 #include "CameraFollowSystem.hpp"
 #include "Enemy.hpp"
 #include "EnemyAISystem.hpp"
+#include "EnemyLandingSystem.hpp"
 #include "EnemySpawnSystem.hpp"
 #include "PlayerBulletHitSystem.hpp"
 #include "PlayerControlSystem.hpp"
@@ -19,6 +20,7 @@
 #include "graphics/components3d.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "systems/CollisionSystem.hpp"
+#include "systems/GravitySystem.hpp"
 #include "components/Collider2D.hpp"
 #include "components/Velocity.hpp"
 #include <memory>
@@ -61,6 +63,17 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.emplace_component<physics::Collider2D>(player).half_extents = {8.f, 8.f};
     reg.emplace_component<physics::Velocity>(player);
 
+    // A gun barrel sticking out of the player's front, parented to it: it
+    // inherits the player's position AND rotation through
+    // GlobalTransform's parent chain, so it always points where the player
+    // aims — which is what makes the (otherwise symmetric) cube's facing
+    // readable. Local -Y is the player's forward (see PlayerControlSystem);
+    // z lifts it to mid-height of the 16-unit cube.
+    ecs::entity barrel = reg.create_entity();
+    reg.emplace_component<ecs::GlobalTransform>(barrel)._parent = player;
+    reg.emplace_component<ecs::Transform>(barrel).set_local_position({0.f, -12.f, 5.f});
+    reg.emplace_component<components3d::Cuboid>(barrel, glm::vec3{4.f, 4.f, 12.f}, renderer::Color::from_rgba8(230, 230, 230));
+
     // Fixed screen position, not parented to the camera: with a 3D world
     // camera active, RaylibRenderSystem's 2D pass (Text is the only part
     // of it still running) never applies a camera transform of its own,
@@ -76,6 +89,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
 
     reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
     reg.systems().add_system(std::make_unique<EnemySpawnSystem>(player));
+    auto landing_id = reg.systems().add_system(std::make_unique<EnemyLandingSystem>());
     reg.systems().add_system(std::make_unique<EnemyAISystem>(player));
     reg.systems().add_system(std::make_unique<BulletCleanupSystem>(player));
     reg.systems().add_system(std::make_unique<CameraFollowSystem>(player, camera));
@@ -96,5 +110,11 @@ void BulletHellGame::on_init(ecs::registry& reg)
     auto collision_id = reg.systems().find_system<CollisionSystem>();
     if (collision_id) {
         bullet_hit_id.depends_on(*collision_id);
+    }
+
+    // Same reason: it reads this frame's LandedEvent.
+    auto gravity_id = reg.systems().find_system<GravitySystem>();
+    if (gravity_id) {
+        landing_id.depends_on(*gravity_id);
     }
 }

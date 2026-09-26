@@ -44,6 +44,11 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         if (!transform || !velocity)
             continue;
 
+        // Still dropping in (EnemySpawnSystem): no chasing or shooting
+        // until it lands.
+        if (sys_con.get<physics::Airborne>(entity))
+            continue;
+
         Vec3 pos = transform->get_local_position();
 
         glm::vec2 to_player{ player_pos.x - pos.x, player_pos.y - pos.y };
