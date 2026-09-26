@@ -7,6 +7,7 @@
 #include "Event.hpp"
 #include "ecs/SystemManager.hpp"
 #include "ecs/SystemRunner.hpp"
+#include "ecs/ThreadPool/ThreadPool.hpp"
 #include <mutex>
 #include <unordered_map>
 #include <any>
@@ -112,6 +113,15 @@ class registry {
 
         SystemManager &systems();
 
+        // The pool ecs::Command::foreach() dispatches per-entity tasks to.
+        // Deliberately separate from SystemRunner's own pool: foreach()
+        // blocks its calling thread until its tasks finish, and that
+        // calling thread is often itself a SystemRunner worker running the
+        // system that called foreach() — waiting on the *same* pool it's
+        // already occupying a thread of could deadlock every worker at
+        // once with nothing left to pick the pending tasks up.
+        threadpool::ThreadPool &foreach_pool();
+
         // Runs all enabled Startup systems once, sequentially, on the
         // calling thread. Call once before the main loop starts.
         void run_startup_systems();
@@ -149,6 +159,7 @@ class registry {
 
         SystemManager _systems;
         SystemRunner _runner;
+        threadpool::ThreadPool _foreach_pool;
         // std::vector<std::unique_ptr<ISystem>> _systems;
 };
 

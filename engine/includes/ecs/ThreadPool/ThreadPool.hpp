@@ -14,7 +14,7 @@ public:
     using task = SafeWorkList::task;
     ~ThreadPool();
 
-    void run();
+    void run(size_t thread_count = 4);
     void stop();
     void wait_until_complete();
     bool is_running();
@@ -22,6 +22,7 @@ public:
     void add_task(task);
 
     size_t get_busy_thread_number() const;
+    size_t thread_count() const;
 
 private:
 
