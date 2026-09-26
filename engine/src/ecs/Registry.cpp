@@ -98,6 +98,11 @@ void ecs::registry::run_shutdown_systems()
     command.flush();
 }
 
+std::size_t ecs::registry::alive_entity_count() const
+{
+    return this->_total_entity_count - this->_unused_entities.size();
+}
+
 bool ecs::registry::is_entity_valid(ecs::entity const &e) const
 {
     if (e >= this->_total_entity_count) {

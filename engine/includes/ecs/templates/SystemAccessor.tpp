@@ -30,6 +30,12 @@ bool ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resource
 }
 
 template <typename... Components, typename... Resources, typename... Events>
+std::size_t ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>>::entity_count()
+{
+    return _context.entity_count();
+}
+
+template <typename... Components, typename... Resources, typename... Events>
 template <typename T>
 ecs::Resource<T> ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>>::resource()
 {

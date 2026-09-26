@@ -65,6 +65,12 @@ class registry {
         entity entity_from_index(std::size_t idx);
         bool is_entity_valid(entity const &e) const;
 
+        // Currently-alive entities: every id ever handed out, minus the
+        // ones freed back onto the recycling list (see delete_entity) —
+        // not the same as the highest id ever reached, which never goes
+        // down as ids get reused.
+        std::size_t alive_entity_count() const;
+
         void delete_entity(entity const &e);
 
         template<typename Component, typename ...Params>

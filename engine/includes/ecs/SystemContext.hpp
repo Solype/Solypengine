@@ -22,6 +22,7 @@ namespace ecs {
         std::optional<T>& get(ecs::entity) ;
 
         bool is_valid(ecs::entity e);
+        std::size_t entity_count();
 
         // --- Resource --- //
         template<typename T>
