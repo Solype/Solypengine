@@ -25,7 +25,10 @@ project(MyEngine
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_subdirectory(content)
+# Not built: with two game plugins in ./games, the launcher prompts to
+# pick one every run — easy to get the wrong one when input isn't piped.
+# Re-enable if content's own test scene is needed again.
+# add_subdirectory(content)
 add_subdirectory(bullethell)
 add_subdirectory(engine)
 add_subdirectory(graphics)
