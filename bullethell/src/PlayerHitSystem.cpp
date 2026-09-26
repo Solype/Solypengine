@@ -26,9 +26,9 @@ void PlayerHitSystem::execute(float, Accessor sys_con, ecs::Command&)
             continue;
 
         stats->game_over = true;
-        auto &player_rect = sys_con.get<components2d::Rect>(_player);
-        if (player_rect)
-            player_rect->color = renderer::Color::from_rgba8(90, 90, 90);
+        auto &player_cuboid = sys_con.get<components3d::Cuboid>(_player);
+        if (player_cuboid)
+            player_cuboid->color = renderer::Color::from_rgba8(90, 90, 90);
 
         for (auto [moving_entity, velocity] : sys_con.query<physics::Velocity>())
             velocity.set(glm::vec2{0.0f, 0.0f}, 0.0f);

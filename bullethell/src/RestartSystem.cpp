@@ -28,9 +28,9 @@ void RestartSystem::execute(float, Accessor sys_con, ecs::Command &command)
     if (player_transform)
         player_transform->set_local_position({0.0f, 250.0f, 0.0f});
 
-    auto &player_rect = sys_con.get<components2d::Rect>(_player);
-    if (player_rect)
-        player_rect->color = renderer::Color::from_rgba8(0, 255, 255);
+    auto &player_cuboid = sys_con.get<components3d::Cuboid>(_player);
+    if (player_cuboid)
+        player_cuboid->color = renderer::Color::from_rgba8(0, 255, 255);
 
     stats->survived_time = 0.0f;
     stats->kills = 0;
