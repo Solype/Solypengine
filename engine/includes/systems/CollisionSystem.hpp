@@ -7,7 +7,7 @@
 #include "components/Velocity.hpp"
 #include "components/RigidBody.hpp"
 #include "physics/CollisionEvent.hpp"
-#include "quadtree/Quadtree.hpp"
+#include "spatialgrid/SpatialGrid.hpp"
 
 // Oriented-box (OBB) overlap check over every Collider2D entity, each
 // frame — Collider2D itself stays an axis-aligned half-extent box, but the
@@ -24,14 +24,14 @@
 // pay for themselves once the work per item is heavy enough to dwarf that
 // fixed cost, which nothing in here is.
 //
-// The broad phase is a physics::Quadtree (see quadtree/Quadtree.hpp): a
-// shared resource this system only reads. MovementSystem is the one that
-// rebuilds it every frame (reset() then insert() for every collider,
-// moving or not) — it runs earlier in the frame and already computes
-// everyone's fresh position, so it keeps the index in sync as a side
-// effect instead of this system recomputing an equivalent one of its own.
-// Candidate pairs are only the ones whose AABBs could plausibly overlap,
-// instead of every pair in the scene.
+// The broad phase is a physics::SpatialGrid (see
+// spatialgrid/SpatialGrid.hpp): a shared resource this system only reads.
+// MovementSystem is the one that rebuilds it every frame (reset() then
+// insert() for every collider, moving or not) — it runs earlier in the
+// frame and already computes everyone's fresh position, so it keeps the
+// index in sync as a side effect instead of this system recomputing an
+// equivalent one of its own. Candidate pairs are only the ones whose
+// AABBs could plausibly overlap, instead of every pair in the scene.
 //
 // Two Collider2D only reach the narrow-phase SAT test at all if they
 // share a channel bit (see Collider2D::channels) — same idea as Unity's
@@ -52,7 +52,7 @@
 // else stays detection-only, same as before.
 class CollisionSystem : public ecs::BaseSystem<
     ecs::Components<ecs::GlobalTransform, ecs::Transform, physics::Collider2D, physics::Velocity, physics::RigidBody>,
-    ecs::Resources<physics::Quadtree>,
+    ecs::Resources<physics::SpatialGrid>,
     ecs::Events<physics::CollisionEvent>
 > {
 public:
