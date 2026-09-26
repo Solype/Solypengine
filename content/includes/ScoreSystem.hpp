@@ -13,7 +13,7 @@
 // each frame: on a hit between the player and the target, bumps the
 // score, teleports the target somewhere else (so the same overlap can't
 // score twice in a row), and asks the beep entity to play — then keeps
-// the score text in sync every frame regardless of whether anything hit.
+// the score text in sync with the current value.
 class ScoreSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, audio::AudioSource, components2d::Text>,
     ecs::Resources<game::Score>,
@@ -29,4 +29,11 @@ private:
     ecs::entity _target;
     ecs::entity _beep;
     ecs::entity _score_text;
+
+    // The text only actually needs rebuilding on the frame the score
+    // changes — this skips the string concatenation (and the heap
+    // allocation it'd cost once the content outgrows small-string
+    // optimization) on every other frame. -1 so the very first frame
+    // (score starts at 0) still writes it once.
+    int _last_displayed_score = -1;
 };
