@@ -24,7 +24,7 @@ public:
     // taking a reference to flip — both must be emplaced as resources
     // before Startup systems run.
     virtual std::unique_ptr<ecs::ISystem> get_init_window_system() const = 0;
-    virtual std::unique_ptr<ecs::ISystem> get_close_window_system() const = 0;
+    virtual std::unique_ptr<ecs::ISystem> get_close_window_system() = 0;
     virtual std::unique_ptr<ecs::ISystem> get_render_system() const = 0;
 
     // --- Input ---

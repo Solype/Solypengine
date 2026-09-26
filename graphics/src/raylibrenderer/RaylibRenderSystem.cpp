@@ -8,6 +8,7 @@
 #include "rlgl.h"
 #include <algorithm>
 #include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace renderer {
 
@@ -64,6 +65,53 @@ inline Vector2 apply_parallax(Vector2 world_pos, float z, Vector2 camera_target,
     };
 }
 
+inline Matrix to_raylib_matrix(glm::mat4 const& g)
+{
+    // Both column-major; raylib's struct just declares its fields row by
+    // row (m0 m4 m8 m12 is the first row), so assign by name.
+    Matrix r;
+    r.m0 = g[0][0]; r.m1 = g[0][1]; r.m2 = g[0][2]; r.m3 = g[0][3];
+    r.m4 = g[1][0]; r.m5 = g[1][1]; r.m6 = g[1][2]; r.m7 = g[1][3];
+    r.m8 = g[2][0]; r.m9 = g[2][1]; r.m10 = g[2][2]; r.m11 = g[2][3];
+    r.m12 = g[3][0]; r.m13 = g[3][1]; r.m14 = g[3][2]; r.m15 = g[3][3];
+    return r;
+}
+
+// Full render-space model matrix for a MeshRenderer: the entity's
+// placement (same gameplay-to-render mapping as the rest of the 3D pass,
+// applied to the whole transform rather than just position+yaw), times the
+// component's own model-space import fix-up.
+inline Matrix mesh_render_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
+{
+    Vec3 const scale = global.get_scale();
+    Vec3 const safe_scale = glm::max(scale, Vec3{1e-6f});
+    glm::mat3 const rotation(
+        glm::vec3(global.matrix[0]) / safe_scale.x,
+        glm::vec3(global.matrix[1]) / safe_scale.y,
+        glm::vec3(global.matrix[2]) / safe_scale.z);
+
+    // Swaps y and z: gameplay (x, y, z = altitude) <-> render (x, y = up,
+    // z). Its own inverse, so conjugating by it re-expresses a gameplay
+    // rotation in render axes — a yaw around gameplay Z becomes a yaw
+    // around render Y (sign flipped, since the swap flips handedness —
+    // same as the Cuboid path's negated angle).
+    glm::mat3 const swap(1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f, 0.0f);
+    glm::mat3 const render_rotation = swap * rotation * swap;
+
+    Vec3 const pos = global.get_position();
+    glm::mat4 entity = glm::translate(glm::mat4(1.0f), glm::vec3(pos.x, pos.z, pos.y));
+    entity *= glm::mat4(render_rotation);
+    entity = glm::scale(entity, glm::vec3(scale.x, scale.z, scale.y));
+
+    glm::mat4 fixup = glm::translate(glm::mat4(1.0f), mesh.offset);
+    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+    fixup = glm::scale(fixup, glm::vec3(mesh.scale));
+
+    return to_raylib_matrix(entity * fixup);
+}
+
 // A flat dark disc on the ground under something in the air, so its
 // landing spot reads at a glance. Darker and tighter the closer it gets
 // to the ground. gameplay_pos is in gameplay space (z = altitude).
@@ -95,6 +143,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     auto window_info = sys_con.resource<WindowInfo>();
 
+    if (window_info.is_valid() && _applied_cursor_mode != window_info->cursor_mode) {
+        _renderer.set_cursor_mode(window_info->cursor_mode);
+        _applied_cursor_mode = window_info->cursor_mode;
+    }
+
     for (auto [entity, cam] : sys_con.query<components2d::Camera2D>())
     {
         if (!cam.active) {
@@ -119,9 +172,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // --- 3D camera ---
     // First active components3d::Camera wins, same "first active one
     // found, fall back if none" convention as Camera2D above. When one is
-    // active, the whole 3D pass below runs INSTEAD of the 2D world pass
-    // (Sprites/Rects/Circles) — Text (HUD) always renders in plain 2D
-    // screen space regardless, further down, unaffected by either camera.
+    // active, the 3D pass below draws the world, and every 2d component
+    // (Sprites/Rects/Circles/Text) becomes a screen-space overlay drawn on
+    // top of it — HUD, menus — since there's no 2D world camera to place
+    // them in anymore.
     bool has_active_camera3d = false;
     ::Camera3D camera3d{};
 
@@ -237,15 +291,48 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 draw_ground_shadow(pos, radius);
         }
 
+        for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>())
+        {
+            if (!is_visible(entity)) {
+                continue;
+            }
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+
+            int clip = -1;
+            float time = 0.0f;
+            bool looping = true;
+            if (auto &anim = sys_con.get<components3d::SkeletalAnimation>(entity)) {
+                clip = anim->clip;
+                time = anim->time;
+                looping = anim->looping;
+            }
+
+            _renderer.draw_model(mesh.model, mesh_render_matrix(*global, mesh),
+                to_raylib_color(mesh.tint), clip, time, looping);
+
+            Vec3 pos = global->get_position();
+            if (pos.z > 0.5f) {
+                Vec3 scale = global->get_scale();
+                float radius = _renderer.model_radius(mesh.model) * mesh.scale * std::max(scale.x, scale.y);
+                draw_ground_shadow(pos, radius);
+            }
+        }
+
         EndMode3D();
     }
 
-    if (!has_active_camera3d && has_active_camera) {
+    // A Camera2D only drives a 2D world when no 3D camera took over.
+    bool const world_2d = has_active_camera && !has_active_camera3d;
+    if (world_2d) {
         BeginMode2D(camera);
     }
 
-    // --- Sprites --- (2D world pass — skipped while a 3D camera is active)
-    if (!has_active_camera3d) {
+    // --- Sprites --- (2D world pass with a Camera2D, screen-space overlay
+    // on top of the 3D world with a 3D camera, plain screen space
+    // otherwise — world_2d is only true in the first case)
     // Drawn first (before Rects/Circles/Text) so a background sprite —
     // typically a high-z, slow-parallax entity created before anything
     // else — naturally ends up behind gameplay shapes, without needing
@@ -267,7 +354,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         if (!tex) continue;
 
         Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color tint = to_raylib_color(sprite.tint);
 
@@ -301,7 +388,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         }
 
         Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color color = to_raylib_color(rect.color);
 
@@ -326,7 +413,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         }
 
         Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color color = to_raylib_color(circle.color);
 
@@ -335,14 +422,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // on a plain fill.
         DrawCircleV(pos, circle.radius * (scale.x + scale.y) * 0.5f, color);
     }
-    } // !has_active_camera3d
 
-    if (!has_active_camera3d && has_active_camera) {
-        EndMode2D();
-    }
-
-    // --- Text --- (always 2d screen space — a HUD overlay, independent
-    // of whichever world camera, if any, is active above)
+    // --- Text --- (same placement rules as the Sprites/Rects/Circles
+    // above: in the 2D world with a Camera2D, screen-space otherwise)
     for (auto [entity, text] : sys_con.query<components2d::Text>())
     {
         if (!is_visible(entity)) {
@@ -354,24 +436,42 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             continue;
         }
 
-        const Font* font = _renderer.get_font(text.font);
+        // A handle struct (texture id + glyph table pointers) — cheap to copy.
+        Font const* custom_font = _renderer.get_font(text.font);
+        Font const font = custom_font ? *custom_font : GetFontDefault();
         Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, has_active_camera);
+        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
         Vector2 scale = to_raylib_scale2d(*global);
         ::Color c = to_raylib_color(text.color);
+        float const font_size = text.size * scale.y;
+        constexpr float kSpacing = 1.0f;
 
-        // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation;
-        // GetFontDefault() covers the no-custom-font case so both paths
-        // go through the same call.
-        DrawTextPro(font ? *font : GetFontDefault(), text.content.c_str(), pos,
-            { 0.0f, 0.0f }, to_raylib_rotation_degrees(*global), text.size * scale.y, 1.0f, c);
+        // Alignment as DrawTextPro's origin (the point of the text that
+        // lands on pos), so rotation pivots around that same point.
+        Vector2 origin{ 0.0f, 0.0f };
+        if (text.align != components2d::Text::Align::Left) {
+            float const width = MeasureTextEx(font, text.content.c_str(), font_size, kSpacing).x;
+            origin.x = text.align == components2d::Text::Align::Center ? width * 0.5f : width;
+        }
+
+        // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation.
+        DrawTextPro(font, text.content.c_str(), pos, origin,
+            to_raylib_rotation_degrees(*global), font_size, kSpacing, c);
+    }
+
+    // After Text too: with a Camera2D, text lives in that same 2D world.
+    if (world_2d) {
+        EndMode2D();
     }
 
     EndDrawing();
 
+    // Only ever raised here, never lowered: a game may have requested a
+    // stop itself this frame (a "Quit" menu entry) — overwriting with the
+    // window's own state would silently cancel it.
     auto state = sys_con.resource<ecs::EngineState>();
-    if (state.is_valid())
-        state->should_stop = _renderer.should_close();
+    if (state.is_valid() && _renderer.should_close())
+        state->should_stop = true;
 }
 
 }

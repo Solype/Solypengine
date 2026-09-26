@@ -7,6 +7,7 @@
 #include "components/Velocity.hpp"
 #include "components/RigidBody.hpp"
 #include "physics/CollisionEvent.hpp"
+#include "physics/CollisionStats.hpp"
 #include "spatialgrid/SpatialGrid.hpp"
 
 // Oriented-box (OBB) overlap check over every Collider2D entity, each
@@ -52,7 +53,7 @@
 // else stays detection-only, same as before.
 class CollisionSystem : public ecs::BaseSystem<
     ecs::Components<ecs::GlobalTransform, ecs::Transform, physics::Collider2D, physics::Velocity, physics::RigidBody>,
-    ecs::Resources<physics::SpatialGrid>,
+    ecs::Resources<physics::SpatialGrid, physics::CollisionStats>,
     ecs::Events<physics::CollisionEvent>
 > {
 public:

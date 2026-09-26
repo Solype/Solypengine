@@ -10,6 +10,7 @@
 #include "systems/CollisionSystem.hpp"
 #include "systems/GravitySystem.hpp"
 #include "systems/MovementSystem.hpp"
+#include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
 #include "systems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
@@ -119,6 +120,8 @@ void Core::register_native_components()
     _reg.register_component<components3d::Cuboid>();
     _reg.register_component<components3d::Sphere3D>();
     _reg.register_component<components3d::Camera>();
+    _reg.register_component<components3d::MeshRenderer>();
+    _reg.register_component<components3d::SkeletalAnimation>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<physics::Collider2D>();
@@ -139,6 +142,7 @@ void Core::register_native_resources()
     // the same one instead of computing its own. See
     // spatialgrid/SpatialGrid.hpp.
     _reg.emplace_resource<physics::SpatialGrid>();
+    _reg.emplace_resource<physics::CollisionStats>();
 }
 
 void Core::register_native_events()
@@ -188,6 +192,7 @@ void Core::register_native_systems()
     // category, RaylibRenderSystem is Graphics, and Graphics only starts
     // once every Game system has finished for the frame.
     _reg.systems().add_system(std::make_unique<SpriteAnimationSystem>());
+    _reg.systems().add_system(std::make_unique<SkeletalAnimationSystem>());
 }
 
 void Core::load_renderer()
@@ -242,8 +247,14 @@ void Core::run()
 
     while (!_reg.resource<ecs::EngineState>()->should_stop) {
         time.tick();
-        float dt = time.delta_time();
-        _reg.run_systems(dt);
+        float const dt = time.delta_time();
+        float scaled_dt = dt;
+        {
+            auto state = _reg.resource<ecs::EngineState>();
+            state->unscaled_delta_time = dt;
+            scaled_dt = dt * state->time_scale;
+        }
+        _reg.run_systems(scaled_dt);
     }
     _reg.run_shutdown_systems();
 }

@@ -16,11 +16,15 @@ struct WindowInfo {
     // only relative movement (CursorMovedEvent::dx/dy) — mouse-look.
     enum class CursorMode { Visible, Hidden, Locked };
 
-    // Applied once, at window creation (RaylibInitWindowSystem) — a game
-    // that wants to toggle it afterward (e.g. releasing the cursor on a
-    // pause menu) needs its own system calling the backend directly, this
-    // is only the initial state.
+    // Applied by the render backend whenever it changes — set it from any
+    // system at any time (e.g. Locked while playing, Visible on a pause
+    // menu).
     CursorMode cursor_mode = CursorMode::Visible;
+
+    // Whether Escape closes the window (the backend's default). Games that
+    // use Escape themselves (pause menu) turn it off. Applied once, at
+    // window creation.
+    bool close_on_escape = true;
 };
 
 }

@@ -7,6 +7,7 @@
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
 #include "graphics/WindowInfo.hpp"
+#include <optional>
 
 namespace renderer {
 
@@ -22,7 +23,9 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::Camera2D,
         components3d::Cuboid,
         components3d::Sphere3D,
-        components3d::Camera
+        components3d::Camera,
+        components3d::MeshRenderer,
+        components3d::SkeletalAnimation
     >,
     ecs::Resources<ecs::EngineState, WindowInfo>
 > {
@@ -34,5 +37,9 @@ public:
 
 private:
     RaylibRenderer const& _renderer;
+    // Last WindowInfo::cursor_mode actually applied to the backend, so it
+    // only gets re-applied when a system changes it (empty until the
+    // first frame applies the initial one).
+    std::optional<WindowInfo::CursorMode> _applied_cursor_mode;
 };
 }

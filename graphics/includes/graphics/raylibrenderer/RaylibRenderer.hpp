@@ -17,7 +17,7 @@ public:
     ~RaylibRenderer() override;
 
     std::unique_ptr<ecs::ISystem> get_init_window_system() const override;
-    std::unique_ptr<ecs::ISystem> get_close_window_system() const override;
+    std::unique_ptr<ecs::ISystem> get_close_window_system() override;
     std::unique_ptr<ecs::ISystem> get_render_system() const override;
     std::unique_ptr<ecs::ISystem> get_input_system() const override;
     std::unique_ptr<ecs::ISystem> get_audio_system() const override;
@@ -39,8 +39,24 @@ public:
     // qui possède le contexte raylib.
     void init_window(int width, int height, const std::string& title) const;
     void set_cursor_mode(WindowInfo::CursorMode mode) const;
-    void close_window() const;
+    void set_close_on_escape(bool enabled) const;
+    // Releases every loaded asset (while the GL context and audio device
+    // still exist — unloading GPU resources after CloseWindow() would talk
+    // to a dead context), then closes the audio device and the window.
+    void close_window();
     bool should_close() const;
+
+    // Draws model asset `id` with `transform` (render space, already
+    // including the entity's placement). With clip >= 0 and a skinned
+    // model, first poses it at that animation clip's frame for `time`
+    // seconds (looping or clamped) — every entity gets its own pose even
+    // though they all share the one loaded Model, since it's re-posed
+    // right before each draw. clip < 0 draws the bind pose.
+    void draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping) const;
+
+    // Half the model's footprint on the ground plane (model space, before
+    // any scaling) — 0 if it isn't loaded (yet). For blob shadows.
+    float model_radius(AssetId id) const;
 
     // Draws _sphere_mesh (uploaded to the GPU once, in init_window)
     // scaled/translated into place, instead of raylib's DrawSphere —
@@ -50,16 +66,35 @@ public:
     void draw_sphere(Vector3 center, float radius, ::Color color) const;
 
 private:
+    struct LoadedModel {
+        Model model{};
+        ModelAnimation *animations = nullptr;
+        int animation_count = 0;
+        bool skinned = false;
+        float radius = 0.0f;
+    };
+
     void unload_all();
+    void load_model(AssetId id, std::string const& path);
 
     // GPU resources, so they can only exist while the window (and its GL
     // context) does: created in init_window, released in close_window.
-    // mutable because both of those are const, like the rest of this
+    // mutable because init_window is const, like the rest of this
     // class's lifecycle hooks the render systems reach through a const
     // reference.
     mutable Mesh _sphere_mesh{};
     mutable Material _mesh_material{};
     mutable bool _meshes_loaded = false;
+
+    // Assigned to every material of a skinned model: applies the bone
+    // matrices on the GPU, so posing a model costs one matrix per bone
+    // instead of re-skinning every vertex on the CPU. If it fails to
+    // compile, _gpu_skinning stays false and posing falls back to raylib's
+    // CPU skinning (correct, just slower).
+    mutable Shader _skinning_shader{};
+    mutable bool _gpu_skinning = false;
+
+    std::unordered_map<AssetId, LoadedModel> _models;
 
     std::unordered_map<AssetId, Texture2D> _textures;
     std::unordered_map<AssetId, Font> _fonts;
