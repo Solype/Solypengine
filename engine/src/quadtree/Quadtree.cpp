@@ -1,7 +1,17 @@
 #include "quadtree/Quadtree.hpp"
 
 namespace {
-constexpr int kMaxDepth = 6;
+// kMaxDepth was 6, which caps how fine a region can ever get subdivided
+// regardless of how dense it is — a real bottleneck once enough entities
+// converge into a tight cluster (this engine's enemies actively chase the
+// player, so this isn't a rare case): once a cluster's entities can't be
+// split any further, they all land in the same node and collect_pairs
+// tests every pair inside it, O(k^2) in that node's item count. Profiled
+// live at ~500 entities: 6 produced 24,000-47,000 candidate pairs and
+// 42-82ms/frame just for pair testing. 12 lets a dense cluster keep
+// subdividing down to the entities' own physical size instead of
+// plateauing well above it.
+constexpr int kMaxDepth = 12;
 constexpr std::size_t kMaxItemsBeforeSplit = 8;
 }
 
@@ -39,12 +49,47 @@ void physics::Quadtree::reset(AABB const& bounds)
 void physics::Quadtree::subdivide(int node_index)
 {
     AABB const bounds = _nodes[node_index].bounds; // copy: allocate_node() below may reallocate _nodes
-    glm::vec2 const mid = (bounds.min + bounds.max) * 0.5f;
 
-    int const c0 = allocate_node(AABB{ bounds.min, mid });
-    int const c1 = allocate_node(AABB{ { mid.x, bounds.min.y }, { bounds.max.x, mid.y } });
-    int const c2 = allocate_node(AABB{ { bounds.min.x, mid.y }, { mid.x, bounds.max.y } });
-    int const c3 = allocate_node(AABB{ mid, bounds.max });
+    // Split at the centroid of the items that triggered this subdivision,
+    // not the node's own geometric midpoint. Tiling `bounds` into 4
+    // disjoint quadrants (what insert()'s "fits entirely in one child"
+    // check and collect_pairs's sibling-independence both rely on) holds
+    // for ANY split point strictly inside `bounds`, not just its midpoint
+    // — so this doesn't touch either of those invariants.
+    //
+    // A fixed midpoint split is fine for data spread roughly evenly
+    // across the node, but this engine's enemies actively converge on the
+    // player, and a tight swarm sitting off-center (as it usually is) can
+    // straddle the same geometric midpoint at several levels in a row —
+    // never fitting into a single child, piling up at each of those
+    // parent nodes instead of actually separating. Splitting where the
+    // items actually are helps, but don't expect miracles from it alone:
+    // profiled live, combined with raising kMaxDepth (see above), this
+    // brought candidate pairs down from ~55-70/entity to ~30-40/entity at
+    // 250-550 entities — a real, worthwhile reduction, not the order-of-
+    // magnitude a first back-of-envelope guess suggested. The remaining
+    // ratio is because a converging swarm this dense still needs a broad
+    // phase with a genuinely different strategy (e.g. a uniform grid
+    // sized to entity size, independent of how far a stray bullet has
+    // flown) to do much better; this is the incremental, low-risk half of
+    // that fix, not the full one.
+    glm::vec2 split = (bounds.min + bounds.max) * 0.5f;
+    if (!_nodes[node_index].items.empty()) {
+        glm::vec2 sum{0.0f, 0.0f};
+        for (auto const& item : _nodes[node_index].items)
+            sum += (item.second.min + item.second.max) * 0.5f;
+        split = sum / static_cast<float>(_nodes[node_index].items.size());
+
+        // Keep it strictly inside the node (10% margin) so no child ever
+        // ends up zero-width — e.g. every item exactly on one edge.
+        glm::vec2 const margin = (bounds.max - bounds.min) * 0.1f;
+        split = glm::clamp(split, bounds.min + margin, bounds.max - margin);
+    }
+
+    int const c0 = allocate_node(AABB{ bounds.min, split });
+    int const c1 = allocate_node(AABB{ { split.x, bounds.min.y }, { bounds.max.x, split.y } });
+    int const c2 = allocate_node(AABB{ { bounds.min.x, split.y }, { split.x, bounds.max.y } });
+    int const c3 = allocate_node(AABB{ split, bounds.max });
 
     _nodes[node_index].children = { c0, c1, c2, c3 };
 }

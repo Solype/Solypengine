@@ -32,6 +32,6 @@ void physics::Quadtree::for_each_pair(Callback &&callback) const
 {
     if (_nodes.empty())
         return;
-    std::vector<ecs::entity> ancestors;
-    collect_pairs(0, ancestors, std::forward<Callback>(callback));
+    _ancestors_buffer.clear();
+    collect_pairs(0, _ancestors_buffer, std::forward<Callback>(callback));
 }
