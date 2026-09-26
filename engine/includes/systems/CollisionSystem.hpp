@@ -15,6 +15,15 @@
 // the separating-axis theorem, so a rotated entity's actual (rotated)
 // bounds are what get tested, not its unrotated AABB.
 //
+// Both the per-entity test-data pass and the pair test/resolution pass
+// are plain sequential loops, not Command::foreach()/parallel_for() —
+// tried, measured, and reverted: at this engine's actual scale (a few
+// hundred entities, a few hundred candidate pairs at most) the per-task
+// dispatch cost (lock + queue + condition_variable wake) ran 5x to 250x
+// slower than just doing the arithmetic inline. foreach/parallel_for only
+// pay for themselves once the work per item is heavy enough to dwarf that
+// fixed cost, which nothing in here is.
+//
 // The broad phase is a physics::Quadtree (see quadtree/Quadtree.hpp): a
 // shared resource this system only reads. MovementSystem is the one that
 // rebuilds it every frame (reset() then insert() for every collider,
@@ -48,4 +57,12 @@ class CollisionSystem : public ecs::BaseSystem<
 > {
 public:
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
+
+private:
+    // Last frame's counts, so this frame's `entries`/`new_events` can
+    // reserve() up front instead of paying repeated grow-and-copy
+    // reallocations as they fill back up from empty — both barely change
+    // frame to frame, so last frame's is a cheap, good-enough estimate.
+    std::size_t _last_entry_count = 0;
+    std::size_t _last_event_count = 0;
 };
