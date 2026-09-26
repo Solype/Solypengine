@@ -22,12 +22,16 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     if (stats.is_valid() && stats->game_over)
         return;
 
+    // Radians of yaw per pixel of horizontal mouse movement.
+    constexpr float kMouseSensitivity = 0.003f;
+
     auto cursor = sys_con.event<input::CursorMovedEvent>();
     if (cursor.is_valid()) {
-        for (auto const& moved : cursor->read()) {
-            _cursor_x = moved.x;
-            _cursor_y = moved.y;
-        }
+        // Increasing yaw turns forward toward the camera's screen-right
+        // (d(forward)/d(yaw) == right, see below), so moving the mouse
+        // right turns right.
+        for (auto const& moved : cursor->read())
+            _yaw += moved.dx * kMouseSensitivity;
     }
 
     auto input = sys_con.resource<input::ButtonInput<input::KeyCode>>();
@@ -42,40 +46,25 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     const float speed = 220.0f;
     Vec3 pos = transform->get_local_position();
 
+    // forward is where the camera looks (it sits behind this facing);
+    // right is screen-right for that camera — the renderer maps gameplay
+    // (x, y) onto its (x, z) ground plane with Y up, where screen-right
+    // is cross(forward, up), which comes back out as (-forward.y,
+    // forward.x) in gameplay space.
+    glm::vec2 const forward{ std::cos(_yaw), std::sin(_yaw) };
+    glm::vec2 const right{ -forward.y, forward.x };
+
     glm::vec2 move{0.0f, 0.0f};
-    if (input->pressed(input::KeyCode::D)) move.x += 1.0f;
-    if (input->pressed(input::KeyCode::Q)) move.x -= 1.0f;
-    if (input->pressed(input::KeyCode::Z)) move.y -= 1.0f;
-    if (input->pressed(input::KeyCode::S)) move.y += 1.0f;
+    if (input->pressed(input::KeyCode::Z)) move += forward;
+    if (input->pressed(input::KeyCode::S)) move -= forward;
+    if (input->pressed(input::KeyCode::D)) move += right;
+    if (input->pressed(input::KeyCode::Q)) move -= right;
     velocity->set(move, speed);
 
-    // Aim direction: from the player to the cursor's world position.
-    // GetMousePosition() (behind CursorMovedEvent) is screen space,
-    // top-left origin, centered on the CAMERA target — which, now that
-    // CameraFollowSystem snaps the camera onto the player every frame,
-    // is the player's own position, not the world origin. So the cursor's
-    // world position needs the player's position added back in before
-    // subtracting it again to get a direction — skipping the add (as
-    // before camera-follow existed) put the aim increasingly off the
-    // further the player wandered from the origin.
-    auto window_info = sys_con.resource<renderer::WindowInfo>();
-    glm::vec2 aim_dir{0.0f, -1.0f};
-    if (window_info.is_valid()) {
-        float half_width = window_info->width / 2.0f;
-        float half_height = window_info->height / 2.0f;
-        glm::vec2 cursor_world{
-            (_cursor_x - half_width) + pos.x,
-            (_cursor_y - half_height) + pos.y
-        };
-        glm::vec2 to_cursor{ cursor_world.x - pos.x, cursor_world.y - pos.y };
-        float len = glm::length(to_cursor);
-        if (len > 0.0001f)
-            aim_dir = to_cursor / len;
-    }
-
-    // Rotate the player to face the aim direction — purely visual, but it
-    // makes "aiming" something you can actually see, not just infer from
-    // where bullets end up.
+    // Face forward. Built the same way the renderer's third-person camera
+    // expects to read it back (forward == -local Y after rotation — see
+    // RaylibRenderSystem), so the camera ends up exactly behind this.
+    glm::vec2 const aim_dir = forward;
     float aim_angle = glm::degrees(std::atan2(aim_dir.y, aim_dir.x)) + 90.0f;
     transform->set_local_rotation(glm::angleAxis(glm::radians(aim_angle), Vec3{0.0f, 0.0f, 1.0f}));
 

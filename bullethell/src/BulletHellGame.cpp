@@ -39,12 +39,12 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.register_component<bullethell::EnemyBullet>();
     reg.emplace_resource<bullethell::Stats>();
 
-    // Third-person aiming reads the cursor's screen position (see
-    // PlayerControlSystem) but the pointer itself has nothing to click on
-    // — hide it so it doesn't sit drawn over the action.
+    // Mouse-look: the cursor stays confined to the window and only its
+    // relative movement matters (turns the player/camera — see
+    // PlayerControlSystem), so it's never drawn either.
     auto window_info = reg.resource<renderer::WindowInfo>();
     if (window_info.is_valid())
-        window_info->cursor_visible = false;
+        window_info->cursor_mode = renderer::WindowInfo::CursorMode::Locked;
 
     ecs::entity camera = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(camera);
