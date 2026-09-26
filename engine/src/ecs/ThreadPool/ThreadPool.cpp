@@ -12,12 +12,11 @@ threadpool::ThreadPool::~ThreadPool()
     this->stop();
 }
 
-void threadpool::ThreadPool::run()
+void threadpool::ThreadPool::run(size_t thread_count)
 {
-    printf("AM I RUNNING ?\n");
     this->_is_running = true;
 
-    for (size_t i = 0; i < 4; ++i) {
+    for (size_t i = 0; i < thread_count; ++i) {
         this->_threads.emplace_back(Worker(*this));
     }
 }
@@ -72,6 +71,11 @@ threadpool::SafeWorkList &threadpool::ThreadPool::get_list()
 size_t threadpool::ThreadPool::get_busy_thread_number() const
 {
     return this->_busy_thread.load();
+}
+
+size_t threadpool::ThreadPool::thread_count() const
+{
+    return this->_threads.size();
 }
 
 threadpool::ThreadPool::Worker::Worker(threadpool::ThreadPool &pool) :
