@@ -75,3 +75,6 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Personal roadmap/notes, not meant to be versioned
+/TODO.md
