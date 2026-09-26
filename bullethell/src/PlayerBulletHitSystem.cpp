@@ -1,6 +1,7 @@
 #include "PlayerBulletHitSystem.hpp"
 #include "ecs/Command.hpp"
-#include <unordered_set>
+#include <algorithm>
+#include <vector>
 
 void PlayerBulletHitSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
@@ -13,12 +14,17 @@ void PlayerBulletHitSystem::execute(float, Accessor sys_con, ecs::Command &comma
     // entity stays "valid" for the rest of this loop even after we've
     // queued its deletion — track what we've already consumed this frame
     // so two bullets hitting the same enemy in one frame don't double-
-    // count the kill.
-    std::unordered_set<ecs::entity> consumed;
+    // count the kill. A plain vector + linear scan rather than a hash
+    // set: this is at most a couple of entities per frame in practice
+    // (bounded by how many pairs actually involve a PlayerBullet+Enemy
+    // this frame), well below where hashing would ever pay for itself.
+    std::vector<ecs::entity> consumed;
 
     for (auto const& hit : events->read()) {
         for (auto const& [a, b] : { std::pair{hit.entity_a, hit.entity_b}, std::pair{hit.entity_b, hit.entity_a} }) {
-            if (consumed.contains(a) || consumed.contains(b))
+            bool const already_consumed = std::find(consumed.begin(), consumed.end(), a) != consumed.end()
+                || std::find(consumed.begin(), consumed.end(), b) != consumed.end();
+            if (already_consumed)
                 continue;
 
             auto &bullet = sys_con.get<bullethell::PlayerBullet>(a);
@@ -28,8 +34,8 @@ void PlayerBulletHitSystem::execute(float, Accessor sys_con, ecs::Command &comma
 
             command.delete_entity(a);
             command.delete_entity(b);
-            consumed.insert(a);
-            consumed.insert(b);
+            consumed.push_back(a);
+            consumed.push_back(b);
             stats->kills += 1;
             break;
         }
