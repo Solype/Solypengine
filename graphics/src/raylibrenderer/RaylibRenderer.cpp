@@ -6,6 +6,7 @@
 #include "graphics/raylibrenderer/RaylibAudioSystem.hpp"
 #include "graphics/raylibrenderer/RaylibLoadAssetsSystem.hpp"
 #include "raylib.h"
+#include "raymath.h"
 
 namespace renderer {
 
@@ -125,6 +126,28 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
 {
     InitWindow(width, height, title.c_str());
     InitAudioDevice();
+
+    // 8x8 is plenty for the small, distant spheres this draws (bullets
+    // seen from a chase camera) — and it's a one-time GPU upload, so
+    // tessellation no longer costs anything per frame anyway.
+    _sphere_mesh = GenMeshSphere(1.0f, 8, 8);
+    _mesh_material = LoadMaterialDefault();
+    _meshes_loaded = true;
+}
+
+void RaylibRenderer::draw_sphere(Vector3 center, float radius, ::Color color) const
+{
+    if (!_meshes_loaded)
+        return;
+
+    // DrawMesh takes the Material by value, but its maps array is shared
+    // — setting the color here is what this draw call uses. Safe: only
+    // ever called from the render thread, one draw at a time.
+    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].color = color;
+    Matrix transform = MatrixMultiply(
+        MatrixScale(radius, radius, radius),
+        MatrixTranslate(center.x, center.y, center.z));
+    DrawMesh(_sphere_mesh, _mesh_material, transform);
 }
 
 void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
@@ -138,6 +161,11 @@ void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
 
 void RaylibRenderer::close_window() const
 {
+    if (_meshes_loaded) {
+        UnloadMesh(_sphere_mesh);
+        UnloadMaterial(_mesh_material);
+        _meshes_loaded = false;
+    }
     CloseAudioDevice();
     CloseWindow();
 }
