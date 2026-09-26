@@ -4,7 +4,7 @@
 #include "components/Collider2D.hpp"
 #include "components/Transform.hpp"
 #include "components/Velocity.hpp"
-#include "quadtree/Quadtree.hpp"
+#include "spatialgrid/SpatialGrid.hpp"
 
 // Integrates position from velocity for every entity carrying both a
 // Transform and a Velocity: pos += velocity * dt, once, every frame. The
@@ -19,23 +19,23 @@
 // foreach only pays for itself once the work per entity is heavy enough
 // to dwarf that fixed cost, and "a couple of float ops" never is.
 //
-// Also the one place that rebuilds the shared physics::Quadtree
+// Also the one place that rebuilds the shared physics::SpatialGrid
 // broad-phase index every frame (reset() then insert() for every
 // Collider2D, moving or not) — this system already computes each mover's
 // fresh position, and Transform (not GlobalTransform, which
 // TransformSystem hasn't recomputed yet at this point in the frame) is
-// exactly what the tree needs, so building it here means CollisionSystem
+// exactly what the grid needs, so building it here means CollisionSystem
 // (which runs later, after TransformSystem) can just read it instead of
 // rebuilding its own.
 class MovementSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, physics::Velocity, physics::Collider2D>,
-    ecs::Resources<physics::Quadtree>
+    ecs::Resources<physics::SpatialGrid>
 > {
 public:
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
-    // How many Collider2D entities the last frame's quadtree-build pass
+    // How many Collider2D entities the last frame's grid-build pass
     // found, so this frame can reserve() its `boxes` vector up front
     // instead of paying repeated grow-and-copy reallocations as it fills
     // back up from empty — the count barely changes frame to frame, so

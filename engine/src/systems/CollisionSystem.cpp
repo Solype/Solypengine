@@ -204,17 +204,17 @@ void CollisionSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         for (std::size_t i = 0; i < entries.size(); ++i)
             index_of.emplace(entries[i].entity, i);
 
-        // Read-only: MovementSystem rebuilt this same frame's tree
+        // Read-only: MovementSystem rebuilt this same frame's grid
         // already (see its own comment). index_of.find() rather than
         // .at() — this engine always creates Transform+GlobalTransform
-        // together for a positioned entity, so the tree (built from
+        // together for a positioned entity, so the grid (built from
         // Transform there) and `entries` (built from GlobalTransform
         // here) should always agree on which entities exist, but a
         // lookup miss failing this pair silently beats an uncaught
         // exception taking the whole frame down if that invariant were
         // ever broken.
-        auto quadtree = sys_con.resource<physics::Quadtree>();
-        quadtree->for_each_pair([&](ecs::entity a_entity, ecs::entity b_entity) {
+        auto grid = sys_con.resource<physics::SpatialGrid>();
+        grid->for_each_pair([&](ecs::entity a_entity, ecs::entity b_entity) {
             auto const it_a = index_of.find(a_entity);
             auto const it_b = index_of.find(b_entity);
             if (it_a == index_of.end() || it_b == index_of.end())

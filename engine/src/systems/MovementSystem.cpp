@@ -1,8 +1,8 @@
 #include "systems/MovementSystem.hpp"
 #include "ecs/Command.hpp"
+#include <algorithm>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
-#include <limits>
 #include <utility>
 #include <vector>
 
@@ -38,8 +38,11 @@ void MovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)
     // see CollisionSystem's own comment on that hazard.
     std::vector<std::pair<ecs::entity, physics::AABB>> boxes;
     boxes.reserve(_last_box_count);
-    glm::vec2 world_min{ std::numeric_limits<float>::max() };
-    glm::vec2 world_max{ std::numeric_limits<float>::lowest() };
+    // SpatialGrid::reset() sizes its cells off the largest item seen this
+    // frame (see its own comment) rather than the whole world's bounds —
+    // unlike the old Quadtree, it never needs to know where the world
+    // starts or ends.
+    float max_item_diameter = 0.0f;
 
     for (auto [entity, collider] : sys_con.query<physics::Collider2D>()) {
         auto &transform_opt = sys_con.get<ecs::Transform>(entity);
@@ -88,19 +91,13 @@ void MovementSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         physics::AABB const box{ sweep_position - extent, sweep_position + extent };
 
         boxes.emplace_back(entity, box);
-        world_min = glm::min(world_min, box.min);
-        world_max = glm::max(world_max, box.max);
+        max_item_diameter = std::max({ max_item_diameter, extent.x * 2.0f, extent.y * 2.0f });
     }
 
     _last_box_count = boxes.size();
 
-    auto quadtree = sys_con.resource<physics::Quadtree>();
-    if (boxes.empty()) {
-        quadtree->reset(physics::AABB{ glm::vec2{0.0f}, glm::vec2{0.0f} });
-        return;
-    }
-
-    quadtree->reset(physics::AABB{ world_min - glm::vec2{1.0f}, world_max + glm::vec2{1.0f} });
+    auto grid = sys_con.resource<physics::SpatialGrid>();
+    grid->reset(max_item_diameter);
     for (auto const& [entity, box] : boxes)
-        quadtree->insert(entity, box);
+        grid->insert(entity, box);
 }

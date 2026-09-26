@@ -5,7 +5,9 @@
 #include "graphics/Color.hpp"
 #include "components/components2d.hpp"
 #include "components/Collider2D.hpp"
+#include "components/RigidBody.hpp"
 #include "components/Velocity.hpp"
+#include "spatialgrid/SpatialGrid.hpp"
 #include <glm/glm.hpp>
 
 namespace {
@@ -34,6 +36,7 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         return;
 
     Vec3 player_pos = player_transform->get_local_position();
+    auto grid = sys_con.resource<physics::SpatialGrid>();
 
     for (auto [entity, enemy] : sys_con.query<bullethell::Enemy>()) {
         auto &transform = sys_con.get<ecs::Transform>(entity);
@@ -47,7 +50,44 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         float len = glm::length(to_player);
         glm::vec2 direction = len > 0.0001f ? to_player / len : glm::vec2{0.0f, 1.0f};
 
-        velocity->set(direction, kMoveSpeed);
+        glm::vec2 desired = direction * kMoveSpeed;
+
+        // Deflect around anything already touched instead of plowing
+        // straight into it (see the header comment for why). Reads last
+        // frame's grid snapshot, since this system runs before
+        // MovementSystem rebuilds it this frame — one frame stale is fine
+        // for a steering heuristic.
+        auto &collider = sys_con.get<physics::Collider2D>(entity);
+        auto &rigid_body = sys_con.get<physics::RigidBody>(entity);
+        if (collider && rigid_body && grid.is_valid()) {
+            glm::vec2 const pos2d{ pos.x, pos.y };
+            physics::AABB const query_box{ pos2d - collider->half_extents, pos2d + collider->half_extents };
+            float const my_radius = (collider->half_extents.x + collider->half_extents.y) * 0.5f;
+
+            grid->for_each_near(query_box, [&](ecs::entity other) {
+                if (other == entity)
+                    return;
+                auto &other_transform = sys_con.get<ecs::Transform>(other);
+                auto &other_collider = sys_con.get<physics::Collider2D>(other);
+                auto &other_rigid_body = sys_con.get<physics::RigidBody>(other);
+                if (!other_transform || !other_collider || !other_rigid_body)
+                    return;
+
+                Vec3 const other_pos = other_transform->get_local_position();
+                glm::vec2 const delta{ pos.x - other_pos.x, pos.y - other_pos.y };
+                float const dist = glm::length(delta);
+                float const contact_dist = my_radius + (other_collider->half_extents.x + other_collider->half_extents.y) * 0.5f;
+                if (dist < 0.0001f || dist >= contact_dist)
+                    return;
+
+                glm::vec2 const normal = delta / dist; // points from `other` toward this entity
+                float const into = glm::dot(desired, -normal);
+                if (into > 0.0f)
+                    desired += normal * into; // cancel only the component driving into `other`
+            });
+        }
+
+        velocity->set(desired, glm::length(desired));
 
         if (len > kBound) {
             command.delete_entity(entity);
