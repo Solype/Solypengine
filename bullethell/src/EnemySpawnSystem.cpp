@@ -1,11 +1,10 @@
 #include "EnemySpawnSystem.hpp"
+#include "Collision.hpp"
 #include "Enemy.hpp"
 #include "ecs/Command.hpp"
-#include "components/Airborne.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
 #include "graphics/components3d.hpp"
-#include "components/Velocity.hpp"
 #include <cmath>
 #include <numbers>
 
@@ -65,16 +64,26 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     anim.clip = bullethell::robot::kClipJump;
     anim.looping = false;
 
-    // No Collider2D/RigidBody yet: collision is planar, so an enemy still
-    // in the air would otherwise be hittable (and hit the player) while
-    // visibly far overhead. EnemyLandingSystem adds them on touchdown;
-    // EnemyAISystem leaves it alone (no chasing/shooting) until then.
+    // A real body from the start: it falls under the physics' gravity,
+    // lands on whatever is below (floor, a crate, a pillar — or the
+    // player), and EnemyLandingSystem wakes it up on touchdown. Upright
+    // for good (lock_rotation: the AI turns it), frictionless so a pack
+    // slides around each other instead of sticking.
+    physics::Collider3D collider = physics::Collider3D::box(bullethell::robot::kHalfExtents);
+    collider.offset = { 0.0f, 0.0f, bullethell::robot::kHalfExtents.z };
+    collider.friction = 0.0f;
+    collider.channels = bullethell::channel::kSolid | bullethell::channel::kPlayerShots;
+
+    physics::RigidBody3D body;
+    body.lock_rotation = true;
+    body.can_sleep = false;
+
     command.create_entity(
         ecs::GlobalTransform{},
         transform,
         bullethell::Enemy{},
-        physics::Velocity{},
-        physics::Airborne{},
+        collider,
+        body,
         mesh,
         anim
     );

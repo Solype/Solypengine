@@ -37,3 +37,13 @@ file(COPY
     ${CMAKE_CURRENT_SOURCE_DIR}/Robot.glb
     DESTINATION ${CMAKE_SOURCE_DIR}/games
 )
+
+# Game shaders: shipped in ./games/shaders; Debug builds point the game at
+# the source files instead, so the renderer's hot reload picks up edits
+# made here (same arrangement as the engine's graphics/shaders).
+set(BULLETHELL_SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dissolve.fs)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BULLETHELL_SHADERS})
+file(COPY ${BULLETHELL_SHADERS} DESTINATION ${CMAKE_SOURCE_DIR}/games/shaders)
+target_compile_definitions(bullethell PRIVATE
+    BULLETHELL_SHADER_DIR="$<IF:$<CONFIG:Debug>,${CMAKE_CURRENT_SOURCE_DIR}/shaders,./games/shaders>"
+)

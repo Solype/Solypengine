@@ -8,17 +8,21 @@
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
 #include "input/MouseButton.hpp"
-#include "components/Velocity.hpp"
+#include "components/RigidBody3D.hpp"
+#include "graphics/components3d.hpp"
 #include <numbers>
 
 // Third-person controls: horizontal mouse movement turns the player
 // (yaw), and the camera follows that facing (CameraFollowSystem copies
-// the rotation, RaylibRenderSystem sits behind it). ZQSD moves relative
-// to that facing — Z always toward where the camera looks — and holding
-// the left mouse button fires PlayerBullet entities straight ahead at a
-// fixed rate. Does nothing outside GameFlow's Playing phase.
+// the rotation, RaylibRenderSystem sits behind it); vertical mouse
+// movement tilts the camera (its components3d::Camera::pitch). ZQSD moves
+// relative to that facing — Z always toward where the camera looks — by
+// setting the player's physics::RigidBody3D horizontal velocity (gravity
+// keeps the vertical one), Space jumps while standing on something, and
+// holding the left mouse button fires PlayerBullet entities straight ahead
+// at a fixed rate. Does nothing outside GameFlow's Playing phase.
 class PlayerControlSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::Velocity>,
+    ecs::Components<ecs::Transform, physics::RigidBody3D, components3d::Camera>,
     ecs::Resources<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,
@@ -27,12 +31,13 @@ class PlayerControlSystem : public ecs::BaseSystem<
     ecs::Events<input::CursorMovedEvent>
 > {
 public:
-    explicit PlayerControlSystem(ecs::entity player);
+    PlayerControlSystem(ecs::entity player, ecs::entity camera);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
     ecs::entity _player;
+    ecs::entity _camera;
     float _shoot_cooldown = 0.0f;
     // Facing angle in gameplay (x, y) space: forward = (cos, sin). Starts
     // at -90° so forward is (0, -1) — the same direction Z moved in back

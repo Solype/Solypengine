@@ -51,18 +51,16 @@ void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
         _window_frames = 0;
     }
 
-    std::size_t pairs = 0;
-    std::size_t contacts = 0;
-    if (auto collisions = sys_con.resource<physics::CollisionStats>(); collisions.is_valid()) {
-        pairs = collisions->candidate_pairs;
-        contacts = collisions->collisions;
-    }
+    physics::PhysicsWorld3D::Stats physics_stats;
+    if (auto world = sys_con.resource<physics::PhysicsWorld3D>(); world.is_valid())
+        physics_stats = world->stats;
 
-    char buffer[192];
+    char buffer[256];
     std::snprintf(buffer, sizeof(buffer),
-        "%.0f FPS  (%.2f ms)\nEntités : %zu\nCollisions : %zu paires testées / %zu contacts",
+        "%.0f FPS  (%.2f ms)\nEntités : %zu\nPhysique : %zu corps (%zu éveillés), %.2f ms\n%zu paires testées / %zu contacts",
         _avg_frame_ms > 0.0f ? 1000.0f / _avg_frame_ms : 0.0f, _avg_frame_ms,
-        sys_con.entity_count(), pairs, contacts);
+        sys_con.entity_count(), physics_stats.bodies, physics_stats.awake, physics_stats.step_ms,
+        physics_stats.candidate_pairs, physics_stats.contact_pairs);
 
     if (auto &text = sys_con.get<components2d::Text>(_text))
         text->content = buffer;

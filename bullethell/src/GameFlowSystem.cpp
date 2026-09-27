@@ -17,6 +17,22 @@ void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
 
     if (auto &transform = sys_con.get<ecs::Transform>(_player))
         transform->set_local_position({ 0.0f, 0.0f, 0.0f });
+    if (auto &body = sys_con.get<physics::RigidBody3D>(_player))
+        body->linear_velocity = glm::vec3{0.0f};
+
+    for (auto [entity, prop] : sys_con.query<bullethell::Prop>()) {
+        auto &transform = sys_con.get<ecs::Transform>(entity);
+        auto &body = sys_con.get<physics::RigidBody3D>(entity);
+        if (!transform || !body)
+            continue;
+        transform->set_local_position(prop.home_position);
+        transform->set_local_rotation(Quat{ 1.0f, 0.0f, 0.0f, 0.0f });
+        body->linear_velocity = glm::vec3{0.0f};
+        body->angular_velocity = glm::vec3{0.0f};
+        // Settled where it was placed: no need to simulate it until
+        // something touches it.
+        body->asleep = true;
+    }
 
     if (auto &health = sys_con.get<bullethell::Health>(_player)) {
         health->current = health->max;

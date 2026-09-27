@@ -26,7 +26,7 @@ void PlayerHitSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
     if (health->invulnerable_timer > 0.0f)
         health->invulnerable_timer = std::max(0.0f, health->invulnerable_timer - dt);
 
-    auto events = sys_con.event<physics::CollisionEvent>();
+    auto events = sys_con.event<physics::Contact3DEvent>();
     if (events.is_valid()) {
         for (auto const& hit : events->read()) {
             if (hit.entity_a != _player && hit.entity_b != _player)
@@ -34,9 +34,8 @@ void PlayerHitSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
             ecs::entity const other = (hit.entity_a == _player) ? hit.entity_b : hit.entity_a;
 
             bool const is_bullet = static_cast<bool>(sys_con.get<bullethell::EnemyBullet>(other));
-            // A dying enemy keeps its collider until the end of the frame
-            // it was killed in (removal is deferred) — its corpse doesn't
-            // hurt.
+            // A dying enemy's corpse doesn't hurt (it's moved off the
+            // player's channels, but may still report the frame it died).
             bool const is_live_enemy = sys_con.get<bullethell::Enemy>(other) && !sys_con.get<bullethell::Dying>(other);
             if (!is_bullet && !is_live_enemy)
                 continue;
