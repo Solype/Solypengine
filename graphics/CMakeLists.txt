@@ -46,6 +46,8 @@ set_target_properties(graphics PROPERTIES
 set(GRAPHICS_SHADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit.vs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit.fs
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth.fs
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lighting.glsl
 )
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GRAPHICS_SHADERS})
 

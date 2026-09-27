@@ -125,3 +125,5 @@ private:
 
 
 }
+
+#include "templates/AssetStore.tpp"
