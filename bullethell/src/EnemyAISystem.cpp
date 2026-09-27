@@ -8,7 +8,9 @@
 #include "components/RigidBody.hpp"
 #include "components/Velocity.hpp"
 #include "spatialgrid/SpatialGrid.hpp"
+#include <cmath>
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace {
 constexpr float kMoveSpeed = 45.0f;
@@ -45,8 +47,8 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
             continue;
 
         // Still dropping in (EnemySpawnSystem): no chasing or shooting
-        // until it lands.
-        if (sys_con.get<physics::Airborne>(entity))
+        // until it lands. Already killed: EnemyDeathSystem owns it now.
+        if (sys_con.get<physics::Airborne>(entity) || sys_con.get<bullethell::Dying>(entity))
             continue;
 
         Vec3 pos = transform->get_local_position();
@@ -54,6 +56,22 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         glm::vec2 to_player{ player_pos.x - pos.x, player_pos.y - pos.y };
         float len = glm::length(to_player);
         glm::vec2 direction = len > 0.0001f ? to_player / len : glm::vec2{0.0f, 1.0f};
+
+        // Face the player — same rotation convention as the player itself
+        // (forward = local -Y, see PlayerControlSystem), which is what the
+        // robot's MeshRenderer rotation fix-up expects. Also turns its
+        // square collider, which is harmless.
+        float const facing_deg = glm::degrees(std::atan2(direction.y, direction.x)) + 90.0f;
+        transform->set_local_rotation(glm::angleAxis(glm::radians(facing_deg), Vec3{0.0f, 0.0f, 1.0f}));
+
+        // Back to walking once a punch (fired alongside each shot, below)
+        // has played through.
+        auto &anim = sys_con.get<components3d::SkeletalAnimation>(entity);
+        if (anim && anim->clip == bullethell::robot::kClipPunch && anim->time >= bullethell::robot::kPunchDuration) {
+            anim->clip = bullethell::robot::kClipWalking;
+            anim->time = 0.0f;
+            anim->looping = true;
+        }
 
         glm::vec2 desired = direction * kMoveSpeed;
 
@@ -103,6 +121,12 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         if (enemy.shoot_timer < kShootInterval)
             continue;
         enemy.shoot_timer = 0.0f;
+
+        if (anim) {
+            anim->clip = bullethell::robot::kClipPunch;
+            anim->time = 0.0f;
+            anim->looping = false;
+        }
 
         ecs::Transform bullet_transform;
         bullet_transform.set_local_position(pos);
