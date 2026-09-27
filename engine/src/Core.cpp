@@ -122,6 +122,8 @@ void Core::register_native_components()
     _reg.register_component<components3d::Camera>();
     _reg.register_component<components3d::MeshRenderer>();
     _reg.register_component<components3d::SkeletalAnimation>();
+    _reg.register_component<components3d::Light>();
+    _reg.register_component<components3d::Plane>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<physics::Collider2D>();

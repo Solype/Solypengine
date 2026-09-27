@@ -42,26 +42,55 @@ struct SkeletalAnimation {
     bool playing = true;
 };
 
-// Not wired into the renderer yet (everything is unlit) — kept as the
-// shape a light component will take. Not registered.
+// A light for the 3D pass (every 3d component is lit: Cuboid, Sphere3D,
+// Plane, MeshRenderer — diffuse only, no shadows).
+//
+// - Ambient: flat light added everywhere, whatever the surface faces.
+//   Several ambient lights add up.
+// - Directional: a sun — parallel rays traveling along `direction`, in
+//   gameplay space (x, y on the ground, z up; e.g. {0.4, 0.3, -1} comes
+//   down at an angle). Position doesn't matter.
+// - Point: shines from the entity's own position (z = altitude) in every
+//   direction, fading smoothly to nothing at `range` — parent it to
+//   something to carry it around.
+//
+// `color * intensity` is what gets added. Up to 8 directional + point
+// lights are used (first ones found); ambient ones don't count toward it.
+// With no Light at all, the scene renders fully lit (as if a white
+// ambient light of intensity 1 were there) — i.e. exactly as unlit.
 struct Light {
-    enum class Type { Point, Directional, Spot };
+    enum class Type { Ambient, Directional, Point };
 
-    Type type = Type::Point;
+    Type type = Type::Directional;
     renderer::Color color = renderer::Color::White;
-    float intensity = 1.f;
-    float range = 10.f;
-    float innerConeAngle = 0.f;
-    float outerConeAngle = 0.785f;
-    renderer::ObjectRenderId renderHandle;
+    float intensity = 1.0f;
+    glm::vec3 direction{ 0.0f, 0.0f, -1.0f };
+    float range = 300.0f;
+};
+
+// A flat rectangle lying on the ground (at the entity's altitude),
+// centered on the entity — a floor. `size` spans gameplay x and y.
+//
+// tile_size > 0 paints a checkerboard of `color` / `checker_color` tiles
+// that size, computed in world space: it stays put in the world even when
+// the plane itself moves, which is what makes `infinite` work — the plane
+// is recentered under the active 3D camera's view every frame, so it
+// never runs out, and the tiles don't visibly slide along with it. Make
+// `size` comfortably larger than what the camera can see.
+struct Plane {
+    glm::vec2 size{ 2000.0f, 2000.0f };
+    renderer::Color color = renderer::Color::White;
+    renderer::Color checker_color = renderer::Color::White;
+    float tile_size = 0.0f;
+    bool infinite = false;
 };
 
 // A box, placed from the entity's own GlobalTransform like every other 3d
 // component: its bottom face sits at the entity's altitude (Transform z,
 // 0 = resting on the ground — see RaylibRenderSystem's gameplay-to-render
-// mapping), and it's yawed by the entity's rotation in the gameplay
-// plane. `size` is (width, height, depth) in render axes: x and z lie on
-// the ground plane, y is height.
+// mapping), and it follows the entity's rotation. `size` is (width,
+// height, depth) in render axes: x and z lie on the ground plane, y is
+// height.
 struct Cuboid {
     glm::vec3 size{1.0f, 1.0f, 1.0f};
     renderer::Color color = renderer::Color::White;
