@@ -6,6 +6,7 @@
 #include "components/GlobalTransform.hpp"
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
+#include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include <optional>
 
@@ -27,9 +28,10 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::MeshRenderer,
         components3d::SkeletalAnimation,
         components3d::Light,
-        components3d::Plane
+        components3d::Plane,
+        components3d::Material
     >,
-    ecs::Resources<ecs::EngineState, WindowInfo>
+    ecs::Resources<ecs::EngineState, WindowInfo, Environment>
 > {
 
 public:

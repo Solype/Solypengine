@@ -8,7 +8,6 @@
 #include "raylib.h"
 #include "raymath.h"
 #include "rlgl.h"
-#include "EmbeddedShaders.hpp"
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -195,11 +194,14 @@ constexpr float kAnimationFramesPerSecond = 1000.0f / 17.0f;
 // Release — see graphics/CMakeLists.txt.
 constexpr const char *kShaderDir = SOLYPENGINE_SHADER_DIR;
 
-// How often the shader files are checked for changes (hot reload).
-constexpr double kShaderCheckInterval = 0.5;
-
-std::string const lit_vertex_path = std::string(kShaderDir) + "/lit.vs";
-std::string const lit_fragment_path = std::string(kShaderDir) + "/lit.fs";
+// Shadow map resolution (square). 2048 over the default 800-unit area is
+// ~0.4 units per texel: crisp enough for characters, cheap enough to
+// render every frame.
+constexpr int kShadowMapSize = 2048;
+// How far back along the light's direction the shadow camera sits from
+// the point it's centered on — must clear the tallest thing that should
+// cast a shadow (enemies drop in from 450 up).
+constexpr float kShadowCameraDistance = 700.0f;
 
 }
 
@@ -241,9 +243,7 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
             }
             else if constexpr (std::is_same_v<T, assets::ShaderAsset>)
             {
-                _shaders.emplace(id, LoadShader(
-                    asset.get_vertex_path().c_str(),
-                    asset.get_fragment_path().c_str()));
+                _library.add_custom(id, asset.get_vertex_path(), asset.get_fragment_path());
             }
             else if constexpr (std::is_same_v<T, assets::ModelAsset>)
             {
@@ -283,13 +283,14 @@ void RaylibRenderer::load_model(AssetId id, std::string const& path)
     // shader, and draw in their bind pose.
     loaded.animations = LoadModelAnimations(path.c_str(), &loaded.animation_count);
 
-    // Every model is lit, skinned or not (useSkinning picks per draw).
-    if (_lit) {
+    // Every model is lit, skinned or not (useSkinning picks per draw); a
+    // Material or the shadow pass swaps in another shader just for a draw.
+    if (_library.ok()) {
         for (int i = 0; i < loaded.model.materialCount; ++i)
-            loaded.model.materials[i].shader = _lit_shader;
+            loaded.model.materials[i].shader = _library.lit().shader;
     }
 
-    if (loaded.skinned && _lit) {
+    if (loaded.skinned && _library.ok()) {
 
         // Pose every frame of every clip up front. Memory: frames x bones
         // x 64 bytes — ~3.2 MB for the example robot's 14 clips, 43 bones.
@@ -326,7 +327,8 @@ float RaylibRenderer::model_radius(AssetId id) const
     return it != _models.end() ? it->second.radius : 0.0f;
 }
 
-void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping) const
+void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
+    float specular, components3d::Material const* material) const
 {
     auto it = _models.find(id);
     if (it == _models.end())
@@ -348,7 +350,7 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
         };
         bool const has_clip = clip >= 0 && clip < loaded.animation_count;
 
-        if (_lit) {
+        if (_library.ok()) {
             // The meshes are shared by every entity using this asset, so
             // they're repointed on every draw — at a precomputed frame, or
             // at the bind pose (identity, since raylib stores bind-inverse *
@@ -375,9 +377,63 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
         }
     }
 
-    set_use_skinning(loaded.skinned);
-    set_checker(0.0f, ::WHITE);
+    if (!_library.ok()) {
+        DrawModel(model, { 0.0f, 0.0f, 0.0f }, 1.0f, tint);
+        return;
+    }
+
+    ShaderLibrary::Program *program = program_for(material);
+    if (program == nullptr)
+        return;
+    _library.prepare(*program, loaded.skinned, 0.0f, ::WHITE, specular, material);
+
+    // The model's materials hold the lit shader; another program (a
+    // Material's, the shadow pass's) is swapped in for this draw only.
+    Shader const lit = _library.lit().shader;
+    bool const swap = program->shader.id != lit.id;
+    if (swap) {
+        for (int i = 0; i < model.materialCount; ++i)
+            model.materials[i].shader = program->shader;
+    }
     DrawModel(model, { 0.0f, 0.0f, 0.0f }, 1.0f, tint);
+    if (swap) {
+        for (int i = 0; i < model.materialCount; ++i)
+            model.materials[i].shader = lit;
+    }
+}
+
+ShaderLibrary::Program* RaylibRenderer::program_for(components3d::Material const* material) const
+{
+    if (_depth_pass)
+        return _library.depth().ok ? &_library.depth() : nullptr;
+    if (material != nullptr && material->shader.value() != 0)
+        return &_library.resolve(material->shader);
+    return &_library.lit();
+}
+
+void RaylibRenderer::draw_primitive(Mesh const& mesh, Matrix const& transform, ::Color color,
+    ::Color checker_color, float tile_size, float specular, components3d::Material const* material) const
+{
+    if (!_meshes_loaded)
+        return;
+
+    // DrawMesh takes the Material by value, but its maps array is shared
+    // — setting the color here is what this draw call uses. Safe: only
+    // ever called from the render thread, one draw at a time.
+    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].color = color;
+
+    if (!_library.ok()) {
+        _mesh_material.shader = _default_shader;
+        DrawMesh(mesh, _mesh_material, transform);
+        return;
+    }
+
+    ShaderLibrary::Program* program = program_for(material);
+    if (program == nullptr)
+        return;
+    _mesh_material.shader = program->shader;
+    _library.prepare(*program, false, tile_size, checker_color, specular, material);
+    DrawMesh(mesh, _mesh_material, transform);
 }
 
 std::unique_ptr<ecs::ISystem> RaylibRenderer::get_init_window_system() const
@@ -440,14 +496,13 @@ void RaylibRenderer::unload_all()
     for (auto& [id, font] : _fonts) UnloadFont(font);
     for (auto& [id, sound] : _sounds) UnloadSound(sound);
     for (auto& [id, music] : _musics) UnloadMusicStream(music);
-    for (auto& [id, shader] : _shaders) UnloadShader(shader);
     for (auto& [id, loaded] : _models) {
         // Draws repoint boneMatrices into pose_cache/bind_pose; UnloadMesh
         // frees whatever it points to, so hand it back its own arrays.
         for (int m = 0; m < loaded.model.meshCount; ++m)
             loaded.model.meshes[m].boneMatrices = loaded.own_bone_matrices[static_cast<std::size_t>(m)];
         // UnloadModel frees meshes and material maps but leaves shaders
-        // alone (they may be shared) — _lit_shader is released on
+        // alone (they may be shared) — the ShaderLibrary releases them on
         // its own, in close_window.
         UnloadModel(loaded.model);
         UnloadModelAnimations(loaded.animations, loaded.animation_count);
@@ -457,7 +512,6 @@ void RaylibRenderer::unload_all()
     _fonts.clear();
     _sounds.clear();
     _musics.clear();
-    _shaders.clear();
     _models.clear();
 }
 
@@ -475,159 +529,108 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     _mesh_material = LoadMaterialDefault();
     _meshes_loaded = true;
 
-    // Files first; the copy embedded at build time if they're missing or
-    // don't compile. On a compile/link failure raylib hands back its
-    // default shader instead (with the GLSL error in the log) — if even
-    // the embedded copy fails, that's the signal to fall back to unlit
-    // rendering and CPU skinning.
-    Shader lit{};
-    if (!compile_lit_from_files(lit)) {
-        TraceLog(LOG_INFO, "SHADER: using the lit shader built into the renderer");
-        lit = LoadShaderFromMemory(embedded_shaders::lit_vs, embedded_shaders::lit_fs);
-    }
-    _lit = lit.id != rlGetShaderIdDefault();
-    if (_lit)
-        adopt_lit_shader(lit);
+    // Keep raylib's own shader around for when the lit one can't be used.
+    _default_shader = _mesh_material.shader;
+    if (!_library.init(kShaderDir))
+        TraceLog(LOG_WARNING, "SHADER: no lit shader could be compiled — drawing unlit");
 }
 
-bool RaylibRenderer::compile_lit_from_files(Shader &out) const
+void RaylibRenderer::set_scene(SceneUniforms const& scene) const
 {
-    if (!FileExists(lit_vertex_path.c_str()) || !FileExists(lit_fragment_path.c_str()))
-        return false;
-
-    // Recorded before compiling: a file that fails to compile isn't
-    // retried by the hot reload until it's saved again.
-    _lit_vertex_mtime = GetFileModTime(lit_vertex_path.c_str());
-    _lit_fragment_mtime = GetFileModTime(lit_fragment_path.c_str());
-
-    char *vertex = LoadFileText(lit_vertex_path.c_str());
-    char *fragment = LoadFileText(lit_fragment_path.c_str());
-    Shader shader = (vertex && fragment) ? LoadShaderFromMemory(vertex, fragment) : Shader{};
-    UnloadFileText(vertex);
-    UnloadFileText(fragment);
-
-    if (shader.id == 0 || shader.id == rlGetShaderIdDefault()) {
-        TraceLog(LOG_WARNING, "SHADER: [%s/lit.*] failed to compile (see above)", kShaderDir);
-        return false;
-    }
-    TraceLog(LOG_INFO, "SHADER: [%s/lit.*] loaded", kShaderDir);
-    out = shader;
-    return true;
-}
-
-void RaylibRenderer::adopt_lit_shader(Shader shader) const
-{
-    _lit_shader = shader;
-    _lit_locs.use_skinning = GetShaderLocation(_lit_shader, "useSkinning");
-    _lit_locs.checker_tile = GetShaderLocation(_lit_shader, "checkerTile");
-    _lit_locs.checker_color = GetShaderLocation(_lit_shader, "checkerColor");
-    _lit_locs.ambient = GetShaderLocation(_lit_shader, "ambient");
-    _lit_locs.light_count = GetShaderLocation(_lit_shader, "lightCount");
-    _lit_locs.light_directional = GetShaderLocation(_lit_shader, "lightDirectional");
-    _lit_locs.light_color = GetShaderLocation(_lit_shader, "lightColor");
-    _lit_locs.light_direction = GetShaderLocation(_lit_shader, "lightDirection");
-    _lit_locs.light_position = GetShaderLocation(_lit_shader, "lightPosition");
-    _lit_locs.light_range = GetShaderLocation(_lit_shader, "lightRange");
-    _mesh_material.shader = _lit_shader;
-
-    // A fresh program starts with every uniform at 0: forget what the
-    // per-draw caches think is set, and default to fully lit until the
-    // next frame supplies its own lighting.
-    _current_use_skinning = -1;
-    _current_checker_tile = -1.0f;
-    set_lighting(SceneLighting{});
-    set_use_skinning(false);
-    set_checker(0.0f, ::WHITE);
+    if (_library.ok())
+        _library.set_scene(scene);
 }
 
 void RaylibRenderer::reload_shaders_if_changed() const
 {
-    // Only a running lit shader can be swapped: without one the driver
-    // couldn't even compile the embedded copy.
-    if (!_lit || GetTime() < _next_shader_check)
+    if (!_library.ok())
         return;
-    _next_shader_check = GetTime() + kShaderCheckInterval;
-
-    if (!FileExists(lit_vertex_path.c_str()) || !FileExists(lit_fragment_path.c_str()))
-        return;
-    if (GetFileModTime(lit_vertex_path.c_str()) == _lit_vertex_mtime
-        && GetFileModTime(lit_fragment_path.c_str()) == _lit_fragment_mtime)
-        return;
-
-    Shader fresh{};
-    if (!compile_lit_from_files(fresh)) {
-        TraceLog(LOG_WARNING, "SHADER: hot reload failed, keeping the previous lit shader");
-        return;
-    }
-
-    // Every material still pointing at the old program moves to the new
-    // one before it's released.
-    Shader const old = _lit_shader;
-    for (auto const& [id, loaded] : _models) {
-        for (int i = 0; i < loaded.model.materialCount; ++i) {
-            if (loaded.model.materials[i].shader.id == old.id)
-                loaded.model.materials[i].shader = fresh;
+    _library.reload_if_changed([this](Shader const& old_shader, Shader const& new_shader) {
+        // Every model material still holding the old lit program moves to
+        // the new one before it's released.
+        for (auto const& [id, loaded] : _models) {
+            for (int i = 0; i < loaded.model.materialCount; ++i) {
+                if (loaded.model.materials[i].shader.id == old_shader.id)
+                    loaded.model.materials[i].shader = new_shader;
+            }
         }
-    }
-    adopt_lit_shader(fresh);
-    UnloadShader(old);
-    TraceLog(LOG_INFO, "SHADER: lit shader hot-reloaded");
+    });
 }
 
-void RaylibRenderer::set_use_skinning(bool skinning) const
+bool RaylibRenderer::ensure_shadow_target() const
 {
-    int const value = skinning ? 1 : 0;
-    if (!_lit || value == _current_use_skinning)
-        return;
-    SetShaderValue(_lit_shader, _lit_locs.use_skinning, &value, SHADER_UNIFORM_INT);
-    _current_use_skinning = value;
+    if (_shadow_target.id != 0)
+        return true;
+
+    // A depth-only render target (raylib's RenderTexture2D, with just the
+    // depth attachment set): its width/height still have to be filled in,
+    // BeginTextureMode sizes the viewport from them.
+    RenderTexture2D target{};
+    target.id = rlLoadFramebuffer();
+    target.texture.width = kShadowMapSize;
+    target.texture.height = kShadowMapSize;
+    if (target.id == 0)
+        return false;
+
+    rlEnableFramebuffer(target.id);
+    target.depth.id = rlLoadTextureDepth(kShadowMapSize, kShadowMapSize, false);
+    target.depth.width = kShadowMapSize;
+    target.depth.height = kShadowMapSize;
+    target.depth.format = 19; // DEPTH_COMPONENT_24BIT, as in raylib's own shadowmap example
+    target.depth.mipmaps = 1;
+    rlFramebufferAttach(target.id, target.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+    bool const complete = rlFramebufferComplete(target.id);
+    rlDisableFramebuffer();
+
+    if (!complete) {
+        TraceLog(LOG_WARNING, "SHADOWS: couldn't create the shadow map framebuffer — shadows off");
+        rlUnloadFramebuffer(target.id);
+        rlUnloadTexture(target.depth.id);
+        return false;
+    }
+    _shadow_target = target;
+    return true;
 }
 
-void RaylibRenderer::set_checker(float tile_size, ::Color checker_color) const
+bool RaylibRenderer::begin_shadow_pass(Vector3 focus, Vector3 light_direction, float area) const
 {
-    if (!_lit)
-        return;
-    // Plain surfaces (tile 0) are the common case: skip the upload when
-    // nothing changes.
-    if (tile_size != _current_checker_tile) {
-        SetShaderValue(_lit_shader, _lit_locs.checker_tile, &tile_size, SHADER_UNIFORM_FLOAT);
-        _current_checker_tile = tile_size;
-    }
-    if (tile_size > 0.0f) {
-        Vector4 const color = ColorNormalize(checker_color);
-        SetShaderValue(_lit_shader, _lit_locs.checker_color, &color, SHADER_UNIFORM_VEC4);
-    }
+    if (!_library.ok() || !_library.depth().ok || !ensure_shadow_target())
+        return false;
+
+    Vector3 const direction = Vector3Normalize(light_direction);
+    Camera3D light_camera{};
+    light_camera.target = focus;
+    light_camera.position = Vector3Subtract(focus, Vector3Scale(direction, kShadowCameraDistance));
+    // Any up vector not parallel to the light's direction.
+    light_camera.up = std::abs(direction.y) > 0.99f ? Vector3{ 0.0f, 0.0f, 1.0f } : Vector3{ 0.0f, 1.0f, 0.0f };
+    light_camera.fovy = area; // orthographic: the view's height, in world units
+    light_camera.projection = CAMERA_ORTHOGRAPHIC;
+
+    // The shadow map is bound for sampling during the main pass — not
+    // while it's being rendered into.
+    rlActiveTextureSlot(15);
+    rlDisableTexture();
+    rlActiveTextureSlot(0);
+
+    BeginTextureMode(_shadow_target);
+    ClearBackground(::WHITE);
+    rlSetClipPlanes(1.0, kShadowCameraDistance * 2.0);
+    BeginMode3D(light_camera);
+    _light_view_projection = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
+    _depth_pass = true;
+    return true;
 }
 
-void RaylibRenderer::set_lighting(SceneLighting const& lighting) const
+void RaylibRenderer::end_shadow_pass(SceneUniforms& scene, int shadow_light) const
 {
-    if (!_lit)
-        return;
+    EndMode3D();
+    EndTextureMode();
+    _depth_pass = false;
 
-    int directional[kMaxLights]{};
-    Vector3 color[kMaxLights]{};
-    Vector3 direction[kMaxLights]{};
-    Vector3 position[kMaxLights]{};
-    float range[kMaxLights]{};
-    int const count = static_cast<int>(std::min<std::size_t>(lighting.lights.size(), kMaxLights));
-    for (int i = 0; i < count; ++i) {
-        SceneLighting::Light const& light = lighting.lights[static_cast<std::size_t>(i)];
-        directional[i] = light.directional ? 1 : 0;
-        color[i] = light.color;
-        direction[i] = light.direction;
-        position[i] = light.position;
-        range[i] = light.range;
-    }
-
-    SetShaderValue(_lit_shader, _lit_locs.ambient, &lighting.ambient, SHADER_UNIFORM_VEC3);
-    SetShaderValue(_lit_shader, _lit_locs.light_count, &count, SHADER_UNIFORM_INT);
-    if (count > 0) {
-        SetShaderValueV(_lit_shader, _lit_locs.light_directional, directional, SHADER_UNIFORM_INT, count);
-        SetShaderValueV(_lit_shader, _lit_locs.light_color, color, SHADER_UNIFORM_VEC3, count);
-        SetShaderValueV(_lit_shader, _lit_locs.light_direction, direction, SHADER_UNIFORM_VEC3, count);
-        SetShaderValueV(_lit_shader, _lit_locs.light_position, position, SHADER_UNIFORM_VEC3, count);
-        SetShaderValueV(_lit_shader, _lit_locs.light_range, range, SHADER_UNIFORM_FLOAT, count);
-    }
+    scene.shadow_light = shadow_light;
+    scene.light_view_projection = _light_view_projection;
+    scene.shadow_map = _shadow_target.depth.id;
+    scene.shadow_texel = 1.0f / static_cast<float>(kShadowMapSize);
 }
 
 void RaylibRenderer::set_close_on_escape(bool enabled) const
@@ -635,41 +638,25 @@ void RaylibRenderer::set_close_on_escape(bool enabled) const
     SetExitKey(enabled ? KEY_ESCAPE : KEY_NULL);
 }
 
-void RaylibRenderer::draw_sphere(Vector3 center, float radius, ::Color color) const
+void RaylibRenderer::draw_sphere(Vector3 center, float radius, ::Color color, float specular,
+    components3d::Material const* material) const
 {
-    if (!_meshes_loaded)
-        return;
-
-    // DrawMesh takes the Material by value, but its maps array is shared
-    // — setting the color here is what this draw call uses. Safe: only
-    // ever called from the render thread, one draw at a time.
-    set_use_skinning(false);
-    set_checker(0.0f, ::WHITE);
-    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].color = color;
-    Matrix transform = MatrixMultiply(
+    Matrix const transform = MatrixMultiply(
         MatrixScale(radius, radius, radius),
         MatrixTranslate(center.x, center.y, center.z));
-    DrawMesh(_sphere_mesh, _mesh_material, transform);
+    draw_primitive(_sphere_mesh, transform, color, ::WHITE, 0.0f, specular, material);
 }
 
-void RaylibRenderer::draw_cube(Matrix const& transform, ::Color color) const
+void RaylibRenderer::draw_cube(Matrix const& transform, ::Color color, float specular,
+    components3d::Material const* material) const
 {
-    if (!_meshes_loaded)
-        return;
-    set_use_skinning(false);
-    set_checker(0.0f, ::WHITE);
-    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].color = color;
-    DrawMesh(_cube_mesh, _mesh_material, transform);
+    draw_primitive(_cube_mesh, transform, color, ::WHITE, 0.0f, specular, material);
 }
 
-void RaylibRenderer::draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size) const
+void RaylibRenderer::draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
+    float specular, components3d::Material const* material) const
 {
-    if (!_meshes_loaded)
-        return;
-    set_use_skinning(false);
-    set_checker(tile_size, checker_color);
-    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].color = color;
-    DrawMesh(_plane_mesh, _mesh_material, transform);
+    draw_primitive(_plane_mesh, transform, color, checker_color, tile_size, specular, material);
 }
 
 void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
@@ -689,14 +676,16 @@ void RaylibRenderer::close_window()
         UnloadMesh(_cube_mesh);
         UnloadMesh(_plane_mesh);
         // Not UnloadMaterial: it would also unload the material's shader
-        // (the lit one), which is released just below — once.
+        // (a ShaderLibrary one), which the library releases itself — once.
         MemFree(_mesh_material.maps);
         _meshes_loaded = false;
     }
-    if (_lit) {
-        UnloadShader(_lit_shader);
-        _lit = false;
+    if (_shadow_target.id != 0) {
+        rlUnloadTexture(_shadow_target.depth.id);
+        rlUnloadFramebuffer(_shadow_target.id);
+        _shadow_target = RenderTexture2D{};
     }
+    _library.shutdown();
     CloseAudioDevice();
     CloseWindow();
 }

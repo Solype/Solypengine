@@ -1,8 +1,6 @@
 #include "graphics/AssetStore.hpp"
 #include "graphics/RenderId.hpp"
 #include <utility>
-#include <sstream>
-#include <typeinfo>
 
 namespace assets {
 
@@ -83,37 +81,6 @@ const std::string& ModelAsset::get_path() const
     return _path;
 }
 
-template <typename T, typename... Args>
-renderer::AssetId AssetStore::register_asset(Args&&... args)
-{
-    // Create a unique key based on the type and all args
-    std::ostringstream oss;
-    oss << typeid(T).name();
-    ((oss << "|" << args), ...); // fold expression C++17
-
-    std::string key = oss.str();
-
-    auto it = _keyToId.find(key);
-    if (it != _keyToId.end())
-        return it->second;
-
-    renderer::AssetId id(_nextId++);
-    _assets.emplace(id, T(std::forward<Args>(args)...));
-    _keyToId.emplace(std::move(key), id);
-    _pending.push_back(id);
-    return id;
-}
-
-template <typename T>
-const T* AssetStore::get(renderer::AssetId id) const
-{
-    auto it = _assets.find(id);
-    if (it == _assets.end())
-        return nullptr;
-
-    return std::get_if<T>(&it->second);
-}
-
 void AssetStore::unregister_asset(renderer::AssetId id)
 {
     auto it = _assets.find(id);
@@ -166,23 +133,5 @@ std::vector<std::pair<renderer::AssetId, AssetVariant>> AssetStore::take_pending
     _pending.clear();
     return result;
 }
-
-// --- Explicit instanciation : only the usable types ---
-// (necessary because register_asset/get are templates defined in a .cpp)
-
-template renderer::AssetId AssetStore::register_asset<TextureAsset>(const std::string&);
-template renderer::AssetId AssetStore::register_asset<FontAsset>(const std::string&);
-template renderer::AssetId AssetStore::register_asset<SoundAsset>(const std::string&);
-template renderer::AssetId AssetStore::register_asset<MusicAsset>(const std::string&);
-template renderer::AssetId AssetStore::register_asset<ShaderAsset>(const std::string&, const std::string&);
-template renderer::AssetId AssetStore::register_asset<ModelAsset>(const std::string&);
-
-template const TextureAsset* AssetStore::get<TextureAsset>(renderer::AssetId) const;
-template const FontAsset* AssetStore::get<FontAsset>(renderer::AssetId) const;
-template const SoundAsset* AssetStore::get<SoundAsset>(renderer::AssetId) const;
-template const MusicAsset* AssetStore::get<MusicAsset>(renderer::AssetId) const;
-template const ShaderAsset* AssetStore::get<ShaderAsset>(renderer::AssetId) const;
-template const ModelAsset* AssetStore::get<ModelAsset>(renderer::AssetId) const;
-
 
 } // namespace assets

@@ -6,6 +6,7 @@
 #include "components/GlobalTransform.hpp"
 #include "raylib.h"
 #include "raymath.h"
+#include "rlgl.h"
 #include <algorithm>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -196,6 +197,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     ::Camera3D camera3d{};
     Vector3 camera_look_at{ 0.0f, 0.0f, 0.0f };
 
+    float near_plane = 0.5f;
+    float far_plane = 1500.0f;
     for (auto [entity, cam] : sys_con.query<components3d::Camera>())
     {
         if (!cam.active) {
@@ -208,11 +211,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         }
 
         // Gameplay-to-render mapping for the whole 3D pass: gameplay's
-        // (x, y) ground-plane axes — the only two anything currently
-        // sets, every native 2d/physics system leaves z at 0 — become the
-        // render world's (x, z) ground plane; render Y is "height above
-        // the ground," a purely visual convention (see Cuboid/Sphere3D
-        // below), never read from gameplay data.
+        // (x, y) ground-plane axes become the render world's (x, z) ground
+        // plane, and gameplay z (altitude) becomes render Y (up).
         Vec3 pos = global->get_position();
         Vector3 look_at{ pos.x, 0.0f, pos.y };
         camera_look_at = look_at;
@@ -221,35 +221,48 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // currently FACING (its own rotation — typically copied from
         // whatever it's chasing, e.g. CameraFollowSystem), not a fixed
         // world direction, so the camera swings around behind the player
-        // as they turn to aim instead of always looking the same way.
+        // as they turn.
         //
         // matrix[1] is the entity's local +Y axis after rotation, already
         // scaled (same trick MovementSystem/CollisionSystem use for their
         // own axis extraction) — normalizing removes the scale. Whoever
         // sets this rotation (e.g. bullethell's PlayerControlSystem)
         // builds it as angleAxis(atan2(aim.y, aim.x) + 90°, {0,0,1}),
-        // which puts the facing/aim direction at -matrix[1] in gameplay
-        // (x, y) space — negated here to turn it back into "forward."
+        // which puts the facing direction at -matrix[1] in gameplay (x, y)
+        // space — negated here to turn it back into "forward".
         glm::vec2 gameplay_forward = -glm::normalize(glm::vec2(global->matrix[1]));
         Vector3 forward{ gameplay_forward.x, 0.0f, gameplay_forward.y };
 
+        // Orbit: `distance` away, raised `pitch` above the horizon.
+        float const pitch = glm::radians(std::clamp(cam.pitch, -89.0f, 89.0f));
+        float const back = std::cos(pitch) * cam.distance;
         camera3d.position = {
-            look_at.x - forward.x * cam.back_distance,
-            cam.height,
-            look_at.z - forward.z * cam.back_distance
+            look_at.x - forward.x * back,
+            look_at.y + std::sin(pitch) * cam.distance,
+            look_at.z - forward.z * back
         };
         camera3d.target = look_at;
         camera3d.up = { 0.0f, 1.0f, 0.0f };
         camera3d.fovy = cam.fov;
         camera3d.projection = CAMERA_PERSPECTIVE;
+        near_plane = cam.near_plane;
+        far_plane = cam.far_plane;
         has_active_camera3d = true;
         break;
     }
 
     if (has_active_camera3d) {
+        auto environment_resource = sys_con.resource<Environment>();
+        // A copy, taken under the resource's lock (held for the whole
+        // expression by the LockedAccess temporary).
+        Environment const environment = environment_resource.is_valid()
+            ? *environment_resource.operator->().operator->()
+            : Environment{};
+
         // --- Lights --- (render space; see components3d::Light)
-        RaylibRenderer::SceneLighting lighting;
-        lighting.ambient = { 0.0f, 0.0f, 0.0f };
+        SceneUniforms scene;
+        scene.ambient = { 0.0f, 0.0f, 0.0f };
+        int shadow_light = -1; // the first directional light casts shadows
         bool any_light = false;
         for (auto [entity, light] : sys_con.query<components3d::Light>())
         {
@@ -259,43 +272,89 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 light.color.g() * light.intensity,
                 light.color.b() * light.intensity };
 
-            switch (light.type) {
-                case components3d::Light::Type::Ambient:
-                    lighting.ambient = Vector3Add(lighting.ambient, color);
-                    break;
-                case components3d::Light::Type::Directional:
-                    lighting.lights.push_back({ true, color, { light.direction.x, light.direction.z, light.direction.y }, {}, 0.0f });
-                    break;
-                case components3d::Light::Type::Point: {
-                    auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-                    if (!global)
-                        break;
-                    Vec3 const pos = global->get_position();
-                    lighting.lights.push_back({ false, color, {}, { pos.x, pos.z, pos.y }, light.range });
-                    break;
-                }
+            if (light.type == components3d::Light::Type::Ambient) {
+                scene.ambient = Vector3Add(scene.ambient, color);
+                continue;
             }
+            if (scene.lights.size() >= static_cast<std::size_t>(SceneUniforms::kMaxLights))
+                continue;
+
+            // `direction` is in the entity's own space: turn it by the
+            // entity's rotation (if it has one), then map it to render axes.
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            glm::vec3 direction = light.direction;
+            if (global)
+                direction = glm::mat3(global->matrix) * direction;
+            if (glm::length(direction) > 1e-6f)
+                direction = glm::normalize(direction);
+
+            SceneUniforms::Light out;
+            out.color = color;
+            out.direction = { direction.x, direction.z, direction.y };
+            out.range = light.range;
+            if (global) {
+                Vec3 const pos = global->get_position();
+                out.position = { pos.x, pos.z, pos.y };
+            }
+
+            switch (light.type) {
+                case components3d::Light::Type::Directional:
+                    out.type = SceneUniforms::LightType::Directional;
+                    if (shadow_light < 0)
+                        shadow_light = static_cast<int>(scene.lights.size());
+                    break;
+                case components3d::Light::Type::Point:
+                    if (!global)
+                        continue;
+                    out.type = SceneUniforms::LightType::Point;
+                    break;
+                case components3d::Light::Type::Spot:
+                    if (!global)
+                        continue;
+                    out.type = SceneUniforms::LightType::Spot;
+                    out.inner_cos = std::cos(glm::radians(light.inner_angle));
+                    out.outer_cos = std::cos(glm::radians(std::max(light.outer_angle, light.inner_angle + 0.1f)));
+                    break;
+                case components3d::Light::Type::Ambient:
+                    break;
+            }
+            scene.lights.push_back(out);
         }
         // No lights at all: fully lit, i.e. exactly what an unlit scene
         // looked like.
         if (!any_light)
-            lighting.ambient = { 1.0f, 1.0f, 1.0f };
-        _renderer.set_lighting(lighting);
+            scene.ambient = { 1.0f, 1.0f, 1.0f };
 
-        BeginMode3D(camera3d);
+        scene.view_position = camera3d.position;
+        scene.time = static_cast<float>(GetTime());
+        scene.specular_strength = any_light ? environment.specular_strength : 0.0f;
+        scene.shininess = environment.shininess;
+        scene.fog = environment.fog;
+        scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };
+        scene.fog_start = environment.fog_start;
+        scene.fog_end = environment.fog_end;
 
-        // --- Planes --- (floors)
-        for (auto [entity, plane] : sys_con.query<components3d::Plane>())
-        {
-            if (!is_visible(entity)) {
-                continue;
-            }
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
+        // --- The world ---
+        // Drawn twice when shadows are on: into the shadow map (depth only,
+        // nothing outside the shadow area, no floors — they only receive),
+        // then for real. Entities with a custom Material are held back in
+        // the real pass and drawn last, grouped by shader, so the GPU
+        // switches programs once per shader rather than once per entity.
+        struct CustomDraw {
+            std::size_t shader;
+            int kind; // 0 plane, 1 cuboid, 2 sphere, 3 mesh
+            ecs::entity entity;
+        };
+        std::vector<CustomDraw> custom_draws;
 
-            Vec3 const pos = global->get_position();
+        auto material_of = [&sys_con](ecs::entity entity) -> components3d::Material const* {
+            auto &material = sys_con.get<components3d::Material>(entity);
+            return (material && material->shader.value() != 0) ? &*material : nullptr;
+        };
+
+        auto draw_plane = [&](ecs::entity entity, components3d::Plane const& plane, ecs::GlobalTransform const& global,
+            components3d::Material const* material) {
+            Vec3 const pos = global.get_position();
             // Infinite: recentered under what the camera looks at. The
             // checkerboard is computed in world space, so it doesn't move
             // with it.
@@ -306,60 +365,29 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 MatrixScale(plane.size.x, 1.0f, plane.size.y),
                 MatrixTranslate(center.x, center.y, center.z));
             _renderer.draw_plane(transform, to_raylib_color(plane.color),
-                to_raylib_color(plane.checker_color), plane.tile_size);
-        }
-
-        // --- Cuboids ---
-        for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>())
-        {
-            if (!is_visible(entity)) {
-                continue;
-            }
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
-
-            _renderer.draw_cube(cuboid_render_matrix(*global, cuboid), to_raylib_color(cuboid.color));
-
-            Vec3 const pos = global->get_position();
-            if (pos.z > 0.5f) {
-                Vec3 const scale = global->get_scale();
-                draw_ground_shadow(pos, std::max(cuboid.size.x * scale.x, cuboid.size.z * scale.y) * 0.6f);
-            }
-        }
-
-        for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>())
-        {
-            if (!is_visible(entity)) {
-                continue;
-            }
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
-
-            Vec3 pos = global->get_position();
-            Vec3 scale = global->get_scale();
-            float radius = sphere.radius * (scale.x + scale.y + scale.z) / 3.0f;
-            Vector3 draw_pos{ pos.x, radius + pos.z, pos.y };
-
-            _renderer.draw_sphere(draw_pos, radius, to_raylib_color(sphere.color));
-
-            if (pos.z > 0.5f)
-                draw_ground_shadow(pos, radius);
-        }
-
-        for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>())
-        {
-            if (!is_visible(entity)) {
-                continue;
-            }
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
-
+                to_raylib_color(plane.checker_color), plane.tile_size, plane.specular, material);
+            (void)entity;
+        };
+        auto draw_cuboid = [&](components3d::Cuboid const& cuboid, ecs::GlobalTransform const& global,
+            components3d::Material const* material) {
+            _renderer.draw_cube(cuboid_render_matrix(global, cuboid), to_raylib_color(cuboid.color), cuboid.specular, material);
+        };
+        auto sphere_radius = [](components3d::Sphere3D const& sphere, ecs::GlobalTransform const& global) {
+            Vec3 const scale = global.get_scale();
+            return sphere.radius * (scale.x + scale.y + scale.z) / 3.0f;
+        };
+        auto draw_sphere = [&](components3d::Sphere3D const& sphere, ecs::GlobalTransform const& global,
+            components3d::Material const* material) {
+            // Resting on the entity's position, lifted along its own up
+            // axis — like a Cuboid, it turns around its base, so a rolling
+            // ball (whose physics offset turns with it) stays put.
+            float const radius = sphere_radius(sphere, global);
+            glm::vec3 const up = glm::normalize(glm::vec3(global.matrix[2]));
+            Vec3 const pos = global.get_position() + up * radius;
+            _renderer.draw_sphere({ pos.x, pos.z, pos.y }, radius, to_raylib_color(sphere.color), sphere.specular, material);
+        };
+        auto draw_mesh = [&](ecs::entity entity, components3d::MeshRenderer const& mesh, ecs::GlobalTransform const& global,
+            components3d::Material const* material) {
             int clip = -1;
             float time = 0.0f;
             bool looping = true;
@@ -368,19 +396,119 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 time = anim->time;
                 looping = anim->looping;
             }
+            _renderer.draw_model(mesh.model, mesh_render_matrix(global, mesh),
+                to_raylib_color(mesh.tint), clip, time, looping, mesh.specular, material);
+        };
 
-            _renderer.draw_model(mesh.model, mesh_render_matrix(*global, mesh),
-                to_raylib_color(mesh.tint), clip, time, looping);
+        auto draw_world = [&](bool shadow_pass) {
+            // Shadow pass: skip what's outside the shadow area anyway.
+            float const shadow_reach = environment.shadow_area * 0.75f;
+            auto outside_shadow_area = [&](Vec3 const& pos) {
+                float const dx = pos.x - camera_look_at.x;
+                float const dz = pos.y - camera_look_at.z;
+                return dx * dx + dz * dz > shadow_reach * shadow_reach;
+            };
+            auto defer = [&](ecs::entity entity, components3d::Material const* material, int kind) {
+                if (shadow_pass || material == nullptr)
+                    return false;
+                custom_draws.push_back({ material->shader.value(), kind, entity });
+                return true;
+            };
 
-            Vec3 pos = global->get_position();
-            if (pos.z > 0.5f) {
-                Vec3 scale = global->get_scale();
-                float radius = _renderer.model_radius(mesh.model) * mesh.scale * std::max(scale.x, scale.y);
-                draw_ground_shadow(pos, radius);
+            if (!shadow_pass) {
+                for (auto [entity, plane] : sys_con.query<components3d::Plane>()) {
+                    auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                    if (!is_visible(entity) || !global)
+                        continue;
+                    components3d::Material const* material = material_of(entity);
+                    if (!defer(entity, material, 0))
+                        draw_plane(entity, plane, *global, material);
+                }
+            }
+            for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!is_visible(entity) || !global || (shadow_pass && outside_shadow_area(global->get_position())))
+                    continue;
+                components3d::Material const* material = material_of(entity);
+                if (!defer(entity, material, 1))
+                    draw_cuboid(cuboid, *global, material);
+            }
+            for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!is_visible(entity) || !global || (shadow_pass && outside_shadow_area(global->get_position())))
+                    continue;
+                components3d::Material const* material = material_of(entity);
+                if (!defer(entity, material, 2))
+                    draw_sphere(sphere, *global, material);
+            }
+            for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!is_visible(entity) || !global || (shadow_pass && outside_shadow_area(global->get_position())))
+                    continue;
+                components3d::Material const* material = material_of(entity);
+                if (!defer(entity, material, 3))
+                    draw_mesh(entity, mesh, *global, material);
+            }
+        };
+
+        bool real_shadows = false;
+        if (environment.shadows && shadow_light >= 0
+            && _renderer.begin_shadow_pass(camera_look_at, scene.lights[static_cast<std::size_t>(shadow_light)].direction,
+                environment.shadow_area)) {
+            draw_world(true);
+            _renderer.end_shadow_pass(scene, shadow_light);
+            real_shadows = true;
+        }
+        _renderer.set_scene(scene);
+
+        rlSetClipPlanes(near_plane, far_plane);
+        BeginMode3D(camera3d);
+        draw_world(false);
+
+        std::stable_sort(custom_draws.begin(), custom_draws.end(),
+            [](CustomDraw const& a, CustomDraw const& b) { return a.shader < b.shader; });
+        for (CustomDraw const& draw : custom_draws) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(draw.entity);
+            components3d::Material const* material = material_of(draw.entity);
+            if (!global || material == nullptr)
+                continue;
+            switch (draw.kind) {
+                case 0: if (auto &c = sys_con.get<components3d::Plane>(draw.entity)) draw_plane(draw.entity, *c, *global, material); break;
+                case 1: if (auto &c = sys_con.get<components3d::Cuboid>(draw.entity)) draw_cuboid(*c, *global, material); break;
+                case 2: if (auto &c = sys_con.get<components3d::Sphere3D>(draw.entity)) draw_sphere(*c, *global, material); break;
+                case 3: if (auto &c = sys_con.get<components3d::MeshRenderer>(draw.entity)) draw_mesh(draw.entity, *c, *global, material); break;
+                default: break;
+            }
+        }
+
+        // Blob shadows under anything off the ground — only a stand-in for
+        // when real shadows aren't being rendered.
+        if (!real_shadows) {
+            for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!is_visible(entity) || !global || global->get_position().z <= 0.5f)
+                    continue;
+                Vec3 const scale = global->get_scale();
+                draw_ground_shadow(global->get_position(), std::max(cuboid.size.x * scale.x, cuboid.size.z * scale.y) * 0.6f);
+            }
+            for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!is_visible(entity) || !global || global->get_position().z <= 0.5f)
+                    continue;
+                draw_ground_shadow(global->get_position(), sphere_radius(sphere, *global));
+            }
+            for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!is_visible(entity) || !global || global->get_position().z <= 0.5f)
+                    continue;
+                Vec3 const scale = global->get_scale();
+                draw_ground_shadow(global->get_position(),
+                    _renderer.model_radius(mesh.model) * mesh.scale * std::max(scale.x, scale.y));
             }
         }
 
         EndMode3D();
+        rlSetClipPlanes(RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
     }
 
     // A Camera2D only drives a 2D world when no 3D camera took over.

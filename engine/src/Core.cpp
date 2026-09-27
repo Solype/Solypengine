@@ -18,6 +18,7 @@
 #include "ecs/Registry.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
+#include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
@@ -124,6 +125,7 @@ void Core::register_native_components()
     _reg.register_component<components3d::SkeletalAnimation>();
     _reg.register_component<components3d::Light>();
     _reg.register_component<components3d::Plane>();
+    _reg.register_component<components3d::Material>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<physics::Collider2D>();
@@ -135,6 +137,7 @@ void Core::register_native_components()
 void Core::register_native_resources()
 {
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
+    _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<ecs::EngineState>();
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();

@@ -89,12 +89,7 @@ void DemoGame::on_init(ecs::registry& reg)
     auto &music = reg.emplace_component<audio::MusicSource>(music_entity);
     auto store = reg.resource<assets::AssetStore>();
     if (store.is_valid()) {
-        // register_asset<T>(Args&&...) is a .cpp-only template, explicitly
-        // instantiated only for `const std::string&` — a raw string
-        // literal deduces a different (never-instantiated) Args and fails
-        // to link, so go through an actual const std::string.
-        const std::string music_path = "./games/grand_project-wonders-of-the-earth-550792.mp3";
-        music.music = store->register_asset<assets::MusicAsset>(music_path);
+        music.music = store->register_asset<assets::MusicAsset>("./games/grand_project-wonders-of-the-earth-550792.mp3");
     }
     music.looping = true;
     music.play_requested = true;

@@ -3,6 +3,8 @@
 #include "graphics/IRenderer.hpp"
 #include "graphics/AssetStore.hpp"
 #include "graphics/WindowInfo.hpp"
+#include "graphics/components3d.hpp"
+#include "graphics/raylibrenderer/ShaderLibrary.hpp"
 #include "ecs/ISystem.hpp"
 #include <raylib.h>
 #include <unordered_map>
@@ -46,54 +48,57 @@ public:
     void close_window();
     bool should_close() const;
 
+    // --- 3D drawing ---
+    // Every draw below uses the lit shader, or `material`'s shader when
+    // one is given (falling back to lit if it isn't usable) — or, between
+    // begin_shadow_pass and end_shadow_pass, the depth-only one.
+
     // Draws model asset `id` with `transform` (render space, already
     // including the entity's placement). With clip >= 0 and a skinned
-    // model, first poses it at that animation clip's frame for `time`
-    // seconds (looping or clamped) — every entity gets its own pose even
-    // though they all share the one loaded Model, since it's re-posed
-    // right before each draw. clip < 0 draws the bind pose.
-    void draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping) const;
+    // model, poses it at that animation clip's frame for `time` seconds
+    // (looping or clamped) — every entity gets its own pose even though
+    // they all share the one loaded Model, since it's re-posed right
+    // before each draw. clip < 0 draws the bind pose.
+    void draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
+        float specular = 1.0f, components3d::Material const* material = nullptr) const;
 
     // Half the model's footprint on the ground plane (model space, before
     // any scaling) — 0 if it isn't loaded (yet). For blob shadows.
     float model_radius(AssetId id) const;
 
-    // Draws _sphere_mesh (uploaded to the GPU once, in init_window)
-    // scaled/translated into place, instead of raylib's DrawSphere —
-    // which re-tessellates 16x16 rings/slices on the CPU, with a sin/cos
-    // per vertex, into the immediate-mode batch every single call.
-    // Measured at 500 spheres: 34.5ms/frame for DrawSphere vs 1.8ms here.
-    void draw_sphere(Vector3 center, float radius, ::Color color) const;
-
-    // A unit cube (centered, 1x1x1) / unit ground plane (centered, 1x1,
-    // lying in XZ facing +Y) with `transform` applied — both GPU-resident
-    // meshes, like the sphere, so they go through the same lit shader.
+    // GPU-resident unit meshes (a radius-1 sphere; a centered 1x1x1 cube;
+    // a centered 1x1 ground plane lying in XZ, facing +Y) drawn with
+    // `transform`/placement. Uploaded once in init_window, instead of
+    // raylib's DrawSphere & co. re-tessellating on the CPU every call
+    // (measured at 500 spheres: 34.5ms/frame for DrawSphere vs 1.8ms).
     // tile_size > 0 on the plane paints a world-space checkerboard.
-    void draw_cube(Matrix const& transform, ::Color color) const;
-    void draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size) const;
+    // `specular` scales the scene's highlights on that surface (0 = matte).
+    void draw_sphere(Vector3 center, float radius, ::Color color, float specular = 1.0f,
+        components3d::Material const* material = nullptr) const;
+    void draw_cube(Matrix const& transform, ::Color color, float specular = 1.0f,
+        components3d::Material const* material = nullptr) const;
+    void draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
+        float specular = 0.0f, components3d::Material const* material = nullptr) const;
 
-    // This frame's lights, in render space, as RaylibRenderSystem gathers
-    // them from components3d::Light. Uploaded once per frame, before any
-    // 3D draw.
-    static constexpr int kMaxLights = 8;
-    struct SceneLighting {
-        struct Light {
-            bool directional = true;
-            Vector3 color{};        // already multiplied by intensity
-            Vector3 direction{};    // directional: direction the rays travel
-            Vector3 position{};     // point
-            float range = 0.0f;     // point
-        };
-        Vector3 ambient{ 1.0f, 1.0f, 1.0f };
-        std::vector<Light> lights; // at most kMaxLights used
-    };
-    void set_lighting(SceneLighting const& lighting) const;
+    // This frame's lights, camera position, fog, time and shadow map, for
+    // every shader. Call once per frame, after the shadow pass (it fills
+    // in the shadow part) and before the main 3D pass.
+    void set_scene(SceneUniforms const& scene) const;
 
-    // Recompiles the lit shader if its files changed on disk since they
-    // were last loaded (checked at most twice a second) and swaps it in
-    // everywhere; on a compile error, keeps the running one. Called once
-    // per frame by the render system. In Debug builds the files are the
-    // source tree's graphics/shaders/, so saving one there is enough.
+    // Renders depth from `light_direction` (render space) into the shadow
+    // map, over `area` world units centered on `focus`: call it, draw
+    // everything that should cast a shadow with the draw_* functions
+    // above, then end_shadow_pass. False (nothing to end) if shadows
+    // can't be rendered.
+    bool begin_shadow_pass(Vector3 focus, Vector3 light_direction, float area) const;
+    // `shadow_light`: index of the casting light in scene.lights.
+    void end_shadow_pass(SceneUniforms& scene, int shadow_light) const;
+
+    // Recompiles any shader whose files changed on disk (checked at most
+    // twice a second) and swaps it in everywhere; on a compile error,
+    // keeps the running one. Called once per frame by the render system.
+    // In Debug builds the engine's shader files are the source tree's
+    // graphics/shaders/, so saving one there is enough.
     void reload_shaders_if_changed() const;
 
 private:
@@ -121,61 +126,30 @@ private:
     void unload_all();
     void load_model(AssetId id, std::string const& path);
 
+    // The program a draw should use (see the 3D drawing section above);
+    // nullptr: skip the draw (shadow pass without a depth shader).
+    ShaderLibrary::Program* program_for(components3d::Material const* material) const;
+    void draw_primitive(Mesh const& mesh, Matrix const& transform, ::Color color, ::Color checker_color,
+        float tile_size, float specular, components3d::Material const* material) const;
+    bool ensure_shadow_target() const;
+
     // GPU resources, so they can only exist while the window (and its GL
-    // context) does: created in init_window, released in close_window.
-    // mutable because init_window is const, like the rest of this
-    // class's lifecycle hooks the render systems reach through a const
-    // reference.
+    // context) does: created in init_window (the shadow map on first use),
+    // released in close_window. mutable because init_window and the draw
+    // calls are const, like the rest of this class's hooks the render
+    // systems reach through a const reference.
     mutable Mesh _sphere_mesh{};
     mutable Mesh _cube_mesh{};
     mutable Mesh _plane_mesh{};
     mutable Material _mesh_material{};
+    mutable Shader _default_shader{};
     mutable bool _meshes_loaded = false;
 
-    // The one shader every 3D thing is drawn with (primitives, planes,
-    // every material of every loaded model): diffuse lighting from
-    // SceneLighting, optional world-space checkerboard, and GPU skinning
-    // (bone matrices applied in the vertex shader, so posing a model costs
-    // one matrix per bone instead of re-skinning every vertex on the CPU).
-    // If it fails to compile, _lit stays false: everything falls back to
-    // raylib's default (unlit) shader and skinned models to CPU skinning.
-    mutable Shader _lit_shader{};
-    mutable bool _lit = false;
+    mutable ShaderLibrary _library;
 
-    // Uniform locations in _lit_shader, and the last values set for the
-    // per-draw ones, so a draw only touches them when they change.
-    struct LitUniforms {
-        int use_skinning = -1;
-        int checker_tile = -1;
-        int checker_color = -1;
-        int ambient = -1;
-        int light_count = -1;
-        int light_directional = -1;
-        int light_color = -1;
-        int light_direction = -1;
-        int light_position = -1;
-        int light_range = -1;
-    };
-    mutable LitUniforms _lit_locs{};
-    mutable int _current_use_skinning = -1;
-    mutable float _current_checker_tile = -1.0f;
-
-    // Per-draw uniforms (no-ops without _lit).
-    void set_use_skinning(bool skinning) const;
-    void set_checker(float tile_size, ::Color checker_color) const;
-
-    // Compiles lit.vs/lit.fs from the shader directory; false (with a log
-    // line) if a file is missing or doesn't compile.
-    bool compile_lit_from_files(Shader &out) const;
-    // Makes `shader` the lit shader: uniform locations, the primitives'
-    // material, and a reset of the per-draw uniform caches.
-    void adopt_lit_shader(Shader shader) const;
-
-    // Hot reload bookkeeping: the files' modification times as of their
-    // last load, and when to look at them next.
-    mutable long _lit_vertex_mtime = 0;
-    mutable long _lit_fragment_mtime = 0;
-    mutable double _next_shader_check = 0.0;
+    mutable RenderTexture2D _shadow_target{};
+    mutable Matrix _light_view_projection{};
+    mutable bool _depth_pass = false;
 
     std::unordered_map<AssetId, LoadedModel> _models;
 
@@ -183,7 +157,6 @@ private:
     std::unordered_map<AssetId, Font> _fonts;
     std::unordered_map<AssetId, Sound> _sounds;
     std::unordered_map<AssetId, Music> _musics;
-    std::unordered_map<AssetId, Shader> _shaders;
 };
 
 } // namespace renderer

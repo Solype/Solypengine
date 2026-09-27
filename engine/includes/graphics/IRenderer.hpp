@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ecs/ISystem.hpp"
-#include "graphics/AssetStore.hpp"
 #include <glm/glm.hpp>
 #include <memory>
 
