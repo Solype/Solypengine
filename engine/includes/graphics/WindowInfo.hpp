@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graphics/Color.hpp"
 #include <string>
 
 namespace renderer {
@@ -25,6 +26,10 @@ struct WindowInfo {
     // use Escape themselves (pause menu) turn it off. Applied once, at
     // window creation.
     bool close_on_escape = true;
+
+    // What each frame is cleared to before anything is drawn — the sky,
+    // in a 3D scene.
+    Color clear_color = Color::Black;
 };
 
 }

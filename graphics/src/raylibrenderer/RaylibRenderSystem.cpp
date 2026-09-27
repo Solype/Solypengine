@@ -5,9 +5,8 @@
 #include "components/components2d.hpp"
 #include "components/GlobalTransform.hpp"
 #include "raylib.h"
-#include "rlgl.h"
+#include "raymath.h"
 #include <algorithm>
-#include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace renderer {
@@ -77,11 +76,11 @@ inline Matrix to_raylib_matrix(glm::mat4 const& g)
     return r;
 }
 
-// Full render-space model matrix for a MeshRenderer: the entity's
-// placement (same gameplay-to-render mapping as the rest of the 3D pass,
-// applied to the whole transform rather than just position+yaw), times the
-// component's own model-space import fix-up.
-inline Matrix mesh_render_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
+// An entity's placement in render space: the gameplay-to-render mapping
+// (see the 3D camera below) applied to its whole GlobalTransform —
+// position with z (altitude) becoming render y, rotation re-expressed in
+// render axes, scale with y/z swapped.
+inline glm::mat4 entity_render_matrix(ecs::GlobalTransform const& global)
 {
     Vec3 const scale = global.get_scale();
     Vec3 const safe_scale = glm::max(scale, Vec3{1e-6f});
@@ -93,23 +92,38 @@ inline Matrix mesh_render_matrix(ecs::GlobalTransform const& global, components3
     // Swaps y and z: gameplay (x, y, z = altitude) <-> render (x, y = up,
     // z). Its own inverse, so conjugating by it re-expresses a gameplay
     // rotation in render axes — a yaw around gameplay Z becomes a yaw
-    // around render Y (sign flipped, since the swap flips handedness —
-    // same as the Cuboid path's negated angle).
+    // around render Y (sign flipped, since the swap flips handedness).
     glm::mat3 const swap(1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f, 0.0f);
     glm::mat3 const render_rotation = swap * rotation * swap;
 
     Vec3 const pos = global.get_position();
     glm::mat4 entity = glm::translate(glm::mat4(1.0f), glm::vec3(pos.x, pos.z, pos.y));
     entity *= glm::mat4(render_rotation);
-    entity = glm::scale(entity, glm::vec3(scale.x, scale.z, scale.y));
+    return glm::scale(entity, glm::vec3(scale.x, scale.z, scale.y));
+}
 
+// A MeshRenderer: the entity's placement, times the component's own
+// model-space import fix-up.
+inline Matrix mesh_render_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
+{
     glm::mat4 fixup = glm::translate(glm::mat4(1.0f), mesh.offset);
     fixup = glm::rotate(fixup, glm::radians(mesh.rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
     fixup = glm::rotate(fixup, glm::radians(mesh.rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
     fixup = glm::rotate(fixup, glm::radians(mesh.rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
     fixup = glm::scale(fixup, glm::vec3(mesh.scale));
 
-    return to_raylib_matrix(entity * fixup);
+    return to_raylib_matrix(entity_render_matrix(global) * fixup);
+}
+
+// A Cuboid: the renderer's unit cube (centered on its origin) scaled to
+// size, then lifted by half its height so its bottom face sits on the
+// entity's own position — all before the entity's placement, so the box
+// turns around its base, like a standing object.
+inline Matrix cuboid_render_matrix(ecs::GlobalTransform const& global, components3d::Cuboid const& cuboid)
+{
+    glm::mat4 m = glm::scale(entity_render_matrix(global), cuboid.size);
+    m = glm::translate(m, glm::vec3(0.0f, 0.5f, 0.0f));
+    return to_raylib_matrix(m);
 }
 
 // A flat dark disc on the ground under something in the air, so its
@@ -125,8 +139,9 @@ inline void draw_ground_shadow(Vec3 const& gameplay_pos, float radius)
 
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
+    _renderer.reload_shaders_if_changed();
+
     BeginDrawing();
-    ClearBackground(::BLACK);
 
     auto is_visible = [&sys_con](ecs::entity entity) {
         auto &vis = sys_con.get<components2d::Visibility>(entity);
@@ -142,6 +157,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     ::Camera2D camera{};
 
     auto window_info = sys_con.resource<WindowInfo>();
+    ClearBackground(window_info.is_valid() ? to_raylib_color(window_info->clear_color) : ::BLACK);
 
     if (window_info.is_valid() && _applied_cursor_mode != window_info->cursor_mode) {
         _renderer.set_cursor_mode(window_info->cursor_mode);
@@ -178,6 +194,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // them in anymore.
     bool has_active_camera3d = false;
     ::Camera3D camera3d{};
+    Vector3 camera_look_at{ 0.0f, 0.0f, 0.0f };
 
     for (auto [entity, cam] : sys_con.query<components3d::Camera>())
     {
@@ -198,6 +215,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // below), never read from gameplay data.
         Vec3 pos = global->get_position();
         Vector3 look_at{ pos.x, 0.0f, pos.y };
+        camera_look_at = look_at;
 
         // Third-person: pulled back behind wherever this entity is
         // currently FACING (its own rotation — typically copied from
@@ -229,9 +247,69 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     }
 
     if (has_active_camera3d) {
-        BeginMode3D(camera3d);
-        DrawGrid(64, 20.0f);
+        // --- Lights --- (render space; see components3d::Light)
+        RaylibRenderer::SceneLighting lighting;
+        lighting.ambient = { 0.0f, 0.0f, 0.0f };
+        bool any_light = false;
+        for (auto [entity, light] : sys_con.query<components3d::Light>())
+        {
+            any_light = true;
+            Vector3 const color{
+                light.color.r() * light.intensity,
+                light.color.g() * light.intensity,
+                light.color.b() * light.intensity };
 
+            switch (light.type) {
+                case components3d::Light::Type::Ambient:
+                    lighting.ambient = Vector3Add(lighting.ambient, color);
+                    break;
+                case components3d::Light::Type::Directional:
+                    lighting.lights.push_back({ true, color, { light.direction.x, light.direction.z, light.direction.y }, {}, 0.0f });
+                    break;
+                case components3d::Light::Type::Point: {
+                    auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                    if (!global)
+                        break;
+                    Vec3 const pos = global->get_position();
+                    lighting.lights.push_back({ false, color, {}, { pos.x, pos.z, pos.y }, light.range });
+                    break;
+                }
+            }
+        }
+        // No lights at all: fully lit, i.e. exactly what an unlit scene
+        // looked like.
+        if (!any_light)
+            lighting.ambient = { 1.0f, 1.0f, 1.0f };
+        _renderer.set_lighting(lighting);
+
+        BeginMode3D(camera3d);
+
+        // --- Planes --- (floors)
+        for (auto [entity, plane] : sys_con.query<components3d::Plane>())
+        {
+            if (!is_visible(entity)) {
+                continue;
+            }
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+
+            Vec3 const pos = global->get_position();
+            // Infinite: recentered under what the camera looks at. The
+            // checkerboard is computed in world space, so it doesn't move
+            // with it.
+            Vector3 const center = plane.infinite
+                ? Vector3{ camera_look_at.x, pos.z, camera_look_at.z }
+                : Vector3{ pos.x, pos.z, pos.y };
+            Matrix const transform = MatrixMultiply(
+                MatrixScale(plane.size.x, 1.0f, plane.size.y),
+                MatrixTranslate(center.x, center.y, center.z));
+            _renderer.draw_plane(transform, to_raylib_color(plane.color),
+                to_raylib_color(plane.checker_color), plane.tile_size);
+        }
+
+        // --- Cuboids ---
         for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>())
         {
             if (!is_visible(entity)) {
@@ -242,32 +320,13 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 continue;
             }
 
-            Vec3 pos = global->get_position();
-            Vec3 scale = global->get_scale();
-            Vector3 size{ cuboid.size.x * scale.x, cuboid.size.y * scale.y, cuboid.size.z * scale.z };
-            // Bottom face at the entity's altitude (gameplay z, 0 = on
-            // the ground): half the box's own height above that.
-            Vector3 draw_pos{ pos.x, size.y * 0.5f + pos.z, pos.y };
-            ::Color color = to_raylib_color(cuboid.color);
+            _renderer.draw_cube(cuboid_render_matrix(*global, cuboid), to_raylib_color(cuboid.color));
 
-            // Yaw: the gameplay-plane angle of the entity's local X axis.
-            // The (x, y) -> (x, z) mapping flips handedness (gameplay's
-            // x-toward-y is render's x-toward-+z, which a positive
-            // rotation around +Y turns the other way), hence the negation.
-            float const yaw_deg = -glm::degrees(std::atan2(global->matrix[0][1], global->matrix[0][0]));
-
-            if (std::abs(yaw_deg) < 0.01f) {
-                DrawCube(draw_pos, size.x, size.y, size.z, color);
-            } else {
-                rlPushMatrix();
-                rlTranslatef(draw_pos.x, draw_pos.y, draw_pos.z);
-                rlRotatef(yaw_deg, 0.0f, 1.0f, 0.0f);
-                DrawCube({ 0.0f, 0.0f, 0.0f }, size.x, size.y, size.z, color);
-                rlPopMatrix();
+            Vec3 const pos = global->get_position();
+            if (pos.z > 0.5f) {
+                Vec3 const scale = global->get_scale();
+                draw_ground_shadow(pos, std::max(cuboid.size.x * scale.x, cuboid.size.z * scale.y) * 0.6f);
             }
-
-            if (pos.z > 0.5f)
-                draw_ground_shadow(pos, std::max(size.x, size.z) * 0.6f);
         }
 
         for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>())

@@ -25,7 +25,9 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::Sphere3D,
         components3d::Camera,
         components3d::MeshRenderer,
-        components3d::SkeletalAnimation
+        components3d::SkeletalAnimation,
+        components3d::Light,
+        components3d::Plane
     >,
     ecs::Resources<ecs::EngineState, WindowInfo>
 > {
