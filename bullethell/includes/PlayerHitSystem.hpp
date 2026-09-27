@@ -15,7 +15,7 @@
 // player cube blinks. Reaching 0 ends the run (GameFlow -> GameOver).
 // Must run after CollisionSystem (see PlayerBulletHitSystem's note).
 class PlayerHitSystem : public ecs::BaseSystem<
-    ecs::Components<bullethell::Health, components3d::Cuboid, bullethell::Enemy, bullethell::EnemyBullet>,
+    ecs::Components<bullethell::Health, components3d::Cuboid, bullethell::Enemy, bullethell::Dying, bullethell::EnemyBullet>,
     ecs::Resources<bullethell::GameFlow>,
     ecs::Events<physics::CollisionEvent>
 > {

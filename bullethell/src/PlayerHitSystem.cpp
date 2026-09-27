@@ -34,7 +34,11 @@ void PlayerHitSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
             ecs::entity const other = (hit.entity_a == _player) ? hit.entity_b : hit.entity_a;
 
             bool const is_bullet = static_cast<bool>(sys_con.get<bullethell::EnemyBullet>(other));
-            if (!is_bullet && !sys_con.get<bullethell::Enemy>(other))
+            // A dying enemy keeps its collider until the end of the frame
+            // it was killed in (removal is deferred) — its corpse doesn't
+            // hurt.
+            bool const is_live_enemy = sys_con.get<bullethell::Enemy>(other) && !sys_con.get<bullethell::Dying>(other);
+            if (!is_bullet && !is_live_enemy)
                 continue;
 
             // Used up even when it lands during invulnerability — it hit

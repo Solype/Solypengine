@@ -29,11 +29,16 @@ void PlayerBulletHitSystem::execute(float, Accessor sys_con, ecs::Command &comma
 
             auto &bullet = sys_con.get<bullethell::PlayerBullet>(a);
             auto &enemy = sys_con.get<bullethell::Enemy>(b);
-            if (!bullet || !enemy)
+            // Already dying from an earlier frame's hit: its collider
+            // removal is deferred to the end of that frame, so it can
+            // still show up here once more — not a second kill.
+            if (!bullet || !enemy || sys_con.get<bullethell::Dying>(b))
                 continue;
 
             command.delete_entity(a);
-            command.delete_entity(b);
+            command.remove_component<physics::Collider2D>(b);
+            command.remove_component<physics::RigidBody>(b);
+            command.add_component(b, bullethell::Dying{ bullethell::kCorpseDuration });
             consumed.push_back(a);
             consumed.push_back(b);
             stats->kills += 1;

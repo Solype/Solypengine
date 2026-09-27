@@ -20,8 +20,8 @@ constexpr float kMinSpawnRadius = 120.0f;
 constexpr float kMaxSpawnRadius = 380.0f;
 }
 
-EnemySpawnSystem::EnemySpawnSystem(ecs::entity player)
-    : _player(player)
+EnemySpawnSystem::EnemySpawnSystem(ecs::entity player, renderer::AssetId robot_model)
+    : _player(player), _robot_model(robot_model)
 {
 }
 
@@ -55,6 +55,16 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
         kSpawnHeight
     });
 
+    components3d::MeshRenderer mesh;
+    mesh.model = _robot_model;
+    mesh.rotation = bullethell::robot::kRotation;
+    mesh.scale = bullethell::robot::kScale;
+
+    // Played once while falling, ending on its landing pose.
+    components3d::SkeletalAnimation anim;
+    anim.clip = bullethell::robot::kClipJump;
+    anim.looping = false;
+
     // No Collider2D/RigidBody yet: collision is planar, so an enemy still
     // in the air would otherwise be hittable (and hit the player) while
     // visibly far overhead. EnemyLandingSystem adds them on touchdown;
@@ -65,6 +75,7 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
         bullethell::Enemy{},
         physics::Velocity{},
         physics::Airborne{},
-        components3d::Cuboid{ glm::vec3{20.0f, 20.0f, 20.0f}, renderer::Color::from_rgba8(200, 40, 40) }
+        mesh,
+        anim
     );
 }
