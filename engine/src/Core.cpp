@@ -10,6 +10,7 @@
 #include "systems/CollisionSystem.hpp"
 #include "systems/GravitySystem.hpp"
 #include "systems/MovementSystem.hpp"
+#include "systems/PhysicsSystem3D.hpp"
 #include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
 #include "systems/TransformSystem.hpp"
@@ -28,6 +29,10 @@
 #include "physics/CollisionEvent.hpp"
 #include "components/Velocity.hpp"
 #include "components/RigidBody.hpp"
+#include "components/Collider3D.hpp"
+#include "components/RigidBody3D.hpp"
+#include "physics/Contact3DEvent.hpp"
+#include "physics/PhysicsWorld3D.hpp"
 #include "spatialgrid/SpatialGrid.hpp"
 
 #include <cstdio>
@@ -132,6 +137,8 @@ void Core::register_native_components()
     _reg.register_component<physics::Velocity>();
     _reg.register_component<physics::RigidBody>();
     _reg.register_component<physics::Airborne>();
+    _reg.register_component<physics::Collider3D>();
+    _reg.register_component<physics::RigidBody3D>();
 }
 
 void Core::register_native_resources()
@@ -148,6 +155,9 @@ void Core::register_native_resources()
     // spatialgrid/SpatialGrid.hpp.
     _reg.emplace_resource<physics::SpatialGrid>();
     _reg.emplace_resource<physics::CollisionStats>();
+    // The 3D physics world (settings, stats, raycast/overlap queries),
+    // stepped by PhysicsSystem3D.
+    _reg.emplace_resource<physics::PhysicsWorld3D>();
 }
 
 void Core::register_native_events()
@@ -157,6 +167,7 @@ void Core::register_native_events()
     _reg.register_event<input::MouseButtonEvent>();
     _reg.register_event<physics::CollisionEvent>();
     _reg.register_event<physics::LandedEvent>();
+    _reg.register_event<physics::Contact3DEvent>();
 }
 
 void Core::register_native_systems()
@@ -192,6 +203,13 @@ void Core::register_native_systems()
     // reflect it.
     auto gravity_id = _reg.systems().add_system(std::make_unique<GravitySystem>());
     transform_id.depends_on(gravity_id);
+
+    // Same as gravity (moves Transform, so before TransformSystem), and
+    // after GravitySystem: that one replace()s this frame's LandedEvent
+    // queue, this one appends to it.
+    auto physics3d_id = _reg.systems().add_system(std::make_unique<PhysicsSystem3D>());
+    physics3d_id.depends_on(gravity_id);
+    transform_id.depends_on(physics3d_id);
 
     // No explicit ordering needed relative to rendering: this is Game
     // category, RaylibRenderSystem is Graphics, and Graphics only starts

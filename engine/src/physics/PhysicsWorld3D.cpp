@@ -1,0 +1,661 @@
+#include "physics/PhysicsWorld3D.hpp"
+#include "physics/Narrowphase3D.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <limits>
+
+namespace physics {
+
+namespace {
+
+int shape_rank(Body3D const& body)
+{
+    switch (body.shape) {
+        case Body3D::Shape::Sphere: return 0;
+        case Body3D::Shape::Box: return 1;
+        case Body3D::Shape::Plane: return 2;
+    }
+    return 3;
+}
+
+narrowphase::Box as_box(Body3D const& body)
+{
+    return { body.position, body.axes, body.half_extents };
+}
+
+narrowphase::Sphere as_sphere(Body3D const& body)
+{
+    return { body.position, body.radius };
+}
+
+narrowphase::HalfSpace as_half_space(Body3D const& body)
+{
+    glm::vec3 const normal = body.axes[2];
+    return { normal, glm::dot(normal, body.position) };
+}
+
+// `a` ranks before `b` (sphere < box < plane), see shape_rank.
+bool collide(Body3D const& a, Body3D const& b, narrowphase::Manifold &out)
+{
+    using Shape = Body3D::Shape;
+    if (a.shape == Shape::Sphere) {
+        if (b.shape == Shape::Sphere)
+            return narrowphase::sphere_sphere(as_sphere(a), as_sphere(b), out);
+        if (b.shape == Shape::Box)
+            return narrowphase::sphere_box(as_sphere(a), as_box(b), out);
+        return narrowphase::sphere_half_space(as_sphere(a), as_half_space(b), out);
+    }
+    if (a.shape == Shape::Box) {
+        if (b.shape == Shape::Box)
+            return narrowphase::box_box(as_box(a), as_box(b), out);
+        return narrowphase::box_half_space(as_box(a), as_half_space(b), out);
+    }
+    return false;
+}
+
+// World-space half size of the body's axis-aligned bounds.
+glm::vec3 bounds_extent(Body3D const& body)
+{
+    if (body.shape == Body3D::Shape::Sphere)
+        return glm::vec3{body.radius};
+    glm::vec3 extent{0.0f};
+    for (int k = 0; k < 3; ++k)
+        extent += glm::abs(body.axes[k]) * body.half_extents[k];
+    return extent;
+}
+
+// Lowest point of the body along `normal`.
+float lowest_along(Body3D const& body, glm::vec3 const& normal)
+{
+    float const center = glm::dot(normal, body.position);
+    if (body.shape == Body3D::Shape::Sphere)
+        return center - body.radius;
+    float reach = 0.0f;
+    for (int k = 0; k < 3; ++k)
+        reach += body.half_extents[k] * std::abs(glm::dot(normal, body.axes[k]));
+    return center - reach;
+}
+
+void tangent_basis(glm::vec3 const& normal, glm::vec3 &t1, glm::vec3 &t2)
+{
+    if (std::abs(normal.x) >= 0.57735f)
+        t1 = glm::normalize(glm::vec3{ normal.y, -normal.x, 0.0f });
+    else
+        t1 = glm::normalize(glm::vec3{ 0.0f, normal.z, -normal.y });
+    t2 = glm::cross(normal, t1);
+}
+
+bool moving_noticeably(Body3D const& body, PhysicsWorld3D::Settings const& settings)
+{
+    return body.is_moving()
+        && (glm::dot(body.linear_velocity, body.linear_velocity) > settings.sleep_linear_speed * settings.sleep_linear_speed
+            || glm::dot(body.angular_velocity, body.angular_velocity) > settings.sleep_angular_speed * settings.sleep_angular_speed);
+}
+
+void wake(Body3D &body)
+{
+    body.asleep = false;
+    body.sleep_timer = 0.0f;
+}
+
+}
+
+void PhysicsWorld3D::step(float dt)
+{
+    auto const start = std::chrono::steady_clock::now();
+    _reports.clear();
+    _report_index.clear();
+    _landed.clear();
+    stats = {};
+    stats.bodies = bodies.size();
+
+    if (dt <= 0.0f)
+        return;
+
+    prepare_bodies();
+    apply_pending_impulses();
+
+    std::vector<bool> grounded_before(bodies.size());
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        grounded_before[i] = bodies[i].grounded;
+        if (bodies[i].is_dynamic() && !bodies[i].asleep)
+            bodies[i].grounded = false;
+    }
+
+    int const count = std::clamp(static_cast<int>(std::ceil(dt / settings.max_substep)), 1, std::max(settings.max_substeps, 1));
+    float const h = std::min(dt / static_cast<float>(count), settings.max_substep);
+    for (int i = 0; i < count; ++i)
+        substep(h);
+    update_sleep(h * static_cast<float>(count));
+
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        if (bodies[i].grounded && !grounded_before[i])
+            _landed.push_back(bodies[i].id);
+        if (bodies[i].is_dynamic() && !bodies[i].asleep)
+            ++stats.awake;
+    }
+    stats.substeps = count;
+    stats.contact_pairs = _reports.size();
+    stats.step_ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+void PhysicsWorld3D::apply_impulse(std::uint64_t id, glm::vec3 impulse, std::optional<glm::vec3> point)
+{
+    _pending_impulses.push_back({ id, impulse, point });
+}
+
+void PhysicsWorld3D::apply_pending_impulses()
+{
+    for (auto const& pending : _pending_impulses) {
+        auto const body = std::find_if(bodies.begin(), bodies.end(), [&](Body3D const& b) { return b.id == pending.id; });
+        if (body == bodies.end() || !body->is_dynamic())
+            continue;
+        wake(*body);
+        body->linear_velocity += pending.impulse * body->inverse_mass;
+        if (!pending.point || body->lock_rotation)
+            continue;
+        glm::mat3 const axes = glm::mat3_cast(body->rotation);
+        glm::vec3 const local = glm::transpose(axes) * glm::cross(*pending.point - body->position, pending.impulse);
+        body->angular_velocity += axes * (body->inverse_inertia_local * local);
+    }
+    _pending_impulses.clear();
+}
+
+void PhysicsWorld3D::prepare_bodies()
+{
+    // A body that disappeared may have been holding others up: wake
+    // everyone rather than track who rested on what. Only bodies something
+    // can rest on count — bullets (kinematic triggers) come and go all the
+    // time and never hold anything up.
+    std::vector<std::uint64_t> ids;
+    ids.reserve(bodies.size());
+    for (auto const& body : bodies)
+        if (!body.is_trigger && body.type != Body3D::Type::Kinematic)
+            ids.push_back(body.id);
+    std::sort(ids.begin(), ids.end());
+    bool const someone_left = !std::includes(ids.begin(), ids.end(), _previous_ids.begin(), _previous_ids.end());
+    _previous_ids = std::move(ids);
+
+    for (auto &body : bodies) {
+        if (body.shape == Body3D::Shape::Plane)
+            body.type = Body3D::Type::Static;
+
+        if (!body.is_dynamic() || body.mass <= 0.0f) {
+            body.inverse_mass = 0.0f;
+            body.inverse_inertia_local = glm::vec3{0.0f};
+            body.asleep = false;
+            continue;
+        }
+
+        body.inverse_mass = 1.0f / body.mass;
+        if (body.lock_rotation) {
+            body.inverse_inertia_local = glm::vec3{0.0f};
+            body.angular_velocity = glm::vec3{0.0f};
+        } else if (body.shape == Body3D::Shape::Sphere) {
+            body.inverse_inertia_local = glm::vec3{2.5f / (body.mass * body.radius * body.radius)};
+        } else {
+            glm::vec3 const e2 = body.half_extents * body.half_extents;
+            body.inverse_inertia_local = glm::vec3{
+                3.0f / (body.mass * (e2.y + e2.z)),
+                3.0f / (body.mass * (e2.x + e2.z)),
+                3.0f / (body.mass * (e2.x + e2.y)),
+            };
+        }
+
+        // Sleeping bodies keep a zero velocity; anything else means the
+        // game set one.
+        bool const pushed = body.linear_velocity != glm::vec3{0.0f} || body.angular_velocity != glm::vec3{0.0f};
+        if (body.asleep && (someone_left || pushed || !body.can_sleep))
+            wake(body);
+    }
+}
+
+void PhysicsWorld3D::substep(float h)
+{
+    for (auto &body : bodies) {
+        body.axes = glm::mat3_cast(body.rotation);
+        body.inverse_inertia_world = body.axes * glm::mat3{
+            glm::vec3{ body.inverse_inertia_local.x, 0.0f, 0.0f },
+            glm::vec3{ 0.0f, body.inverse_inertia_local.y, 0.0f },
+            glm::vec3{ 0.0f, 0.0f, body.inverse_inertia_local.z },
+        } * glm::transpose(body.axes);
+        // Measured before gravity: every resting body gains a substep's
+        // worth of fall speed below, which would otherwise be enough to
+        // keep waking whatever sleeps next to it.
+        body.wakes_others = moving_noticeably(body, settings);
+
+        if (!body.is_dynamic() || body.asleep)
+            continue;
+        body.linear_velocity += settings.gravity * (body.gravity_scale * h);
+        body.linear_velocity *= 1.0f / (1.0f + h * body.linear_damping);
+        body.angular_velocity *= 1.0f / (1.0f + h * body.angular_damping);
+    }
+
+    std::vector<ContactConstraint> &constraints = _constraints;
+    constraints.clear();
+    find_contacts(constraints);
+
+    // After find_contacts, which may have woken some: sleeping bodies take
+    // part in contacts as if they were static.
+    std::vector<SolverBody> &solver = _solver_bodies;
+    solver.resize(bodies.size());
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        Body3D const& body = bodies[i];
+        bool const active = body.is_dynamic() && !body.asleep;
+        solver[i] = {
+            body.linear_velocity,
+            body.angular_velocity,
+            active ? body.inverse_mass : 0.0f,
+            active ? body.inverse_inertia_world : glm::mat3{0.0f},
+        };
+    }
+
+    auto apply = [](SolverBody &a, SolverBody &b, ContactConstraint const& c,
+                     ContactConstraint::Point const& p, int row, float impulse) {
+        a.linear_velocity -= c.axis[row] * (impulse * a.inverse_mass);
+        a.angular_velocity -= p.turn_a[row] * impulse;
+        b.linear_velocity += c.axis[row] * (impulse * b.inverse_mass);
+        b.angular_velocity += p.turn_b[row] * impulse;
+    };
+    // Relative velocity of b's contact point against a's, along the row.
+    auto speed_along = [](SolverBody const& a, SolverBody const& b, ContactConstraint const& c,
+                          ContactConstraint::Point const& p, int row) {
+        return glm::dot(b.linear_velocity - a.linear_velocity, c.axis[row])
+            + glm::dot(b.angular_velocity, p.arm_b[row]) - glm::dot(a.angular_velocity, p.arm_a[row]);
+    };
+
+    // Pre-step: masses, bias, and warm start with last substep's impulses.
+    for (auto &c : constraints) {
+        SolverBody &a = solver[c.a];
+        SolverBody &b = solver[c.b];
+        glm::vec3 const center_b = bodies[c.b].position - bodies[c.a].position;
+        for (int i = 0; i < c.count; ++i) {
+            auto &p = c.points[i];
+            glm::vec3 const r_b = p.r_a - center_b;
+            for (int row = 0; row < 3; ++row) {
+                p.arm_a[row] = glm::cross(p.r_a, c.axis[row]);
+                p.arm_b[row] = glm::cross(r_b, c.axis[row]);
+                p.turn_a[row] = a.inverse_inertia * p.arm_a[row];
+                p.turn_b[row] = b.inverse_inertia * p.arm_b[row];
+                float const k = a.inverse_mass + b.inverse_mass
+                    + glm::dot(p.arm_a[row], p.turn_a[row]) + glm::dot(p.arm_b[row], p.turn_b[row]);
+                p.mass[row] = k > 0.0f ? 1.0f / k : 0.0f;
+            }
+
+            float const approach = speed_along(a, b, c, p, 0);
+            float const correction = std::min(settings.position_correction / h * std::max(p.depth - settings.penetration_slop, 0.0f), settings.max_correction_speed);
+            float const bounce = approach < -settings.restitution_threshold ? -c.restitution * approach : 0.0f;
+            p.velocity_bias = std::max(correction, bounce);
+
+            for (int row = 0; row < 3; ++row)
+                apply(a, b, c, p, row, p.impulse[row]);
+        }
+    }
+
+    for (int iteration = 0; iteration < settings.solver_iterations; ++iteration) {
+        for (auto &c : constraints) {
+            SolverBody &a = solver[c.a];
+            SolverBody &b = solver[c.b];
+            for (int i = 0; i < c.count; ++i) {
+                auto &p = c.points[i];
+
+                // Friction first, bounded by the current normal impulse.
+                float const limit = c.friction * p.impulse[0];
+                for (int row = 1; row < 3; ++row) {
+                    float const previous = p.impulse[row];
+                    p.impulse[row] = std::clamp(previous - speed_along(a, b, c, p, row) * p.mass[row], -limit, limit);
+                    apply(a, b, c, p, row, p.impulse[row] - previous);
+                }
+
+                // Normal: push apart (never pull) until the approach speed
+                // reaches the bias.
+                float const previous = p.impulse[0];
+                p.impulse[0] = std::max(previous + p.mass[0] * (p.velocity_bias - speed_along(a, b, c, p, 0)), 0.0f);
+                apply(a, b, c, p, 0, p.impulse[0] - previous);
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        if (!bodies[i].is_dynamic() || bodies[i].asleep)
+            continue;
+        bodies[i].linear_velocity = solver[i].linear_velocity;
+        bodies[i].angular_velocity = solver[i].angular_velocity;
+    }
+
+    // Keep this substep's impulses for the next one, and report.
+    _next_cache.clear();
+    for (auto const& c : constraints) {
+        auto &cached = _next_cache[c.key];
+        cached.count = c.count;
+        float impulse = 0.0f;
+        for (int i = 0; i < c.count; ++i) {
+            auto const& p = c.points[i];
+            cached.points[i] = { p.local_anchor, p.impulse[0], { p.impulse[1], p.impulse[2] } };
+            impulse += p.impulse[0];
+        }
+        report(bodies[c.a], bodies[c.b], c.axis[0], c.points[0].r_a + bodies[c.a].position, impulse, false);
+        stats.contact_points += static_cast<std::size_t>(c.count);
+    }
+    std::swap(_cache, _next_cache);
+
+    for (auto &body : bodies) {
+        if (!body.is_moving())
+            continue;
+        body.position += body.linear_velocity * h;
+        if (body.lock_rotation)
+            continue;
+        glm::quat const spin{ 0.0f, body.angular_velocity.x, body.angular_velocity.y, body.angular_velocity.z };
+        body.rotation = glm::normalize(body.rotation + spin * body.rotation * (0.5f * h));
+    }
+}
+
+void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
+{
+    // Broad phase: every non-plane body's world bounds, dropped into a
+    // uniform grid of cubes about twice the average body's size. Only
+    // bodies sharing a cube are tested — a pile stays ~linear, where a
+    // sort-and-sweep along one axis degrades to testing whole columns.
+    // No hash table: (cell, body) entries are sorted so each cell's bodies
+    // end up contiguous. Bodies far bigger than a cell (walls, big
+    // platforms) skip the grid and are tested against everyone.
+    std::vector<BoundsEntry> &entries = _bounds;
+    std::vector<std::size_t> planes;
+    entries.clear();
+    float diameter_sum = 0.0f;
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        if (bodies[i].shape == Body3D::Shape::Plane) {
+            planes.push_back(i);
+            continue;
+        }
+        glm::vec3 const extent = bounds_extent(bodies[i]);
+        entries.push_back({ bodies[i].position - extent, bodies[i].position + extent, i, false });
+        diameter_sum += 2.0f * std::max({ extent.x, extent.y, extent.z });
+    }
+
+    float const cell = entries.empty() ? 1.0f : std::max(2.0f * diameter_sum / static_cast<float>(entries.size()), 1e-3f);
+    float const inverse_cell = 1.0f / cell;
+    constexpr int kMaxCellsPerBody = 64;
+    auto cell_of = [inverse_cell](glm::vec3 const& p) { return glm::ivec3{ glm::floor(p * inverse_cell) }; };
+    // 21 bits per axis: two cells only share a key 2 million cells apart.
+    auto key_of = [](glm::ivec3 const& c) {
+        return (static_cast<std::uint64_t>(c.x & 0x1FFFFF) << 42)
+            | (static_cast<std::uint64_t>(c.y & 0x1FFFFF) << 21)
+            | static_cast<std::uint64_t>(c.z & 0x1FFFFF);
+    };
+
+    std::vector<GridEntry> &grid = _grid;
+    grid.clear();
+    std::vector<std::size_t> oversized;
+    for (std::size_t k = 0; k < entries.size(); ++k) {
+        glm::ivec3 const low = cell_of(entries[k].min);
+        glm::ivec3 const high = cell_of(entries[k].max);
+        glm::ivec3 const span = high - low + 1;
+        if (span.x * span.y * span.z > kMaxCellsPerBody) {
+            entries[k].oversized = true;
+            oversized.push_back(k);
+            continue;
+        }
+        for (int x = low.x; x <= high.x; ++x)
+            for (int y = low.y; y <= high.y; ++y)
+                for (int z = low.z; z <= high.z; ++z)
+                    grid.push_back({ key_of({ x, y, z }), k });
+    }
+    std::sort(grid.begin(), grid.end(), [](GridEntry const& l, GridEntry const& r) { return l.key < r.key; });
+
+    auto bounds_overlap = [](BoundsEntry const& l, BoundsEntry const& r) {
+        return l.min.x <= r.max.x && r.min.x <= l.max.x
+            && l.min.y <= r.max.y && r.min.y <= l.max.y
+            && l.min.z <= r.max.z && r.min.z <= l.max.z;
+    };
+
+    glm::vec3 const up = glm::dot(settings.gravity, settings.gravity) > 0.0f
+        ? -glm::normalize(settings.gravity)
+        : glm::vec3{0.0f, 0.0f, 1.0f};
+
+    auto consider = [&](std::size_t i, std::size_t j) {
+        if ((bodies[i].channels & bodies[j].channels) == 0)
+            return;
+        if (!bodies[i].is_moving() && !bodies[j].is_moving())
+            return;
+        ++stats.candidate_pairs;
+
+        if (shape_rank(bodies[i]) > shape_rank(bodies[j])
+            || (shape_rank(bodies[i]) == shape_rank(bodies[j]) && bodies[i].id > bodies[j].id))
+            std::swap(i, j);
+        Body3D &a = bodies[i];
+        Body3D &b = bodies[j];
+
+        narrowphase::Manifold manifold;
+        if (!collide(a, b, manifold))
+            return;
+
+        bool const trigger = a.is_trigger || b.is_trigger;
+        if (trigger || (!a.is_dynamic() && !b.is_dynamic())) {
+            report(a, b, manifold.normal, manifold.points[0].position, 0.0f, trigger);
+            return;
+        }
+
+        if (a.is_dynamic() && a.asleep && b.wakes_others)
+            wake(a);
+        if (b.is_dynamic() && b.asleep && a.wakes_others)
+            wake(b);
+
+        if (a.is_dynamic() && !a.asleep && glm::dot(-manifold.normal, up) > settings.ground_normal_threshold)
+            a.grounded = true;
+        if (b.is_dynamic() && !b.asleep && glm::dot(manifold.normal, up) > settings.ground_normal_threshold)
+            b.grounded = true;
+
+        ContactConstraint c;
+        c.a = i;
+        c.b = j;
+        c.key = { a.id, b.id };
+        c.axis[0] = manifold.normal;
+        tangent_basis(c.axis[0], c.axis[1], c.axis[2]);
+        c.friction = std::sqrt(std::max(a.friction, 0.0f) * std::max(b.friction, 0.0f));
+        c.restitution = std::max(a.restitution, b.restitution);
+        c.count = manifold.count;
+
+        auto const cached = _cache.find(c.key);
+        glm::mat3 const to_local_a = glm::transpose(a.axes);
+        float const match_sq = settings.contact_match_distance * settings.contact_match_distance;
+        for (int k = 0; k < manifold.count; ++k) {
+            auto &p = c.points[k];
+            p.r_a = manifold.points[k].position - a.position;
+            p.depth = manifold.points[k].depth;
+            p.local_anchor = to_local_a * p.r_a;
+            if (cached == _cache.end())
+                continue;
+            for (int n = 0; n < cached->second.count; ++n) {
+                auto const& old = cached->second.points[n];
+                glm::vec3 const d = old.local_anchor - p.local_anchor;
+                if (glm::dot(d, d) < match_sq) {
+                    p.impulse[0] = old.normal_impulse;
+                    p.impulse[1] = old.tangent_impulse[0];
+                    p.impulse[2] = old.tangent_impulse[1];
+                    break;
+                }
+            }
+        }
+        out.push_back(c);
+    };
+
+    for (std::size_t begin = 0; begin < grid.size();) {
+        std::size_t end = begin + 1;
+        while (end < grid.size() && grid[end].key == grid[begin].key)
+            ++end;
+        for (std::size_t first = begin; first < end; ++first) {
+            for (std::size_t second = first + 1; second < end; ++second) {
+                BoundsEntry const& l = entries[grid[first].entry];
+                BoundsEntry const& r = entries[grid[second].entry];
+                if (!bounds_overlap(l, r))
+                    continue;
+                // Two bodies can share several cells: only the cell holding
+                // the low corner of their overlap handles the pair.
+                if (key_of(cell_of(glm::max(l.min, r.min))) != grid[first].key)
+                    continue;
+                consider(l.index, r.index);
+            }
+        }
+        begin = end;
+    }
+
+    for (std::size_t o : oversized)
+        for (std::size_t k = 0; k < entries.size(); ++k)
+            if (k != o && (!entries[k].oversized || k > o) && bounds_overlap(entries[o], entries[k]))
+                consider(entries[o].index, entries[k].index);
+
+    for (std::size_t plane : planes) {
+        glm::vec3 const normal = bodies[plane].axes[2];
+        float const offset = glm::dot(normal, bodies[plane].position);
+        for (auto const& entry : entries)
+            if (lowest_along(bodies[entry.index], normal) <= offset)
+                consider(entry.index, plane);
+    }
+}
+
+void PhysicsWorld3D::report(Body3D const& a, Body3D const& b, glm::vec3 normal, glm::vec3 point, float impulse, bool trigger)
+{
+    PairKey const key{ a.id, b.id };
+    auto const [it, inserted] = _report_index.try_emplace(key, _reports.size());
+    if (inserted) {
+        _reports.push_back({ a.id, b.id, normal, point, impulse, trigger });
+        return;
+    }
+    auto &existing = _reports[it->second];
+    if (impulse > existing.impulse) {
+        existing.impulse = impulse;
+        existing.normal = normal;
+        existing.point = point;
+    }
+}
+
+void PhysicsWorld3D::update_sleep(float dt)
+{
+    for (auto &body : bodies) {
+        if (!body.is_dynamic() || body.asleep)
+            continue;
+        if (!body.can_sleep) {
+            body.sleep_timer = 0.0f;
+            continue;
+        }
+        bool const still = glm::dot(body.linear_velocity, body.linear_velocity) < settings.sleep_linear_speed * settings.sleep_linear_speed
+            && glm::dot(body.angular_velocity, body.angular_velocity) < settings.sleep_angular_speed * settings.sleep_angular_speed;
+        if (!still) {
+            body.sleep_timer = 0.0f;
+            continue;
+        }
+        body.sleep_timer += dt;
+        if (body.sleep_timer >= settings.sleep_time) {
+            body.asleep = true;
+            body.linear_velocity = glm::vec3{0.0f};
+            body.angular_velocity = glm::vec3{0.0f};
+        }
+    }
+}
+
+std::optional<RayHit3D> PhysicsWorld3D::raycast(glm::vec3 origin, glm::vec3 direction, float max_distance,
+    std::uint32_t channels, bool include_triggers, std::optional<std::uint64_t> ignore) const
+{
+    float const length = glm::length(direction);
+    if (length <= 0.0f)
+        return std::nullopt;
+    direction /= length;
+
+    std::optional<RayHit3D> best;
+    float nearest = max_distance;
+    for (auto const& body : bodies) {
+        if ((body.channels & channels) == 0 || (body.is_trigger && !include_triggers))
+            continue;
+        if (ignore && body.id == *ignore)
+            continue;
+
+        glm::mat3 const axes = glm::mat3_cast(body.rotation);
+        float distance = std::numeric_limits<float>::max();
+        glm::vec3 normal{0.0f};
+
+        if (body.shape == Body3D::Shape::Sphere) {
+            glm::vec3 const m = origin - body.position;
+            float const b = glm::dot(m, direction);
+            float const c = glm::dot(m, m) - body.radius * body.radius;
+            if (c > 0.0f && b > 0.0f)
+                continue;
+            float const discriminant = b * b - c;
+            if (discriminant < 0.0f)
+                continue;
+            distance = std::max(-b - std::sqrt(discriminant), 0.0f);
+            normal = glm::normalize(origin + direction * distance - body.position);
+        } else if (body.shape == Body3D::Shape::Plane) {
+            glm::vec3 const up = axes[2];
+            float const facing = glm::dot(up, direction);
+            if (facing >= 0.0f)
+                continue;
+            distance = (glm::dot(up, body.position) - glm::dot(up, origin)) / facing;
+            if (distance < 0.0f)
+                continue;
+            normal = up;
+        } else {
+            // Slab test in the box's own space.
+            glm::mat3 const to_local = glm::transpose(axes);
+            glm::vec3 const o = to_local * (origin - body.position);
+            glm::vec3 const d = to_local * direction;
+            float enter = 0.0f;
+            float leave = std::numeric_limits<float>::max();
+            int enter_axis = -1;
+            bool missed = false;
+            for (int k = 0; k < 3 && !missed; ++k) {
+                if (std::abs(d[k]) < 1e-8f) {
+                    missed = std::abs(o[k]) > body.half_extents[k];
+                    continue;
+                }
+                float t1 = (-body.half_extents[k] - o[k]) / d[k];
+                float t2 = (body.half_extents[k] - o[k]) / d[k];
+                if (t1 > t2)
+                    std::swap(t1, t2);
+                if (t1 > enter) {
+                    enter = t1;
+                    enter_axis = k;
+                }
+                leave = std::min(leave, t2);
+                missed = enter > leave;
+            }
+            if (missed)
+                continue;
+            distance = enter;
+            normal = enter_axis >= 0
+                ? axes[enter_axis] * (d[enter_axis] > 0.0f ? -1.0f : 1.0f)
+                : -direction;
+        }
+
+        if (distance <= nearest) {
+            nearest = distance;
+            best = RayHit3D{ body.id, distance, origin + direction * distance, normal };
+        }
+    }
+    return best;
+}
+
+std::vector<std::uint64_t> PhysicsWorld3D::overlap_sphere(glm::vec3 center, float radius, std::uint32_t channels) const
+{
+    std::vector<std::uint64_t> found;
+    narrowphase::Sphere const probe{ center, radius };
+    narrowphase::Manifold unused;
+    for (auto const& body : bodies) {
+        if ((body.channels & channels) == 0)
+            continue;
+        Body3D copy = body;
+        copy.axes = glm::mat3_cast(body.rotation);
+        bool hit = false;
+        switch (body.shape) {
+            case Body3D::Shape::Sphere: hit = narrowphase::sphere_sphere(probe, as_sphere(copy), unused); break;
+            case Body3D::Shape::Box: hit = narrowphase::sphere_box(probe, as_box(copy), unused); break;
+            case Body3D::Shape::Plane: hit = narrowphase::sphere_half_space(probe, as_half_space(copy), unused); break;
+        }
+        if (hit)
+            found.push_back(body.id);
+    }
+    return found;
+}
+
+}

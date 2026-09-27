@@ -1,5 +1,6 @@
 #pragma once
 #include "../Event.hpp"
+#include <iterator>
 
 template<typename T>
 void ecs::Event<T>::send(T event)
@@ -29,4 +30,10 @@ template<typename T>
 void ecs::Event<T>::replace(std::vector<T> new_events)
 {
     _events = std::move(new_events);
+}
+
+template<typename T>
+void ecs::Event<T>::append(std::vector<T> more_events)
+{
+    _events.insert(_events.end(), std::make_move_iterator(more_events.begin()), std::make_move_iterator(more_events.end()));
 }

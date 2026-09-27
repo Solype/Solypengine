@@ -1,6 +1,5 @@
 #pragma once
 
-#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -37,6 +36,10 @@ public:
     // Atomically (from any -> caller's point of view) replaces the whole
     // queue in one call.
     void replace(std::vector<T> new_events);
+
+    // Adds several events in one call — for a second producer of the same
+    // event type that runs after the one calling replace().
+    void append(std::vector<T> more_events);
 
 private:
     std::vector<T> _events;

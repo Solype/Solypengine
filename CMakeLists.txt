@@ -38,6 +38,9 @@ set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Headless test executables register themselves with add_test (ctest).
+enable_testing()
+
 # Not built: with two game plugins in ./games, the launcher prompts to
 # pick one every run — easy to get the wrong one when input isn't piped.
 # Re-enable if content's own test scene is needed again.

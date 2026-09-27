@@ -31,11 +31,15 @@ PUBLIC
 # entities. Build with -DCMAKE_BUILD_TYPE=Release (a separate build
 # directory is simplest) to test real frame times or to ship, at the cost
 # of losing ASan's use-after-free/overflow detection for that build.
-target_compile_options(engine PRIVATE -g $<$<CONFIG:Debug>:-fsanitize=address>)
+target_compile_options(
+  engine PRIVATE -g $<$<CONFIG:Debug>:-fsanitize=address>
+)
 # -rdynamic: export the engine's own symbols so game/renderer .so plugins
 # loaded via dlopen (content, graphics) can resolve references to
 # engine-side code (e.g. renderer::Color's static members) at load time.
-target_link_options(engine PRIVATE -rdynamic $<$<CONFIG:Debug>:-fsanitize=address>)
+target_link_options(
+  engine PRIVATE -rdynamic $<$<CONFIG:Debug>:-fsanitize=address>
+)
 
 target_link_libraries(engine
     PUBLIC
@@ -62,3 +66,28 @@ target_include_directories(game_headers
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/graphics
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/ecs
 )
+
+
+# Headless tests of the 3D physics core (no window, no ECS, no plugin):
+# `ctest --test-dir build` (or build-release), or run the binary directly.
+add_executable(physics3d_tests
+    tests/physics3d_tests.cpp
+    src/physics/PhysicsWorld3D.cpp
+    src/physics/Narrowphase3D.cpp
+)
+target_include_directories(
+  physics3d_tests
+  PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/includes
+)
+target_link_libraries(physics3d_tests PRIVATE glm)
+target_compile_features(physics3d_tests PRIVATE cxx_std_20)
+target_compile_options(
+  physics3d_tests
+  PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>
+)
+target_link_options(
+  physics3d_tests
+  PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>
+)
+add_test(NAME physics3d COMMAND physics3d_tests)

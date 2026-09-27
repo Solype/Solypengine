@@ -1,0 +1,439 @@
+// Headless tests of the 3D physics core (physics::PhysicsWorld3D and its
+// narrow phase): no window, no ECS, just bodies stepped and checked.
+// Run with `ctest --test-dir build` or ./build/engine/physics3d_tests.
+#include "physics/Narrowphase3D.hpp"
+#include "physics/PhysicsWorld3D.hpp"
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <glm/gtc/quaternion.hpp>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(condition, ...)                                                   \
+    do {                                                                        \
+        ++g_checks;                                                             \
+        if (!(condition)) {                                                     \
+            ++g_failures;                                                       \
+            std::printf("  FAILED %s:%d: %s\n    ", __FILE__, __LINE__, #condition); \
+            std::printf(__VA_ARGS__);                                           \
+            std::printf("\n");                                                  \
+        }                                                                       \
+    } while (0)
+
+using physics::Body3D;
+using physics::PhysicsWorld3D;
+namespace np = physics::narrowphase;
+
+bool near(float value, float expected, float tolerance)
+{
+    return std::abs(value - expected) <= tolerance;
+}
+
+Body3D ground(std::uint64_t id = 0)
+{
+    Body3D body;
+    body.id = id;
+    body.shape = Body3D::Shape::Plane;
+    body.type = Body3D::Type::Static;
+    return body;
+}
+
+Body3D box(std::uint64_t id, glm::vec3 position, glm::vec3 half_extents, float mass = 1.0f)
+{
+    Body3D body;
+    body.id = id;
+    body.shape = Body3D::Shape::Box;
+    body.half_extents = half_extents;
+    body.position = position;
+    body.mass = mass;
+    return body;
+}
+
+Body3D sphere(std::uint64_t id, glm::vec3 position, float radius, float mass = 1.0f)
+{
+    Body3D body;
+    body.id = id;
+    body.shape = Body3D::Shape::Sphere;
+    body.radius = radius;
+    body.position = position;
+    body.mass = mass;
+    return body;
+}
+
+Body3D &find(PhysicsWorld3D &world, std::uint64_t id)
+{
+    for (auto &body : world.bodies)
+        if (body.id == id)
+            return body;
+    std::printf("no body %llu\n", static_cast<unsigned long long>(id));
+    std::abort();
+}
+
+// Steps at a fixed frame rate; `each` runs after every frame.
+void run(PhysicsWorld3D &world, float seconds, float frame = 1.0f / 60.0f,
+    std::function<void()> const& each = {})
+{
+    for (float t = 0.0f; t < seconds; t += frame) {
+        world.step(frame);
+        if (each)
+            each();
+    }
+}
+
+// --- narrow phase ----------------------------------------------------------
+
+void test_sphere_sphere()
+{
+    np::Manifold m;
+    CHECK(!np::sphere_sphere({ {0, 0, 0}, 5 }, { {11, 0, 0}, 5 }, m), "apart spheres touch");
+    CHECK(np::sphere_sphere({ {0, 0, 0}, 5 }, { {8, 0, 0}, 5 }, m), "overlapping spheres missed");
+    CHECK(near(m.normal.x, 1.0f, 1e-5f) && near(m.points[0].depth, 2.0f, 1e-5f),
+        "normal %.3f depth %.3f", m.normal.x, m.points[0].depth);
+}
+
+void test_box_box_face()
+{
+    np::Box a{ {0, 0, 0}, glm::mat3{1.0f}, {10, 10, 10} };
+    np::Box b{ {2, 1, 19}, glm::mat3{1.0f}, {10, 10, 10} };
+    np::Manifold m;
+    CHECK(np::box_box(a, b, m), "stacked boxes missed");
+    CHECK(near(m.normal.z, 1.0f, 1e-4f), "normal (%.3f %.3f %.3f)", m.normal.x, m.normal.y, m.normal.z);
+    CHECK(m.count == 4, "%d points", m.count);
+    for (int i = 0; i < m.count; ++i)
+        CHECK(near(m.points[i].depth, 1.0f, 1e-3f), "depth %.4f", m.points[i].depth);
+
+    // Same pair seen from the other side: flipped normal.
+    CHECK(np::box_box(b, a, m) && near(m.normal.z, -1.0f, 1e-4f), "reversed normal %.3f", m.normal.z);
+
+    b.center = { 0, 0, 21 };
+    CHECK(!np::box_box(a, b, m), "separated boxes touch");
+
+    // A box turned 45 degrees on top: its whole bottom face still rests.
+    b.center = { 0, 0, 19 };
+    b.axes = glm::mat3_cast(glm::angleAxis(glm::radians(45.0f), glm::vec3{0, 0, 1}));
+    CHECK(np::box_box(a, b, m) && m.count == 4 && near(m.normal.z, 1.0f, 1e-4f),
+        "rotated face contact: %d points normal z %.3f", m.count, m.normal.z);
+}
+
+void test_box_box_edge()
+{
+    // Two boxes tipped onto an edge each, the edges crossed at a right
+    // angle: a single edge-edge contact.
+    glm::mat3 const tipped_x = glm::mat3_cast(glm::angleAxis(glm::radians(45.0f), glm::vec3{1, 0, 0}));
+    glm::mat3 const tipped_y = glm::mat3_cast(glm::angleAxis(glm::radians(45.0f), glm::vec3{0, 1, 0}));
+    float const reach = 10.0f * std::sqrt(2.0f);
+    np::Box a{ {0, 0, 0}, tipped_x, {10, 10, 10} };
+    np::Box b{ {0, 0, 2 * reach - 1.0f}, tipped_y, {10, 10, 10} };
+    np::Manifold m;
+    CHECK(np::box_box(a, b, m), "crossed edges missed");
+    CHECK(m.count == 1 && near(m.normal.z, 1.0f, 1e-3f) && near(m.points[0].depth, 1.0f, 1e-2f),
+        "%d points normal z %.3f depth %.3f", m.count, m.normal.z, m.points[0].depth);
+    CHECK(near(m.points[0].position.z, reach - 0.5f, 1e-2f), "point z %.3f", m.points[0].position.z);
+}
+
+void test_sphere_box_and_planes()
+{
+    np::Box b{ {0, 0, 0}, glm::mat3{1.0f}, {10, 10, 10} };
+    np::Manifold m;
+    CHECK(np::sphere_box({ {0, 0, 14}, 5 }, b, m) && near(m.normal.z, -1.0f, 1e-5f) && near(m.points[0].depth, 1.0f, 1e-4f),
+        "sphere on box: normal z %.3f depth %.3f", m.normal.z, m.points[0].depth);
+    CHECK(np::sphere_box({ {0, 0, 8}, 5 }, b, m) && near(m.normal.z, -1.0f, 1e-5f) && near(m.points[0].depth, 7.0f, 1e-4f),
+        "sphere inside box: normal z %.3f depth %.3f", m.normal.z, m.points[0].depth);
+
+    np::HalfSpace const floor{ {0, 0, 1}, 0.0f };
+    CHECK(np::box_half_space({ {0, 0, 9}, glm::mat3{1.0f}, {10, 10, 10} }, floor, m) && m.count == 4
+        && near(m.points[0].depth, 1.0f, 1e-4f) && near(m.normal.z, -1.0f, 1e-5f),
+        "box on floor: %d points", m.count);
+    CHECK(!np::sphere_half_space({ {0, 0, 6}, 5 }, floor, m), "sphere above floor touches");
+    CHECK(np::sphere_half_space({ {0, 0, 4}, 5 }, floor, m) && near(m.points[0].depth, 1.0f, 1e-5f),
+        "sphere in floor: depth %.3f", m.points[0].depth);
+}
+
+// --- dynamics --------------------------------------------------------------
+
+void test_drop_and_rest()
+{
+    PhysicsWorld3D world;
+    world.bodies = { ground(), box(1, {0, 0, 200}, {10, 10, 10}) };
+    int landings = 0;
+    run(world, 3.0f, 1.0f / 60.0f, [&] {
+        for (auto id : world.landed())
+            landings += id == 1;
+    });
+    Body3D const& b = find(world, 1);
+    CHECK(near(b.position.z, 10.0f, 0.6f), "rest height %.3f", b.position.z);
+    CHECK(near(b.position.x, 0.0f, 0.01f) && near(b.position.y, 0.0f, 0.01f), "drifted to (%.3f %.3f)", b.position.x, b.position.y);
+    CHECK(b.asleep && b.grounded, "asleep %d grounded %d", b.asleep, b.grounded);
+    CHECK(landings == 1, "%d landings", landings);
+    glm::vec3 const up = glm::mat3_cast(b.rotation)[2];
+    CHECK(near(up.z, 1.0f, 1e-3f), "tilted: up z %.4f", up.z);
+}
+
+void test_frame_rate_independence()
+{
+    auto fall = [](float frame) {
+        PhysicsWorld3D world;
+        world.bodies = { sphere(1, {0, 0, 1000}, 5) };
+        world.bodies[0].linear_damping = 0.0f;
+        run(world, 0.5f, frame);
+        return find(world, 1).position.z;
+    };
+    float const slow = fall(1.0f / 30.0f);
+    float const fast = fall(1.0f / 144.0f);
+    // Free fall: 1000 - 980 * 0.5^2 / 2 = 877.5.
+    CHECK(near(slow, 877.5f, 5.0f) && near(fast, 877.5f, 5.0f), "30 fps %.2f, 144 fps %.2f", slow, fast);
+}
+
+void test_bounce()
+{
+    PhysicsWorld3D world;
+    world.bodies = { ground(), sphere(1, {0, 0, 300}, 10) };
+    world.bodies[1].restitution = 0.8f;
+    world.bodies[1].linear_damping = 0.0f;
+    float highest_after_bounce = 0.0f;
+    bool bounced = false;
+    run(world, 2.0f, 1.0f / 60.0f, [&] {
+        Body3D const& b = find(world, 1);
+        bounced = bounced || b.linear_velocity.z > 0.0f;
+        if (bounced)
+            highest_after_bounce = std::max(highest_after_bounce, b.position.z);
+    });
+    // 0.8^2 of the 290 fall = ~186 above the rest height.
+    CHECK(bounced && highest_after_bounce > 150.0f && highest_after_bounce < 250.0f,
+        "bounced %d up to %.1f", bounced, highest_after_bounce);
+}
+
+void test_stack()
+{
+    PhysicsWorld3D world;
+    world.bodies = { ground() };
+    constexpr int kHeight = 6;
+    for (int i = 0; i < kHeight; ++i)
+        world.bodies.push_back(box(static_cast<std::uint64_t>(i + 1), {0, 0, 15.0f + 30.5f * i}, {15, 15, 15}));
+    run(world, 6.0f);
+    for (int i = 0; i < kHeight; ++i) {
+        Body3D const& b = find(world, static_cast<std::uint64_t>(i + 1));
+        CHECK(near(b.position.x, 0.0f, 1.0f) && near(b.position.y, 0.0f, 1.0f),
+            "box %d slid to (%.2f %.2f)", i, b.position.x, b.position.y);
+        CHECK(near(b.position.z, 15.0f + 30.0f * i, 0.6f * (i + 1)), "box %d at z %.2f", i, b.position.z);
+        CHECK(b.asleep, "box %d still awake (v %.3f)", i, glm::length(b.linear_velocity));
+    }
+}
+
+void test_friction()
+{
+    auto slide = [](float friction) {
+        PhysicsWorld3D world;
+        world.bodies = { ground(), box(1, {0, 0, 10}, {10, 10, 10}) };
+        world.bodies[0].friction = friction;
+        world.bodies[1].friction = friction;
+        world.bodies[1].linear_damping = 0.0f;
+        world.bodies[1].linear_velocity = { 300, 0, 0 };
+        run(world, 2.0f);
+        return find(world, 1);
+    };
+    // Stopping distance v^2 / (2 * mu * g) = 300^2 / (2 * 0.5 * 980).
+    Body3D const rough = slide(0.5f);
+    CHECK(near(rough.position.x, 91.8f, 14.0f), "slid %.1f", rough.position.x);
+    CHECK(glm::length(rough.linear_velocity) < 1.0f, "still moving at %.2f", glm::length(rough.linear_velocity));
+    glm::vec3 const up = glm::mat3_cast(rough.rotation)[2];
+    CHECK(near(up.z, 1.0f, 1e-2f), "tipped over while sliding: up z %.3f", up.z);
+
+    Body3D const ice = slide(0.0f);
+    CHECK(near(ice.linear_velocity.x, 300.0f, 1.0f), "ice slowed to %.2f", ice.linear_velocity.x);
+}
+
+void test_tumble_flat()
+{
+    PhysicsWorld3D world;
+    world.bodies = { ground(), box(1, {0, 0, 60}, {20, 10, 5}) };
+    world.bodies[1].rotation = glm::angleAxis(glm::radians(35.0f), glm::normalize(glm::vec3{1, 0.4f, 0}));
+    run(world, 5.0f);
+    Body3D const& b = find(world, 1);
+    glm::mat3 const axes = glm::mat3_cast(b.rotation);
+    // Settled on its broadest face: local Z points straight up or down.
+    CHECK(near(std::abs(axes[2].z), 1.0f, 0.02f), "not flat: local z axis z %.3f", axes[2].z);
+    CHECK(near(b.position.z, 5.0f, 0.6f), "rests at %.2f", b.position.z);
+    CHECK(b.asleep, "still awake");
+}
+
+void test_sphere_rolls_on_slope()
+{
+    // A ramp: a static box tilted 20 degrees about Y, descending toward +x.
+    PhysicsWorld3D world;
+    Body3D ramp = box(1, {0, 0, 0}, {200, 50, 5});
+    ramp.type = Body3D::Type::Static;
+    ramp.rotation = glm::angleAxis(glm::radians(20.0f), glm::vec3{0, 1, 0});
+    world.bodies = { ramp, sphere(2, {-120, 0, 60}, 8) };
+    world.bodies[1].friction = 0.8f;
+    run(world, 0.6f);
+    Body3D const& ball = find(world, 2);
+    CHECK(ball.position.x > -100.0f, "didn't roll down: x %.1f", ball.position.x);
+    // Rolling, not sliding: turning about +Y while heading +x.
+    CHECK(ball.angular_velocity.y > 1.0f, "not spinning: w.y %.3f", ball.angular_velocity.y);
+}
+
+void test_kinematic_push_and_lock_rotation()
+{
+    PhysicsWorld3D world;
+    Body3D pusher = box(1, {-40, 0, 10}, {10, 10, 10});
+    pusher.type = Body3D::Type::Kinematic;
+    pusher.linear_velocity = { 100, 0, 0 };
+    Body3D crate = box(2, {0, 5, 10}, {10, 10, 10});
+    crate.lock_rotation = true;
+    world.bodies = { ground(), pusher, crate };
+    run(world, 2.0f);
+    Body3D const& k = find(world, 1);
+    Body3D const& c = find(world, 2);
+    CHECK(near(k.position.x, 160.0f, 2.0f), "kinematic moved to %.1f", k.position.x);
+    CHECK(c.position.x > k.position.x + 15.0f, "crate at %.1f not pushed ahead of %.1f", c.position.x, k.position.x);
+    CHECK(near(glm::angle(c.rotation), 0.0f, 1e-4f), "locked crate rotated %.4f", glm::angle(c.rotation));
+}
+
+void test_trigger()
+{
+    PhysicsWorld3D world;
+    Body3D zone = sphere(1, {0, 0, 10}, 20);
+    zone.is_trigger = true;
+    zone.type = Body3D::Type::Kinematic;
+    world.bodies = { ground(), zone, box(2, {5, 0, 10}, {10, 10, 10}) };
+    run(world, 0.5f);
+    bool reported = false;
+    for (auto const& c : world.contacts())
+        reported = reported || (c.trigger && ((c.id_a == 1 && c.id_b == 2) || (c.id_a == 2 && c.id_b == 1)));
+    CHECK(reported, "trigger contact not reported");
+    CHECK(near(find(world, 2).position.x, 5.0f, 0.01f), "trigger pushed the box to %.2f", find(world, 2).position.x);
+}
+
+void test_sleep_and_wake()
+{
+    PhysicsWorld3D world;
+    world.bodies = { ground(), box(1, {0, 0, 10}, {10, 10, 10}), box(2, {0, 0, 30}, {10, 10, 10}) };
+    run(world, 2.0f);
+    CHECK(find(world, 1).asleep && find(world, 2).asleep, "stack didn't sleep");
+
+    // Knocking the top one wakes it.
+    find(world, 2).linear_velocity = { 0, 0, 200 };
+    world.step(1.0f / 60.0f);
+    CHECK(!find(world, 2).asleep, "velocity didn't wake");
+    run(world, 2.0f);
+    CHECK(find(world, 2).asleep && near(find(world, 2).position.z, 30.0f, 1.2f),
+        "top didn't settle back: z %.2f", find(world, 2).position.z);
+
+    // Removing the bottom one: the top one must fall, not hover.
+    std::erase_if(world.bodies, [](Body3D const& b) { return b.id == 1; });
+    run(world, 2.0f);
+    CHECK(near(find(world, 2).position.z, 10.0f, 0.6f), "top hovers at %.2f", find(world, 2).position.z);
+}
+
+void test_many_bodies_settle()
+{
+    // A 6x6x3 pile of alternating boxes and spheres dropped together.
+    PhysicsWorld3D world;
+    world.bodies = { ground() };
+    std::uint64_t id = 1;
+    for (int layer = 0; layer < 3; ++layer)
+        for (int x = 0; x < 6; ++x)
+            for (int y = 0; y < 6; ++y) {
+                glm::vec3 const p{ x * 26.0f, y * 26.0f, 20.0f + layer * 30.0f };
+                world.bodies.push_back((x + y + layer) % 2 ? box(id, p, {10, 10, 10}) : sphere(id, p, 10));
+                ++id;
+            }
+    run(world, 10.0f);
+    int awake = 0;
+    int sunk = 0;
+    for (auto const& b : world.bodies) {
+        awake += b.is_dynamic() && !b.asleep;
+        sunk += b.is_dynamic() && b.position.z < 9.0f;
+    }
+    CHECK(awake == 0, "%d bodies still awake", awake);
+    CHECK(sunk == 0, "%d bodies sank into the floor", sunk);
+}
+
+void test_impulse_at_point()
+{
+    PhysicsWorld3D world;
+    world.bodies = { ground(), box(1, {0, 0, 10}, {10, 10, 10}), box(2, {100, 0, 10}, {10, 10, 10}) };
+    run(world, 1.0f);
+    CHECK(find(world, 1).asleep, "didn't settle first");
+
+    // Pushed +y at its top edge: slides +y and tips forward (about -x).
+    world.apply_impulse(1, {0, 300, 0}, glm::vec3{0, 0, 20});
+    // Through its center: slides, no spin.
+    world.apply_impulse(2, {0, 300, 0});
+    world.apply_impulse(99, {0, 300, 0});
+    world.step(1.0f / 60.0f);
+    Body3D const& tipped = find(world, 1);
+    Body3D const& slid = find(world, 2);
+    CHECK(!tipped.asleep && tipped.linear_velocity.y > 0.0f && tipped.angular_velocity.x < -1.0f,
+        "tipped: v.y %.2f w.x %.3f", tipped.linear_velocity.y, tipped.angular_velocity.x);
+    CHECK(slid.linear_velocity.y > 100.0f && glm::length(slid.angular_velocity) < 0.5f,
+        "slid: v.y %.2f |w| %.3f", slid.linear_velocity.y, glm::length(slid.angular_velocity));
+}
+
+void test_raycast_and_overlap()
+{
+    PhysicsWorld3D world;
+    Body3D rotated = box(2, {100, 0, 10}, {10, 10, 10});
+    rotated.rotation = glm::angleAxis(glm::radians(45.0f), glm::vec3{0, 0, 1});
+    world.bodies = { ground(), box(1, {0, 0, 10}, {10, 10, 10}), rotated, sphere(3, {0, 100, 10}, 10) };
+    world.step(1.0f / 60.0f);
+
+    auto hit = world.raycast({0, 0, 100}, {0, 0, -1}, 1000.0f);
+    CHECK(hit && hit->id == 1 && near(hit->distance, 80.0f, 0.6f) && near(hit->normal.z, 1.0f, 1e-3f),
+        "down onto box: id %llu distance %.2f", hit ? static_cast<unsigned long long>(hit->id) : 0ull, hit ? hit->distance : -1.0f);
+
+    hit = world.raycast({50, 0, 10}, {1, 0, 0}, 1000.0f);
+    CHECK(hit && hit->id == 2 && near(hit->distance, 50.0f - 10.0f * std::sqrt(2.0f), 0.6f),
+        "toward rotated box: distance %.2f", hit ? hit->distance : -1.0f);
+
+    hit = world.raycast({0, 100, 100}, {0, 0, -1}, 1000.0f, 0xFFFFFFFFu, false, 3);
+    CHECK(hit && hit->id == 0 && near(hit->point.z, 0.0f, 1e-3f), "ignoring sphere should hit ground");
+
+    CHECK(!world.raycast({500, 500, 100}, {0, 0, 1}, 1000.0f), "ray up hit something");
+
+    auto found = world.overlap_sphere({0, 100, 25}, 6.0f);
+    CHECK(found.size() == 1 && found[0] == 3, "overlap found %zu", found.size());
+}
+
+}
+
+int main()
+{
+    struct Test {
+        char const* name;
+        void (*run)();
+    };
+    Test const tests[] = {
+        { "sphere/sphere contact", test_sphere_sphere },
+        { "box/box face contact", test_box_box_face },
+        { "box/box edge contact", test_box_box_edge },
+        { "sphere/box and plane contacts", test_sphere_box_and_planes },
+        { "drop and rest", test_drop_and_rest },
+        { "frame rate independence", test_frame_rate_independence },
+        { "bounce", test_bounce },
+        { "stack of boxes", test_stack },
+        { "friction", test_friction },
+        { "tumbling box lands flat", test_tumble_flat },
+        { "sphere rolls down a slope", test_sphere_rolls_on_slope },
+        { "kinematic push, locked rotation", test_kinematic_push_and_lock_rotation },
+        { "trigger", test_trigger },
+        { "sleep and wake", test_sleep_and_wake },
+        { "108 bodies settle", test_many_bodies_settle },
+        { "impulse at a point", test_impulse_at_point },
+        { "raycast and overlap", test_raycast_and_overlap },
+    };
+    for (auto const& test : tests) {
+        int const before = g_failures;
+        test.run();
+        std::printf("%s %s\n", g_failures == before ? "[ ok ]" : "[FAIL]", test.name);
+    }
+    std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
