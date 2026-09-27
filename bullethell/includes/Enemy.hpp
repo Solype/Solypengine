@@ -8,10 +8,14 @@ namespace bullethell {
 // thing that reads as "bullet hell" without extra bookkeeping.
 struct Enemy {
     float shoot_timer = 0.0f;
+    // Set by EnemyLandingSystem on touchdown: a robot still dropping in
+    // doesn't chase or shoot.
+    bool landed = false;
 };
 
-// Added by PlayerBulletHitSystem on the killing hit (which also strips the
-// enemy's collider, so the corpse can't be hit or hurt anyone). The enemy
+// Added by PlayerBulletHitSystem on the killing hit (which also moves the
+// enemy's collider to channel::kDebris, so the corpse still falls and
+// rests on the floor but can't be hit or hurt anyone). The enemy
 // stays in the scene while its death animation plays, then
 // EnemyDeathSystem deletes it. `started` flips once that system has
 // stopped it and switched it to the death clip.
@@ -30,6 +34,8 @@ inline constexpr float kScale = 5.0f;
 // glTF characters face +Z; the entity's forward comes out as model -Z
 // (see components3d::MeshRenderer), so turn it around.
 inline constexpr glm::vec3 kRotation{ 0.0f, 180.0f, 0.0f };
+// Its physics body: a box around it, from its feet (the entity's origin).
+inline constexpr glm::vec3 kHalfExtents{ 7.0f, 7.0f, 11.5f };
 
 inline constexpr int kClipDeath = 1;
 inline constexpr int kClipJump = 3;
@@ -42,8 +48,10 @@ inline constexpr float kPunchDuration = 0.85f;
 inline constexpr float kDeathDuration = 0.97f;
 }
 
-// How long a killed enemy lingers: its death clip, plus a short beat
-// holding the last frame on the ground.
-inline constexpr float kCorpseDuration = robot::kDeathDuration + 0.5f;
+// A killed enemy plays its death clip while it dissolves (a custom shader,
+// see EnemyDeathSystem): the dissolve starts partway into the clip and
+// finishes as the corpse is removed.
+inline constexpr float kDissolveDelay = 0.4f;
+inline constexpr float kCorpseDuration = 1.6f;
 
 }

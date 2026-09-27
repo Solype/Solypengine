@@ -1,20 +1,27 @@
 #pragma once
 
 #include "Bullet.hpp"
+#include "Enemy.hpp"
 #include "GameFlow.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
+#include "components/RigidBody3D.hpp"
 #include "components/Transform.hpp"
+#include "physics/Contact3DEvent.hpp"
+#include "physics/PhysicsWorld3D.hpp"
 
-// Deletes any bullet (player's or enemies') that drifts too far from the
-// player — otherwise they'd accumulate forever. Relative to the player,
-// not a fixed world position, since the camera follows the player
-// wherever it wanders. Movement itself is handled by the engine's native
-// MovementSystem, from the Velocity each bullet was spawned with. Frozen
-// entirely outside GameFlow's Playing phase.
+// Ends bullets that won't hit anyone: any bullet (player's or enemies')
+// that drifts too far from the player — otherwise they'd accumulate
+// forever — and any that strikes scenery (a pillar, a crate). A struck
+// crate or ball is shoved along the shot, from the point it was hit, so
+// it slides, spins or topples over (physics::PhysicsWorld3D::
+// apply_impulse). Hits on robots and on the player are
+// PlayerBulletHitSystem's and PlayerHitSystem's. Frozen entirely outside
+// GameFlow's Playing phase. Must run after PhysicsSystem3D.
 class BulletCleanupSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, bullethell::PlayerBullet, bullethell::EnemyBullet>,
-    ecs::Resources<bullethell::GameFlow>
+    ecs::Components<ecs::Transform, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Enemy, physics::RigidBody3D>,
+    ecs::Resources<bullethell::GameFlow, physics::PhysicsWorld3D>,
+    ecs::Events<physics::Contact3DEvent>
 > {
 public:
     explicit BulletCleanupSystem(ecs::entity player);

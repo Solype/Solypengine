@@ -1,18 +1,18 @@
 #include "PlayerControlSystem.hpp"
 #include "Bullet.hpp"
+#include "Collision.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components3d.hpp"
-#include "components/Collider2D.hpp"
-#include "components/Velocity.hpp"
+#include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/trigonometric.hpp>
 
-PlayerControlSystem::PlayerControlSystem(ecs::entity player)
-    : _player(player)
+PlayerControlSystem::PlayerControlSystem(ecs::entity player, ecs::entity camera)
+    : _player(player), _camera(camera)
 {
 }
 
@@ -29,15 +29,25 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
 
     // Radians of yaw per pixel of horizontal mouse movement.
     constexpr float kMouseSensitivity = 0.003f;
+    // Degrees of camera pitch per pixel of vertical mouse movement, and how
+    // far it may go: from nearly level with the ground to nearly overhead.
+    constexpr float kPitchSensitivity = 0.15f;
+    constexpr float kMinPitch = 12.0f;
+    constexpr float kMaxPitch = 75.0f;
 
     auto cursor = sys_con.event<input::CursorMovedEvent>();
     if (cursor.is_valid()) {
         // Increasing yaw turns forward toward the camera's screen-right
         // (d(forward)/d(yaw) == right, see below), so moving the mouse
         // right turns right.
+        auto &camera = sys_con.get<components3d::Camera>(_camera);
         for (auto const& moved : cursor->read()) {
-            if (!skip_mouse)
-                _yaw += moved.dx * kMouseSensitivity;
+            if (skip_mouse)
+                continue;
+            _yaw += moved.dx * kMouseSensitivity;
+            // Mouse down looks further down: the camera rises behind.
+            if (camera)
+                camera->pitch = std::clamp(camera->pitch + moved.dy * kPitchSensitivity, kMinPitch, kMaxPitch);
         }
     }
 
@@ -46,11 +56,13 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
         return;
 
     auto &transform = sys_con.get<ecs::Transform>(_player);
-    auto &velocity = sys_con.get<physics::Velocity>(_player);
-    if (!transform || !velocity)
+    auto &body = sys_con.get<physics::RigidBody3D>(_player);
+    if (!transform || !body)
         return;
 
     const float speed = 220.0f;
+    // Straight up; ~75 units high under the default gravity.
+    constexpr float kJumpSpeed = 380.0f;
     Vec3 pos = transform->get_local_position();
 
     // forward is where the camera looks (it sits behind this facing);
@@ -62,11 +74,16 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     glm::vec2 const right{ -forward.y, forward.x };
 
     glm::vec2 move{0.0f, 0.0f};
-    if (input->pressed(input::KeyCode::Z)) move += forward;
+    if (input->pressed(input::KeyCode::W)) move += forward;
     if (input->pressed(input::KeyCode::S)) move -= forward;
     if (input->pressed(input::KeyCode::D)) move += right;
-    if (input->pressed(input::KeyCode::Q)) move -= right;
-    velocity->set(move, speed);
+    if (input->pressed(input::KeyCode::A)) move -= right;
+    if (glm::length(move) > 0.0f)
+        move = glm::normalize(move) * speed;
+    float vertical = body->linear_velocity.z;
+    if (input->just_pressed(input::KeyCode::Space) && body->grounded)
+        vertical = kJumpSpeed;
+    body->linear_velocity = { move.x, move.y, vertical };
 
     // Face forward. Built the same way the renderer's third-person camera
     // expects to read it back (forward == -local Y after rotation — see
@@ -86,20 +103,22 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
         // every frame — the GlobalTransform{} here is just a placeholder.
         ecs::Transform bullet_transform;
         // From the barrel's tip (see BulletHellGame's barrel entity), not
-        // the player's center.
+        // the player's center, at the player's own height (it may be
+        // mid-jump).
         constexpr float kMuzzleDistance = 18.0f;
-        bullet_transform.set_local_position({ pos.x + forward.x * kMuzzleDistance, pos.y + forward.y * kMuzzleDistance, 0.0f });
-
-        physics::Velocity bullet_velocity;
-        bullet_velocity.set(aim_dir, 500.0f);
+        bullet_transform.set_local_position({
+            pos.x + forward.x * kMuzzleDistance,
+            pos.y + forward.y * kMuzzleDistance,
+            pos.z + bullethell::kBulletHeight
+        });
 
         command.create_entity(
             ecs::GlobalTransform{},
             bullet_transform,
             bullethell::PlayerBullet{},
-            bullet_velocity,
             components3d::Sphere3D{ 4.0f, renderer::Color::White },
-            physics::Collider2D{ glm::vec2{4.0f, 4.0f} }
+            bullethell::bullet_collider(bullethell::channel::kPlayerShots),
+            bullethell::bullet_body(glm::vec3{ aim_dir, 0.0f }, 500.0f)
         );
     }
 }

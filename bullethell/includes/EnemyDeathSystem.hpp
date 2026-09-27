@@ -2,16 +2,24 @@
 
 #include "Enemy.hpp"
 #include "ecs/BaseSystem.hpp"
-#include "components/Velocity.hpp"
 #include "graphics/components3d.hpp"
+#include "graphics/RenderId.hpp"
 
-// Plays out a killed enemy (see Dying): the first frame it stops it and
-// switches it to its death clip, then deletes it once Dying::remaining
-// runs out. dt-driven, so it freezes along with everything else while the
+// Plays out a killed enemy (see Dying): the first frame it switches it to
+// its death clip and gives it the dissolve shader
+// (bullethell/shaders/dissolve.fs, through a components3d::Material);
+// then drives the dissolve's progress until the corpse is fully gone and
+// deleted. dt-driven, so it freezes along with everything else while the
 // game is paused.
 class EnemyDeathSystem : public ecs::BaseSystem<
-    ecs::Components<bullethell::Dying, physics::Velocity, components3d::SkeletalAnimation>
+    ecs::Components<bullethell::Dying, components3d::SkeletalAnimation, components3d::Material>
 > {
 public:
+    // `dissolve_shader`: the assets::ShaderAsset for dissolve.fs.
+    explicit EnemyDeathSystem(renderer::AssetId dissolve_shader);
+
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
+
+private:
+    renderer::AssetId _dissolve_shader;
 };

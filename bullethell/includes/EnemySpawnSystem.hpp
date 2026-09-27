@@ -8,9 +8,9 @@
 #include <random>
 
 // Drops one enemy from the sky on a fixed interval, landing somewhere in
-// a ring around the player (engine gravity does the falling — see
-// physics::Airborne), inactive until it touches down (see
-// EnemyLandingSystem). Only while GameFlow is Playing.
+// a ring around the player (the 3D physics does the falling — it's a
+// physics::RigidBody3D from the start), inactive until it touches down
+// (see EnemyLandingSystem). Only while GameFlow is Playing.
 class EnemySpawnSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform>,
     ecs::Resources<bullethell::GameFlow>

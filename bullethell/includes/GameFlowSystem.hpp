@@ -4,10 +4,12 @@
 #include "Enemy.hpp"
 #include "GameFlow.hpp"
 #include "Health.hpp"
+#include "Prop.hpp"
 #include "Stats.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Entity.hpp"
+#include "components/RigidBody3D.hpp"
 #include "components/Transform.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
@@ -24,7 +26,7 @@
 // cursor is locked for mouse-look while Playing and free on menus, and
 // the Quit entry asks the engine to stop.
 class GameFlowSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, bullethell::Health, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet>,
+    ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::Health, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Prop>,
     ecs::Resources<
         bullethell::GameFlow,
         bullethell::Stats,
@@ -40,7 +42,8 @@ public:
 
 private:
     // Wipes enemies/bullets, puts the player back at the origin at full
-    // health, zeroes the scores.
+    // health and every Prop back where the level placed it, zeroes the
+    // scores.
     void reset_run(Accessor &sys_con, ecs::Command &command);
 
     ecs::entity _player;

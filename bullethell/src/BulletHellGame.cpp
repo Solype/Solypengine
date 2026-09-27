@@ -1,6 +1,7 @@
 #include "BulletHellGame.hpp"
 #include "Bullet.hpp"
 #include "BulletCleanupSystem.hpp"
+#include "Collision.hpp"
 #include "CameraFollowSystem.hpp"
 #include "DebugOverlaySystem.hpp"
 #include "Enemy.hpp"
@@ -15,6 +16,7 @@
 #include "PlayerBulletHitSystem.hpp"
 #include "PlayerControlSystem.hpp"
 #include "PlayerHitSystem.hpp"
+#include "Prop.hpp"
 #include "Stats.hpp"
 #include "ecs/Entity.hpp"
 #include "components/GlobalTransform.hpp"
@@ -22,11 +24,11 @@
 #include "graphics/AssetStore.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components3d.hpp"
+#include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
-#include "systems/CollisionSystem.hpp"
-#include "systems/GravitySystem.hpp"
-#include "components/Collider2D.hpp"
-#include "components/Velocity.hpp"
+#include "systems/PhysicsSystem3D.hpp"
+#include "components/Collider3D.hpp"
+#include "components/RigidBody3D.hpp"
 #include <memory>
 #include <string>
 
@@ -37,10 +39,97 @@
 // costs a health point, and the run ends at zero. Escape pauses. Two
 // scores: how long you survived, and how many enemies you killed.
 //
-// Rendered in 3D (see RaylibRenderSystem's gameplay-to-render mapping),
-// but gameplay — movement, aiming, collision — is plain 2D (x, y) math,
-// with Transform z as altitude for falling. Starts on the main menu; see
-// GameFlowSystem for the menu -> playing <-> paused -> game over flow.
+// Rendered in 3D (see RaylibRenderSystem's gameplay-to-render mapping,
+// gameplay space has z up) and simulated by the engine's 3D physics:
+// robots fall from the sky and land on whatever is below, everyone
+// bumps into each other and into the scenery, crates and balls get
+// shoved by shots and bodies, stacks topple. Space jumps. Starts on the
+// main menu; see GameFlowSystem for the menu -> playing <-> paused ->
+// game over flow.
+namespace {
+// Night sky — also the fog's color, so the floor melts into it at the
+// horizon instead of stopping at a hard line.
+renderer::Color const kSky = renderer::Color::from_rgba8(14, 18, 30);
+
+// Something to play around: a pyramid of crates straight ahead of the
+// start, a few loose crates and balls, and stone pillars to take cover
+// behind. Loose pieces start asleep (settled where they're put) and are
+// put back on every new run (bullethell::Prop).
+void create_scenery(ecs::registry &reg)
+{
+    renderer::Color const wood = renderer::Color::from_rgba8(150, 105, 62);
+    renderer::Color const stone = renderer::Color::from_rgba8(112, 118, 134);
+    renderer::Color const rubber = renderer::Color::from_rgba8(235, 120, 40);
+
+    // Cuboid::size is (width, height, depth) in render axes: gameplay
+    // (x, z, y).
+    auto crate = [&](Vec3 position) {
+        constexpr float kHalf = 12.0f;
+        ecs::entity e = reg.create_entity();
+        reg.emplace_component<ecs::GlobalTransform>(e);
+        reg.emplace_component<ecs::Transform>(e).set_local_position(position);
+        reg.emplace_component<components3d::Cuboid>(e, glm::vec3{ 2 * kHalf }, wood, 0.2f);
+        auto &collider = reg.emplace_component<physics::Collider3D>(e, physics::Collider3D::box(glm::vec3{ kHalf }));
+        collider.offset = { 0.f, 0.f, kHalf };
+        collider.friction = 0.6f;
+        collider.channels = bullethell::channel::kScenery;
+        auto &body = reg.emplace_component<physics::RigidBody3D>(e);
+        body.mass = 2.f;
+        body.asleep = true;
+        reg.emplace_component<bullethell::Prop>(e, position);
+    };
+
+    auto ball = [&](Vec3 position, float radius) {
+        ecs::entity e = reg.create_entity();
+        reg.emplace_component<ecs::GlobalTransform>(e);
+        reg.emplace_component<ecs::Transform>(e).set_local_position(position);
+        reg.emplace_component<components3d::Sphere3D>(e, radius, rubber, 1.5f);
+        auto &collider = reg.emplace_component<physics::Collider3D>(e, physics::Collider3D::sphere(radius));
+        collider.offset = { 0.f, 0.f, radius };
+        collider.friction = 0.7f;
+        collider.restitution = 0.45f;
+        collider.channels = bullethell::channel::kScenery;
+        auto &body = reg.emplace_component<physics::RigidBody3D>(e);
+        body.mass = 1.5f;
+        body.asleep = true;
+        reg.emplace_component<bullethell::Prop>(e, position);
+    };
+
+    // No RigidBody3D: static, nothing moves them.
+    auto pillar = [&](Vec3 position) {
+        glm::vec3 const half{ 18.f, 18.f, 70.f };
+        ecs::entity e = reg.create_entity();
+        reg.emplace_component<ecs::GlobalTransform>(e);
+        reg.emplace_component<ecs::Transform>(e).set_local_position(position);
+        reg.emplace_component<components3d::Cuboid>(e, glm::vec3{ 2 * half.x, 2 * half.z, 2 * half.y }, stone, 0.3f);
+        auto &collider = reg.emplace_component<physics::Collider3D>(e, physics::Collider3D::box(half));
+        collider.offset = { 0.f, 0.f, half.z };
+        collider.channels = bullethell::channel::kScenery;
+    };
+
+    // 4-3-2-1 pyramid, 220 units ahead of the start (forward is -y).
+    constexpr float kSpacing = 25.f;
+    for (int layer = 0; layer < 4; ++layer)
+        for (int i = 0; i < 4 - layer; ++i)
+            crate({ (i - (3 - layer) * 0.5f) * kSpacing, -220.f, layer * 24.f });
+
+    crate({ 150.f, -60.f, 0.f });
+    crate({ 176.f, -60.f, 0.f });
+    crate({ 163.f, -60.f, 24.f });
+    crate({ -170.f, 40.f, 0.f });
+    crate({ -60.f, 150.f, 0.f });
+
+    ball({ 90.f, 120.f, 0.f }, 14.f);
+    ball({ -130.f, -170.f, 0.f }, 10.f);
+    ball({ 240.f, -200.f, 0.f }, 18.f);
+
+    pillar({ -210.f, -110.f, 0.f });
+    pillar({ 230.f, 90.f, 0.f });
+    pillar({ -320.f, 290.f, 0.f });
+    pillar({ 330.f, -330.f, 0.f });
+}
+}
+
 void BulletHellGame::on_init(ecs::registry& reg)
 {
     reg.register_component<bullethell::Enemy>();
@@ -48,6 +137,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.register_component<bullethell::PlayerBullet>();
     reg.register_component<bullethell::EnemyBullet>();
     reg.register_component<bullethell::Health>();
+    reg.register_component<bullethell::Prop>();
     reg.emplace_resource<bullethell::Stats>();
     reg.emplace_resource<bullethell::GameFlow>();
 
@@ -57,7 +147,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
         // Escape is the pause key here, not "close the window".
         window_info->close_on_escape = false;
         // Night sky, so the lit floor reads against it.
-        window_info->clear_color = renderer::Color::from_rgba8(14, 18, 30);
+        window_info->clear_color = kSky;
         screen_width = static_cast<float>(window_info->width);
         screen_height = static_cast<float>(window_info->height);
     }
@@ -71,8 +161,18 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.emplace_component<ecs::GlobalTransform>(player);
     reg.emplace_component<ecs::Transform>(player).set_local_position({0.f, 0.f, 0.f});
     reg.emplace_component<components3d::Cuboid>(player, glm::vec3{16.f, 16.f, 16.f}, bullethell::kPlayerColor);
-    reg.emplace_component<physics::Collider2D>(player).half_extents = {8.f, 8.f};
-    reg.emplace_component<physics::Velocity>(player);
+    // A physics body the size of the cube (its origin is its bottom face,
+    // hence the offset): heavier than a crate so it can shove them,
+    // upright for good (the mouse turns it), frictionless so it doesn't
+    // catch on what it brushes past.
+    auto &player_collider = reg.emplace_component<physics::Collider3D>(player, physics::Collider3D::box({ 8.f, 8.f, 8.f }));
+    player_collider.offset = { 0.f, 0.f, 8.f };
+    player_collider.friction = 0.f;
+    player_collider.channels = bullethell::channel::kSolid | bullethell::channel::kEnemyShots;
+    auto &player_body = reg.emplace_component<physics::RigidBody3D>(player);
+    player_body.mass = 3.f;
+    player_body.lock_rotation = true;
+    player_body.can_sleep = false;
     reg.emplace_component<bullethell::Health>(player);
 
     // A gun barrel sticking out of the player's front, parented to it: it
@@ -86,14 +186,17 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.emplace_component<ecs::Transform>(barrel).set_local_position({0.f, -12.f, 5.f});
     reg.emplace_component<components3d::Cuboid>(barrel, glm::vec3{4.f, 4.f, 12.f}, renderer::Color::from_rgba8(230, 230, 230));
 
-    // Registered now rather than on the first spawn, so it's loaded by the
-    // time the first enemy drops (assets load on the next Graphics phase).
-    // Kept in a named string: register_asset is only instantiated for
-    // const std::string& (see AssetStore.cpp).
+    // Registered now rather than on the first spawn, so they're loaded by
+    // the time the first enemy drops (assets load on the next Graphics
+    // phase). The dissolve effect for dying robots is only a fragment
+    // stage: the engine's vertex stage keeps the robot skinned.
+    // BULLETHELL_SHADER_DIR is the source tree in Debug builds (hot
+    // reload), ./games/shaders otherwise.
     renderer::AssetId robot_model{0};
+    renderer::AssetId dissolve_shader{0};
     if (auto store = reg.resource<assets::AssetStore>(); store.is_valid()) {
-        std::string const robot_path = bullethell::robot::kModelPath;
-        robot_model = store->register_asset<assets::ModelAsset>(robot_path);
+        robot_model = store->register_asset<assets::ModelAsset>(bullethell::robot::kModelPath);
+        dissolve_shader = store->register_asset<assets::ShaderAsset>(std::string(), std::string(BULLETHELL_SHADER_DIR "/dissolve.fs"));
     }
 
     // --- Scene: floor and lights ---
@@ -109,6 +212,11 @@ void BulletHellGame::on_init(ecs::registry& reg)
     floor.checker_color = renderer::Color::from_rgba8(72, 77, 92);
     floor.tile_size = 40.f;
     floor.infinite = true;
+    // ...and physically endless too: a half-space everything stands on.
+    reg.emplace_component<physics::Collider3D>(ground, physics::Collider3D::plane()).channels
+        = bullethell::channel::kSolid | bullethell::channel::kDebris;
+
+    create_scenery(reg);
 
     // Cool fill light so faces turned away from the sun aren't black...
     ecs::entity ambient = reg.create_entity();
@@ -136,34 +244,60 @@ void BulletHellGame::on_init(ecs::registry& reg)
     glow.intensity = 1.2f;
     glow.range = 180.f;
 
+    // A flashlight: a spot parented to the player, aimed forward and down.
+    // Its direction is in the player's own space (local -Y is forward), so
+    // it sweeps with every turn.
+    ecs::entity flashlight = reg.create_entity();
+    reg.emplace_component<ecs::GlobalTransform>(flashlight)._parent = player;
+    // Held high and tipped down enough to land ~90 units ahead: a light
+    // grazing the floor barely lights it (Lambert: brightness follows the
+    // angle it hits at), which is what a lower, flatter beam looked like.
+    reg.emplace_component<ecs::Transform>(flashlight).set_local_position({ 0.f, -8.f, 30.f });
+    auto &torch = reg.emplace_component<components3d::Light>(flashlight);
+    torch.type = components3d::Light::Type::Spot;
+    torch.color = renderer::Color::from_rgba8(255, 244, 214);
+    torch.intensity = 2.5f;
+    torch.direction = { 0.f, -1.f, -0.35f };
+    torch.range = 420.f;
+    torch.inner_angle = 18.f;
+    torch.outer_angle = 30.f;
+
+    // Real shadows from the sun, fog into the sky, glossy highlights.
+    if (auto environment = reg.resource<renderer::Environment>(); environment.is_valid()) {
+        environment->fog = true;
+        environment->fog_color = kSky;
+        environment->fog_start = 350.f;
+        environment->fog_end = 1100.f;
+        environment->shadows = true;
+        environment->shadow_area = 900.f;
+        environment->specular_strength = 0.3f;
+        environment->shininess = 24.f;
+    }
+
     HudSystem::Entities const hud = HudSystem::create_entities(reg, screen_width, screen_height);
     ecs::entity const debug_text = DebugOverlaySystem::create_entity(reg, screen_width);
 
     reg.systems().add_system(std::make_unique<GameFlowSystem>(player));
-    reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
+    reg.systems().add_system(std::make_unique<PlayerControlSystem>(player, camera));
     reg.systems().add_system(std::make_unique<EnemySpawnSystem>(player, robot_model));
     auto landing_id = reg.systems().add_system(std::make_unique<EnemyLandingSystem>());
     reg.systems().add_system(std::make_unique<EnemyAISystem>(player));
-    reg.systems().add_system(std::make_unique<EnemyDeathSystem>());
-    reg.systems().add_system(std::make_unique<BulletCleanupSystem>(player));
+    reg.systems().add_system(std::make_unique<EnemyDeathSystem>(dissolve_shader));
+    auto cleanup_id = reg.systems().add_system(std::make_unique<BulletCleanupSystem>(player));
     reg.systems().add_system(std::make_unique<CameraFollowSystem>(player, camera));
     reg.systems().add_system(std::make_unique<HudSystem>(player, hud));
     reg.systems().add_system(std::make_unique<DebugOverlaySystem>(debug_text));
     auto bullet_hit_id = reg.systems().add_system(std::make_unique<PlayerBulletHitSystem>());
     auto player_hit_id = reg.systems().add_system(std::make_unique<PlayerHitSystem>(player));
 
-    // Both read this frame's CollisionEvent — component-conflict layering
-    // has no idea they need to run after CollisionSystem (events don't
-    // feed it), so without this they'd land in an earlier layer and always
-    // see a stale/empty queue. See DemoGame::on_init for the same fix
-    // applied there.
-    if (auto collision_id = reg.systems().find_system<CollisionSystem>()) {
-        bullet_hit_id.depends_on(*collision_id);
-        player_hit_id.depends_on(*collision_id);
-    }
-
-    // Same reason: it reads this frame's LandedEvent.
-    if (auto gravity_id = reg.systems().find_system<GravitySystem>()) {
-        landing_id.depends_on(*gravity_id);
+    // All read what this frame's physics step produced (Contact3DEvent,
+    // LandedEvent) — events don't feed the scheduler's component-conflict
+    // layering, so without this they could run before it and always see
+    // a stale/empty queue.
+    if (auto physics_id = reg.systems().find_system<PhysicsSystem3D>()) {
+        bullet_hit_id.depends_on(*physics_id);
+        player_hit_id.depends_on(*physics_id);
+        landing_id.depends_on(*physics_id);
+        cleanup_id.depends_on(*physics_id);
     }
 }
