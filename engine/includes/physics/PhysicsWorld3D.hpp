@@ -10,9 +10,10 @@
 
 namespace physics {
 
-// One body as the 3D solver sees it. PhysicsSystem3D rebuilds the list
-// from Collider3D/RigidBody3D/Transform every frame and copies the result
-// back; tests drive it directly (engine/tests/physics3d_tests.cpp).
+// One body as the 3D solver sees it. PhysicsSystem3D keeps one per
+// Collider3D entity alive from frame to frame (refreshing it from
+// Collider3D/RigidBody3D/Transform in place, then copying the result
+// back); tests drive it directly (engine/tests/physics3d_tests.cpp).
 struct Body3D {
     enum class Shape { Box, Sphere, Plane };
     enum class Type { Dynamic, Kinematic, Static };
@@ -144,11 +145,20 @@ public:
     Settings settings;
     Stats stats;
 
-    // The bodies stepped. Their ids must be unique; the list can change
-    // freely between steps (contacts are cached by id).
+    // The bodies stepped, kept from one step to the next. Their ids must
+    // be unique; bodies can be added or edited freely between steps
+    // (contacts are cached by id), but go through remove_body() to take
+    // one out: that's how the world knows something resting on it must
+    // wake up.
     std::vector<Body3D> bodies;
 
     void step(float dt);
+
+    // Removes bodies[index] by moving the last body into its place (order
+    // isn't kept, nothing else moves). If it could hold anything up, every
+    // sleeping body wakes on the next step — no tracking of who rested on
+    // what.
+    void remove_body(std::size_t index);
 
     // Kicks a dynamic body at the start of the next step (and wakes it):
     // an instant change of momentum (mass * velocity). Given a world
@@ -268,8 +278,13 @@ private:
     std::unordered_map<PairKey, std::size_t, PairKeyHash> _report_index;
     std::vector<ContactReport> _reports;
     std::vector<std::uint64_t> _landed;
-    std::vector<std::uint64_t> _previous_ids;
     std::vector<PendingImpulse> _pending_impulses;
+    std::vector<char> _grounded_before;
+    std::vector<std::size_t> _planes;
+    std::vector<std::size_t> _oversized;
+    // Set by remove_body() when the body could hold others up, consumed
+    // by the next step.
+    bool _support_removed = false;
 };
 
 }

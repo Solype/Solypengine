@@ -21,6 +21,12 @@ namespace ecs {
         template<typename T>
         std::optional<T>& get(ecs::entity) ;
 
+        // The whole storage of one component type. Each get<T>() looks the
+        // array up by type (a hash of the type's name) and checks the
+        // entity: in a loop over many entities, fetch this once instead.
+        template<typename T>
+        sparse_array<T>& components();
+
         bool is_valid(ecs::entity e);
         std::size_t entity_count();
 
