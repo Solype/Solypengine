@@ -78,3 +78,10 @@ Testing/
 
 # Personal roadmap/notes, not meant to be versioned
 /TODO.md
+
+# Assets/code no longer used by any built target (old 2D demo, sprite
+# packs, unreferenced images), kept locally just in case
+/unused/
+
+# Per-user Claude Code settings
+.claude/settings.local.json
