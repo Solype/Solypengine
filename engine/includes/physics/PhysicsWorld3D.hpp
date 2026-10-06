@@ -52,8 +52,12 @@ struct Body3D {
     // Solver scratch, recomputed every step.
     float inverse_mass = 0.0f;
     glm::vec3 inverse_inertia_local{0.0f};
-    glm::mat3 inverse_inertia_world{0.0f};
+    // `rotation` as a matrix, and the rotation it was computed from:
+    // only recomputed when the body has turned since (never, for
+    // anything at rest). The zero quaternion matches no rotation, so a
+    // new body always gets one.
     glm::mat3 axes{1.0f};
+    glm::quat axes_rotation{0.0f, 0.0f, 0.0f, 0.0f};
     // Moving enough (before this substep's gravity) to wake sleeping
     // bodies it touches.
     bool wakes_others = false;
@@ -286,6 +290,8 @@ private:
     static void fill_grid(std::vector<BoundsEntry> &entries, float inverse_cell,
         std::vector<GridEntry> &grid, std::vector<std::size_t> &oversized);
     void rebuild_resting_grid();
+    // Rotation matrices of every body whose rotation changed.
+    void update_axes();
 
     void prepare_bodies();
     void apply_pending_impulses();
@@ -311,6 +317,11 @@ private:
     std::vector<RestingSnapshot> _resting_snapshot;
     // Cell size both grids use, chosen when the resting one was built.
     float _resting_cell = 1.0f;
+    // Within one step only find_contacts itself changes the resting set,
+    // by waking bodies: the first substep compares every resting body to
+    // the snapshot, later ones only check whether anything woke.
+    bool _resting_full_check = true;
+    bool _woke_in_contacts = false;
     std::unordered_map<PairKey, std::size_t, PairKeyHash> _report_index;
     std::vector<ContactReport> _reports;
     std::vector<std::uint64_t> _landed;
