@@ -83,5 +83,5 @@ Testing/
 # packs, unreferenced images), kept locally just in case
 /unused/
 
-# Per-user Claude Code settings
-.claude/settings.local.json
+# Claude Code settings and local state, never committed
+/.claude/
