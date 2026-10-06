@@ -154,6 +154,7 @@ void PhysicsWorld3D::step(float dt)
 
     int const count = std::clamp(static_cast<int>(std::ceil(dt / settings.max_substep)), 1, std::max(settings.max_substeps, 1));
     float const h = std::min(dt / static_cast<float>(count), settings.max_substep);
+    _resting_full_check = true;
     for (int i = 0; i < count; ++i)
         substep(h);
     update_sleep(h * static_cast<float>(count));
@@ -245,15 +246,20 @@ void PhysicsWorld3D::prepare_bodies()
     }
 }
 
-void PhysicsWorld3D::substep(float h)
+void PhysicsWorld3D::update_axes()
 {
     for (auto &body : bodies) {
+        if (body.rotation == body.axes_rotation)
+            continue;
         body.axes = glm::mat3_cast(body.rotation);
-        body.inverse_inertia_world = body.axes * glm::mat3{
-            glm::vec3{ body.inverse_inertia_local.x, 0.0f, 0.0f },
-            glm::vec3{ 0.0f, body.inverse_inertia_local.y, 0.0f },
-            glm::vec3{ 0.0f, 0.0f, body.inverse_inertia_local.z },
-        } * glm::transpose(body.axes);
+        body.axes_rotation = body.rotation;
+    }
+}
+
+void PhysicsWorld3D::substep(float h)
+{
+    update_axes();
+    for (auto &body : bodies) {
         // Measured before gravity: every resting body gains a substep's
         // worth of fall speed below, which would otherwise be enough to
         // keep waking whatever sleeps next to it.
@@ -273,17 +279,30 @@ void PhysicsWorld3D::substep(float h)
     // After find_contacts, which may have woken some: sleeping bodies take
     // part in contacts as if they were static.
     std::vector<SolverBody> &solver = _solver_bodies;
+    // Only bodies the solver reads get an entry: active ones (moved by
+    // impulses, their world inertia computed here, after find_contacts
+    // may have woken some), and inactive ones touching something (fixed,
+    // but a kinematic one's velocity still counts). The rest, a settled
+    // scene's bulk, cost nothing.
     solver.resize(bodies.size());
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         Body3D const& body = bodies[i];
-        bool const active = body.is_dynamic() && !body.asleep;
-        solver[i] = {
-            body.linear_velocity,
-            body.angular_velocity,
-            active ? body.inverse_mass : 0.0f,
-            active ? body.inverse_inertia_world : glm::mat3{0.0f},
+        if (!body.is_dynamic() || body.asleep)
+            continue;
+        glm::mat3 const local{
+            glm::vec3{ body.inverse_inertia_local.x, 0.0f, 0.0f },
+            glm::vec3{ 0.0f, body.inverse_inertia_local.y, 0.0f },
+            glm::vec3{ 0.0f, 0.0f, body.inverse_inertia_local.z },
         };
+        solver[i] = { body.linear_velocity, body.angular_velocity, body.inverse_mass,
+            body.axes * local * glm::transpose(body.axes) };
     }
+    for (auto const& c : constraints)
+        for (std::size_t i : { c.a, c.b }) {
+            Body3D const& body = bodies[i];
+            if (!body.is_dynamic() || body.asleep)
+                solver[i] = { body.linear_velocity, body.angular_velocity, 0.0f, glm::mat3{0.0f} };
+        }
 
     auto apply = [](SolverBody &a, SolverBody &b, ContactConstraint const& c,
                      ContactConstraint::Point const& p, int row, float impulse) {
@@ -449,6 +468,12 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
     //   resting body per substep, not a rebuild and a sort;
     // - moving bodies (awake, kinematic) go in a small one rebuilt every
     //   substep, tested against itself, then looked up in the resting one.
+    //
+    // Between two steps game code may have changed anything, so the first
+    // substep checks every resting body against the snapshot; within a
+    // step, only a wake-up here (last substep) can change the resting set.
+    bool const full_check = std::exchange(_resting_full_check, false);
+    bool const woke = std::exchange(_woke_in_contacts, false);
     std::vector<BoundsEntry> &moving = _bounds;
     std::vector<std::size_t> &planes = _planes;
     moving.clear();
@@ -471,12 +496,12 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
         // Anything about the resting set that differs from the snapshot —
         // a body fell asleep or woke, came or went, moved while static
         // (game code), changed shape — makes the cached grid stale.
-        if (!resting_changed)
+        if (full_check && !resting_changed)
             resting_changed = resting_count >= _resting_snapshot.size()
                 || !_resting_snapshot[resting_count].matches(i, body);
         ++resting_count;
     }
-    if (resting_changed || resting_count != _resting_snapshot.size())
+    if (full_check ? resting_changed || resting_count != _resting_snapshot.size() : woke)
         rebuild_resting_grid();
 
     // No resting body to stay consistent with: size cells after the
@@ -522,10 +547,14 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
             return;
         }
 
-        if (a.is_dynamic() && a.asleep && b.wakes_others)
+        if (a.is_dynamic() && a.asleep && b.wakes_others) {
             wake(a);
-        if (b.is_dynamic() && b.asleep && a.wakes_others)
+            _woke_in_contacts = true;
+        }
+        if (b.is_dynamic() && b.asleep && a.wakes_others) {
             wake(b);
+            _woke_in_contacts = true;
+        }
 
         if (a.is_dynamic() && !a.asleep && glm::dot(-manifold.normal, up) > settings.ground_normal_threshold)
             a.grounded = true;
