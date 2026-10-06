@@ -5,8 +5,8 @@
 
 namespace ecs {
 
-SystemRunner::SystemRunner(SystemManager& manager)
-    : _manager(manager)
+SystemRunner::SystemRunner(SystemManager& manager, SystemProfiler& profiler)
+    : _manager(manager), _profiler(profiler)
 {
     _threadpool.run();
 }
@@ -92,9 +92,20 @@ void SystemRunner::finish_system(ISystem* sys, SysParameter& params)
     notify_relying(info.relying, params);
 }
 
+void SystemRunner::run_system(ISystem& system, SystemCategory category, SysParameter& params)
+{
+    if (!_profiler.active()) {
+        system.run(params.dt, params.sys_con, params.command);
+        return;
+    }
+    auto const start = SystemProfiler::Clock::now();
+    system.run(params.dt, params.sys_con, params.command);
+    _profiler.record_system(system, category, SystemProfiler::Clock::now() - start);
+}
+
 void SystemRunner::execute_node(SystemManager::NodeRef const& node, SysParameter& params)
 {
-    node.node->run(params.dt, params.sys_con, params.command);
+    run_system(*node.node, SystemCategory::Game, params);
     finish_system(node.node, params);
     signal_node_done(); // toujours en dernier : garantit que la cascade a bien été soumise avant de signaler
 }
@@ -135,7 +146,11 @@ void SystemRunner::run_sequential(SystemCategory category, float dt, SystemConte
         if (info.category != category || !info.is_enabled)
             continue;
 
-        raw->run(params.dt, params.sys_con, params.command);
+        // Startup/Shutdown run once: nothing to average.
+        if (category == SystemCategory::Input || category == SystemCategory::Graphics)
+            run_system(*raw, category, params);
+        else
+            raw->run(params.dt, params.sys_con, params.command);
     }
 }
 

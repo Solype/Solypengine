@@ -1,0 +1,192 @@
+// Headless tests of the ECS core (ecs::registry): component arrays,
+// entity ids and their recycling, resources, events. No window, no plugin.
+// Run with `./build.sh test`, `ctest --test-dir build` or
+// ./build/engine/ecs_tests.
+#include "ecs/Registry.hpp"
+#include "ecs/TypeId.hpp"
+#include <algorithm>
+#include <cstdio>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(condition, ...)                                                   \
+    do {                                                                        \
+        ++g_checks;                                                             \
+        if (!(condition)) {                                                     \
+            ++g_failures;                                                       \
+            std::printf("  FAILED %s:%d: %s\n    ", __FILE__, __LINE__, #condition); \
+            std::printf(__VA_ARGS__);                                           \
+            std::printf("\n");                                                  \
+        }                                                                       \
+    } while (0)
+
+struct Position { float x = 0.0f; };
+struct Health { int points = 0; };
+struct NeverRegistered {};
+struct Score { int value = 0; };
+struct Hit { int target = 0; };
+
+void test_type_ids()
+{
+    std::size_t const position = ecs::detail::type_id<Position>();
+    std::size_t const health = ecs::detail::type_id<Health>();
+    CHECK(position != health, "two types share id %zu", position);
+    CHECK(ecs::detail::type_id<Position>() == position, "id not stable");
+    CHECK(ecs::detail::type_id_of(typeid(Health)) == health, "type_id_of disagrees with type_id");
+}
+
+void test_components()
+{
+    ecs::registry reg;
+    auto &positions = reg.register_component<Position>();
+    CHECK(&reg.register_component<Position>() == &positions, "registering twice made a new array");
+    CHECK(&reg.get_components<Position>() == &positions, "get_components found another array");
+    reg.register_component<Health>();
+
+    ecs::entity e = reg.create_entity(Position{ 3.0f }, Health{ 7 });
+    CHECK(reg.get_components<Position>()[e]->x == 3.0f, "position not stored");
+    CHECK(reg.get_components<Health>()[e]->points == 7, "health not stored");
+
+    reg.remove_component<Health>(e);
+    CHECK(!reg.get_components<Health>().contains(e), "component not removed");
+    CHECK(reg.get_components<Position>().contains(e), "other component removed too");
+
+    bool threw = false;
+    try {
+        reg.get_components<NeverRegistered>();
+    } catch (std::runtime_error const&) {
+        threw = true;
+    }
+    CHECK(threw, "unregistered component didn't throw");
+}
+
+void test_entity_recycling()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    std::vector<ecs::entity> entities;
+    for (int i = 0; i < 10; ++i)
+        entities.push_back(reg.create_entity(Position{ float(i) }));
+    CHECK(reg.alive_entity_count() == 10, "alive %zu", reg.alive_entity_count());
+    CHECK(!reg.is_entity_valid(ecs::entity(10)), "never created id is valid");
+
+    reg.delete_entity(entities[7]);
+    reg.delete_entity(entities[2]);
+    CHECK(!reg.is_entity_valid(entities[2]) && !reg.is_entity_valid(entities[7]), "deleted id still valid");
+    CHECK(reg.is_entity_valid(entities[3]), "untouched id invalid");
+    CHECK(!reg.get_components<Position>().contains(entities[2]), "components survived deletion");
+    CHECK(reg.alive_entity_count() == 8, "alive %zu", reg.alive_entity_count());
+
+    // Lowest free id first, then fresh ones.
+    ecs::entity const a = reg.create_entity();
+    ecs::entity const b = reg.reserve_entity();
+    ecs::entity const c = reg.create_entity();
+    CHECK(a == entities[2] && b == entities[7], "recycled %zu, %zu", std::size_t(a), std::size_t(b));
+    CHECK(std::size_t(c) == 10, "fresh id %zu", std::size_t(c));
+    CHECK(reg.is_entity_valid(a) && reg.is_entity_valid(b) && reg.is_entity_valid(c), "recycled/fresh id invalid");
+
+    // Deleting twice is harmless.
+    reg.delete_entity(c);
+    reg.delete_entity(c);
+    CHECK(!reg.is_entity_valid(c), "deleted id valid");
+    CHECK(reg.alive_entity_count() == 10, "alive %zu", reg.alive_entity_count());
+}
+
+// Command::create_entity reserves ids from Game systems running in
+// parallel while others check validity: mostly an ASan smoke test.
+void test_concurrent_reserve()
+{
+    ecs::registry reg;
+    for (int i = 0; i < 2000; ++i)
+        reg.create_entity();
+    for (int i = 0; i < 2000; i += 2)
+        reg.delete_entity(ecs::entity(i));
+
+    std::vector<std::thread> threads;
+    std::vector<std::vector<std::size_t>> reserved(4);
+    for (int t = 0; t < 4; ++t)
+        threads.emplace_back([&, t]() {
+            for (int i = 0; i < 500; ++i)
+                reserved[t].push_back(reg.reserve_entity());
+        });
+    std::size_t valid = 0;
+    for (int round = 0; round < 50; ++round)
+        for (std::size_t i = 0; i < 3000; ++i)
+            valid += reg.is_entity_valid(ecs::entity(i));
+    for (auto &thread : threads)
+        thread.join();
+
+    std::vector<std::size_t> all;
+    for (auto const& ids : reserved)
+        all.insert(all.end(), ids.begin(), ids.end());
+    std::sort(all.begin(), all.end());
+    CHECK(std::adjacent_find(all.begin(), all.end()) == all.end(), "an id was handed out twice");
+    std::size_t invalid = 0;
+    for (auto id : all)
+        invalid += !reg.is_entity_valid(ecs::entity(id));
+    CHECK(invalid == 0, "%zu reserved ids invalid", invalid);
+    CHECK(reg.alive_entity_count() == 3000, "alive %zu", reg.alive_entity_count());
+    (void)valid;
+}
+
+void test_resources()
+{
+    ecs::registry reg;
+    CHECK(!reg.resource<Score>().is_valid(), "missing resource is valid");
+    CHECK(!reg.has_resource<Score>(), "has_resource before emplace");
+
+    reg.emplace_resource<Score>(Score{ 4 });
+    auto score = reg.resource<Score>();
+    CHECK(score.is_valid() && score->value == 4, "resource not found");
+    score->value = 9;
+    CHECK(reg.resource<Score>()->value == 9, "resource not shared");
+
+    reg.emplace_resource<Score>(Score{ 1 });
+    CHECK(reg.resource<Score>()->value == 1, "re-emplace didn't replace");
+
+    reg.remove_resource<Score>();
+    CHECK(!reg.resource<Score>().is_valid() && !reg.has_resource<Score>(), "removed resource still found");
+}
+
+void test_events()
+{
+    ecs::registry reg;
+    CHECK(!reg.event<Hit>().is_valid(), "unregistered event is valid");
+    reg.register_event<Hit>();
+    auto hits = reg.event<Hit>();
+    CHECK(hits.is_valid(), "registered event not found");
+    hits->send({ 3 });
+    hits->send({ 5 });
+    CHECK(reg.event<Hit>()->read().size() == 2, "events not queued");
+}
+
+}
+
+int main()
+{
+    struct Test {
+        char const* name;
+        void (*run)();
+    };
+    Test const tests[] = {
+        { "type ids", test_type_ids },
+        { "components", test_components },
+        { "entity recycling", test_entity_recycling },
+        { "concurrent reserve", test_concurrent_reserve },
+        { "resources", test_resources },
+        { "events", test_events },
+    };
+    for (auto const& test : tests) {
+        int const before = g_failures;
+        test.run();
+        std::printf("%s %s\n", g_failures == before ? "[ ok ]" : "[FAIL]", test.name);
+    }
+    std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

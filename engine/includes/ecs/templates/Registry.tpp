@@ -11,6 +11,10 @@ sparse_array<Component> &ecs::registry::register_component()
     std::type_index type = typeid(Component);
     if (this->_components_arrays.find(type) == this->_components_arrays.end()) {
         this->_components_arrays[type] = sparse_array<Component>();
+        // std::any keeps a value this big on the heap, and map nodes never
+        // move: the pointer stays valid for the registry's lifetime.
+        set_slot(_component_slots, detail::type_id<Component>(),
+            &std::any_cast<sparse_array<Component>&>(this->_components_arrays[type]));
         this->_destructors[type] = [&](registry &reg, entity const &e) {
             auto &array = reg.get_components<Component>();
             if (array.size() <= e) {
@@ -26,23 +30,19 @@ sparse_array<Component> &ecs::registry::register_component()
 template <class Component>
 sparse_array<Component>& ecs::registry::get_components()
 {
-    std::type_index type = typeid(Component);
-
-    if (this->_components_arrays.find(type) == this->_components_arrays.end()) {
+    void *array = find_slot(_component_slots, detail::type_id<Component>());
+    if (!array)
         throw std::runtime_error("Cannot retrieve unregistered component");
-    }
-    std::any_cast<sparse_array<Component>&>(this->_components_arrays.at(type));
-    return std::any_cast<sparse_array<Component>&>(this->_components_arrays.at(type));
+    return *static_cast<sparse_array<Component> *>(array);
 }
 
 template <class Component>
 sparse_array<Component> const& ecs::registry::get_components() const
 {
-    std::type_index type = typeid(Component);
-    if (this->_components_arrays.find(type) == this->_components_arrays.end()) {
-        return this->register_component<Component>();
-    }
-    return std::any_cast<sparse_array<Component> const&>(this->_components_arrays.at(type));
+    void *array = find_slot(_component_slots, detail::type_id<Component>());
+    if (!array)
+        throw std::runtime_error("Cannot retrieve unregistered component");
+    return *static_cast<sparse_array<Component> const *>(array);
 }
 
 template<typename Component, typename ...Params >
@@ -82,6 +82,7 @@ T& ecs::registry::emplace_resource(Args&&... args)
     auto cell = std::make_shared<ecs::detail::ResourceCell<T>>(std::forward<Args>(args)...);
     T& ref = cell->value;
 
+    set_slot(_resource_slots, detail::type_id<T>(), cell.get());
     _resources[typeid(T)] = std::move(cell);
     return ref;
 }
@@ -89,24 +90,22 @@ T& ecs::registry::emplace_resource(Args&&... args)
 template<typename T>
 ecs::Resource<T> ecs::registry::resource()
 {
-    auto it = _resources.find(typeid(T));
-
-    if (it == _resources.end())
+    auto *cell = static_cast<ecs::detail::ResourceCell<T> *>(find_slot(_resource_slots, detail::type_id<T>()));
+    if (!cell)
         return ecs::Resource<T>(nullptr, nullptr);
-
-    auto& cell = std::any_cast<std::shared_ptr<ecs::detail::ResourceCell<T>>&>(it->second);
     return ecs::Resource<T>(&cell->value, &cell->mutex);
 }
 
 template<typename T>
 bool ecs::registry::has_resource() const
 {
-    return _resources.contains(typeid(T));
+    return find_slot(_resource_slots, detail::type_id<T>()) != nullptr;
 }
 
 template<typename T>
 void ecs::registry::remove_resource()
 {
+    set_slot(_resource_slots, detail::type_id<T>(), nullptr);
     _resources.erase(typeid(T));
 }
 
@@ -119,6 +118,7 @@ void ecs::registry::register_event()
     auto cell = std::make_shared<ecs::detail::ResourceCell<ecs::Event<T>>>();
     auto* raw = cell.get();
 
+    set_slot(_event_slots, detail::type_id<T>(), raw);
     _events[typeid(T)] = std::move(cell);
     _event_resetters.push_back([raw]() {
         std::lock_guard<std::recursive_mutex> lock(raw->mutex);
@@ -129,11 +129,8 @@ void ecs::registry::register_event()
 template<typename T>
 ecs::Resource<ecs::Event<T>> ecs::registry::event()
 {
-    auto it = _events.find(typeid(T));
-
-    if (it == _events.end())
+    auto *cell = static_cast<ecs::detail::ResourceCell<ecs::Event<T>> *>(find_slot(_event_slots, detail::type_id<T>()));
+    if (!cell)
         return ecs::Resource<ecs::Event<T>>(nullptr, nullptr);
-
-    auto& cell = std::any_cast<std::shared_ptr<ecs::detail::ResourceCell<ecs::Event<T>>>&>(it->second);
     return ecs::Resource<ecs::Event<T>>(&cell->value, &cell->mutex);
 }
