@@ -100,6 +100,33 @@ void wake(Body3D &body)
     body.sleep_timer = 0.0f;
 }
 
+constexpr int kMaxCellsPerBody = 64;
+
+glm::ivec3 grid_cell(glm::vec3 const& p, float inverse_cell)
+{
+    return glm::ivec3{ glm::floor(p * inverse_cell) };
+}
+
+// 21 bits per axis: two cells only share a key 2 million cells apart.
+std::uint64_t grid_key(glm::ivec3 const& c)
+{
+    return (static_cast<std::uint64_t>(c.x & 0x1FFFFF) << 42)
+        | (static_cast<std::uint64_t>(c.y & 0x1FFFFF) << 21)
+        | static_cast<std::uint64_t>(c.z & 0x1FFFFF);
+}
+
+// Grid cell size from the bodies' average size: about twice the average
+// diameter, so most bodies sit in one to eight cells.
+float cell_size(float diameter_sum, std::size_t count)
+{
+    return count == 0 ? 1.0f : std::max(2.0f * diameter_sum / static_cast<float>(count), 1e-3f);
+}
+
+float diameter(glm::vec3 const& extent)
+{
+    return 2.0f * std::max({ extent.x, extent.y, extent.z });
+}
+
 }
 
 void PhysicsWorld3D::step(float dt)
@@ -358,48 +385,14 @@ void PhysicsWorld3D::substep(float h)
     }
 }
 
-void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
+void PhysicsWorld3D::fill_grid(std::vector<BoundsEntry> &entries, float inverse_cell,
+    std::vector<GridEntry> &grid, std::vector<std::size_t> &oversized)
 {
-    // Broad phase: every non-plane body's world bounds, dropped into a
-    // uniform grid of cubes about twice the average body's size. Only
-    // bodies sharing a cube are tested — a pile stays ~linear, where a
-    // sort-and-sweep along one axis degrades to testing whole columns.
-    // No hash table: (cell, body) entries are sorted so each cell's bodies
-    // end up contiguous. Bodies far bigger than a cell (walls, big
-    // platforms) skip the grid and are tested against everyone.
-    std::vector<BoundsEntry> &entries = _bounds;
-    std::vector<std::size_t> &planes = _planes;
-    entries.clear();
-    planes.clear();
-    float diameter_sum = 0.0f;
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
-        if (bodies[i].shape == Body3D::Shape::Plane) {
-            planes.push_back(i);
-            continue;
-        }
-        glm::vec3 const extent = bounds_extent(bodies[i]);
-        entries.push_back({ bodies[i].position - extent, bodies[i].position + extent, i, false });
-        diameter_sum += 2.0f * std::max({ extent.x, extent.y, extent.z });
-    }
-
-    float const cell = entries.empty() ? 1.0f : std::max(2.0f * diameter_sum / static_cast<float>(entries.size()), 1e-3f);
-    float const inverse_cell = 1.0f / cell;
-    constexpr int kMaxCellsPerBody = 64;
-    auto cell_of = [inverse_cell](glm::vec3 const& p) { return glm::ivec3{ glm::floor(p * inverse_cell) }; };
-    // 21 bits per axis: two cells only share a key 2 million cells apart.
-    auto key_of = [](glm::ivec3 const& c) {
-        return (static_cast<std::uint64_t>(c.x & 0x1FFFFF) << 42)
-            | (static_cast<std::uint64_t>(c.y & 0x1FFFFF) << 21)
-            | static_cast<std::uint64_t>(c.z & 0x1FFFFF);
-    };
-
-    std::vector<GridEntry> &grid = _grid;
     grid.clear();
-    std::vector<std::size_t> &oversized = _oversized;
     oversized.clear();
     for (std::size_t k = 0; k < entries.size(); ++k) {
-        glm::ivec3 const low = cell_of(entries[k].min);
-        glm::ivec3 const high = cell_of(entries[k].max);
+        glm::ivec3 const low = grid_cell(entries[k].min, inverse_cell);
+        glm::ivec3 const high = grid_cell(entries[k].max, inverse_cell);
         glm::ivec3 const span = high - low + 1;
         if (span.x * span.y * span.z > kMaxCellsPerBody) {
             entries[k].oversized = true;
@@ -409,9 +402,92 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
         for (int x = low.x; x <= high.x; ++x)
             for (int y = low.y; y <= high.y; ++y)
                 for (int z = low.z; z <= high.z; ++z)
-                    grid.push_back({ key_of({ x, y, z }), k });
+                    grid.push_back({ grid_key({ x, y, z }), k });
     }
     std::sort(grid.begin(), grid.end(), [](GridEntry const& l, GridEntry const& r) { return l.key < r.key; });
+}
+
+void PhysicsWorld3D::rebuild_resting_grid()
+{
+    ++stats.resting_rebuilds;
+    _resting_snapshot.clear();
+    _resting_bounds.clear();
+    // The cell size is chosen from every body, moving ones included, as it
+    // was when one grid held everyone: the moving grid reuses it until the
+    // next rebuild, both must cut space the same way to be crossed.
+    float diameter_sum = 0.0f;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        Body3D const& body = bodies[i];
+        if (body.shape == Body3D::Shape::Plane)
+            continue;
+        glm::vec3 const extent = bounds_extent(body);
+        diameter_sum += diameter(extent);
+        ++count;
+        if (body.is_moving())
+            continue;
+        _resting_snapshot.push_back({ i, body.shape, body.position, body.rotation, body.half_extents, body.radius });
+        _resting_bounds.push_back({ body.position - extent, body.position + extent, i, false });
+    }
+    _resting_cell = cell_size(diameter_sum, count);
+    fill_grid(_resting_bounds, 1.0f / _resting_cell, _resting_grid, _resting_oversized);
+}
+
+void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
+{
+    // Broad phase: bodies' world bounds dropped into a uniform grid of
+    // cubes about twice the average body's size; only bodies sharing a
+    // cube are tested — a pile stays ~linear, where a sort-and-sweep along
+    // one axis degrades to testing whole columns. No hash table: (cell,
+    // body) entries are sorted so each cell's bodies end up contiguous.
+    // Bodies far bigger than a cell (walls, big platforms) skip the grid
+    // and are tested against everyone.
+    //
+    // Two grids, since a pair where neither body moves never needs testing:
+    // - resting bodies (static, asleep) go in one built once and kept
+    //   while none of them changes — a settled scene costs one compare per
+    //   resting body per substep, not a rebuild and a sort;
+    // - moving bodies (awake, kinematic) go in a small one rebuilt every
+    //   substep, tested against itself, then looked up in the resting one.
+    std::vector<BoundsEntry> &moving = _bounds;
+    std::vector<std::size_t> &planes = _planes;
+    moving.clear();
+    planes.clear();
+    float moving_diameter_sum = 0.0f;
+    bool resting_changed = false;
+    std::size_t resting_count = 0;
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        Body3D const& body = bodies[i];
+        if (body.shape == Body3D::Shape::Plane) {
+            planes.push_back(i);
+            continue;
+        }
+        if (body.is_moving()) {
+            glm::vec3 const extent = bounds_extent(body);
+            moving.push_back({ body.position - extent, body.position + extent, i, false });
+            moving_diameter_sum += diameter(extent);
+            continue;
+        }
+        // Anything about the resting set that differs from the snapshot —
+        // a body fell asleep or woke, came or went, moved while static
+        // (game code), changed shape — makes the cached grid stale.
+        if (!resting_changed)
+            resting_changed = resting_count >= _resting_snapshot.size()
+                || !_resting_snapshot[resting_count].matches(i, body);
+        ++resting_count;
+    }
+    if (resting_changed || resting_count != _resting_snapshot.size())
+        rebuild_resting_grid();
+
+    // No resting body to stay consistent with: size cells after the
+    // moving bodies themselves, as if there were a single grid.
+    float const cell = _resting_snapshot.empty() ? cell_size(moving_diameter_sum, moving.size()) : _resting_cell;
+    float const inverse_cell = 1.0f / cell;
+    auto key_of_point = [inverse_cell](glm::vec3 const& p) { return grid_key(grid_cell(p, inverse_cell)); };
+
+    std::vector<GridEntry> &grid = _grid;
+    std::vector<std::size_t> &oversized = _oversized;
+    fill_grid(moving, inverse_cell, grid, oversized);
 
     auto bounds_overlap = [](BoundsEntry const& l, BoundsEntry const& r) {
         return l.min.x <= r.max.x && r.min.x <= l.max.x
@@ -490,35 +566,70 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
         out.push_back(c);
     };
 
+    // Moving against moving.
     for (std::size_t begin = 0; begin < grid.size();) {
         std::size_t end = begin + 1;
         while (end < grid.size() && grid[end].key == grid[begin].key)
             ++end;
         for (std::size_t first = begin; first < end; ++first) {
             for (std::size_t second = first + 1; second < end; ++second) {
-                BoundsEntry const& l = entries[grid[first].entry];
-                BoundsEntry const& r = entries[grid[second].entry];
+                BoundsEntry const& l = moving[grid[first].entry];
+                BoundsEntry const& r = moving[grid[second].entry];
                 if (!bounds_overlap(l, r))
                     continue;
                 // Two bodies can share several cells: only the cell holding
                 // the low corner of their overlap handles the pair.
-                if (key_of(cell_of(glm::max(l.min, r.min))) != grid[first].key)
+                if (key_of_point(glm::max(l.min, r.min)) != grid[first].key)
                     continue;
                 consider(l.index, r.index);
             }
         }
         begin = end;
     }
-
     for (std::size_t o : oversized)
-        for (std::size_t k = 0; k < entries.size(); ++k)
-            if (k != o && (!entries[k].oversized || k > o) && bounds_overlap(entries[o], entries[k]))
-                consider(entries[o].index, entries[k].index);
+        for (std::size_t k = 0; k < moving.size(); ++k)
+            if (k != o && (!moving[k].oversized || k > o) && bounds_overlap(moving[o], moving[k]))
+                consider(moving[o].index, moving[k].index);
 
+    // Moving against resting: each moving body looks up the resting
+    // bodies of every cell it covers (same low-corner rule against
+    // duplicates). An oversized moving body checks every resting one.
+    auto by_key = [](GridEntry const& l, GridEntry const& r) { return l.key < r.key; };
+    for (std::size_t k = 0; k < moving.size(); ++k) {
+        BoundsEntry const& m = moving[k];
+        if (m.oversized) {
+            for (auto const& r : _resting_bounds)
+                if (bounds_overlap(m, r))
+                    consider(m.index, r.index);
+            continue;
+        }
+        glm::ivec3 const low = grid_cell(m.min, inverse_cell);
+        glm::ivec3 const high = grid_cell(m.max, inverse_cell);
+        for (int x = low.x; x <= high.x; ++x)
+            for (int y = low.y; y <= high.y; ++y)
+                for (int z = low.z; z <= high.z; ++z) {
+                    std::uint64_t const key = grid_key({ x, y, z });
+                    auto const [first, last] = std::equal_range(_resting_grid.begin(), _resting_grid.end(), GridEntry{ key, 0 }, by_key);
+                    for (auto it = first; it != last; ++it) {
+                        BoundsEntry const& r = _resting_bounds[it->entry];
+                        if (bounds_overlap(m, r) && key_of_point(glm::max(m.min, r.min)) == key)
+                            consider(m.index, r.index);
+                    }
+                }
+    }
+    // Oversized resting bodies (a big static platform) against the moving
+    // ones the loop above looked up by cell.
+    for (std::size_t o : _resting_oversized)
+        for (auto const& m : moving)
+            if (!m.oversized && bounds_overlap(_resting_bounds[o], m))
+                consider(m.index, _resting_bounds[o].index);
+
+    // Planes only matter to moving bodies: a plane never moves, and a
+    // resting body against it is a resting pair.
     for (std::size_t plane : planes) {
         glm::vec3 const normal = bodies[plane].axes[2];
         float const offset = glm::dot(normal, bodies[plane].position);
-        for (auto const& entry : entries)
+        for (auto const& entry : moving)
             if (lowest_along(bodies[entry.index], normal) <= offset)
                 consider(entry.index, plane);
     }
