@@ -32,8 +32,6 @@ target_link_libraries(bullethell
 # deployment only has ./games, not bullethell/.
 # Robot.glb: raylib's example robot (examples/models/resources, CC0).
 file(COPY
-    ${CMAKE_CURRENT_SOURCE_DIR}/BrittleArcher.png
-    ${CMAKE_CURRENT_SOURCE_DIR}/Background.jpg
     ${CMAKE_CURRENT_SOURCE_DIR}/Robot.glb
     DESTINATION ${CMAKE_SOURCE_DIR}/games
 )
