@@ -2,29 +2,28 @@
 #include "ecs/Entity.hpp"
 #include "ecs/SystemContext.hpp"
 #include "ecs/SystemManager.hpp"
-#include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <atomic>
 #include <mutex>
 
 using SysId = ecs::SystemManager::SystemId;
 
 ecs::registry::registry() :
-    _runner(_systems)
+    _runner(_systems, _profiler)
 {
 }
 
 ecs::entity ecs::registry::create_entity()
 {
-    if (this->_unused_entities.empty()) {
-        auto e = entity(this->_total_entity_count);
-        this->_total_entity_count++;
-        return e;
-    }
+    if (this->_unused_entities.empty())
+        return entity(this->_total_entity_count.fetch_add(1));
 
-    std::size_t entity = *this->_unused_entities.begin();
+    std::size_t id = *this->_unused_entities.begin();
     this->_unused_entities.erase(this->_unused_entities.begin());
-    return this->entity_from_index(entity);
+    // Freed ids are always below _is_free.size() (delete_entity grows it).
+    std::atomic_ref<std::uint8_t>(this->_is_free[id]).store(0, std::memory_order_release);
+    return this->entity_from_index(id);
 }
 
 ecs::entity ecs::registry::reserve_entity()
@@ -45,7 +44,19 @@ void ecs::registry::delete_entity(entity const &e)
         destructor.second(*this, e);
     }
     this->_unused_entities.insert(e);
+    if (this->_is_free.size() < this->_total_entity_count)
+        this->_is_free.resize(this->_total_entity_count, 0);
+    if (e < this->_is_free.size())
+        std::atomic_ref<std::uint8_t>(this->_is_free[e]).store(1, std::memory_order_release);
 }
+
+void ecs::registry::set_slot(std::vector<void *> &slots, std::size_t id, void *value)
+{
+    if (id >= slots.size())
+        slots.resize(id + 1, nullptr);
+    slots[id] = value;
+}
+
 
 ecs::SystemManager &ecs::registry::systems(void)
 {
@@ -66,11 +77,33 @@ void ecs::registry::run_systems(float delta_time)
     SystemContext syscon(*this);
     Command command(*this);
 
+    if (!_profiler.active()) {
+        _runner.run_sequential(ecs::SystemCategory::Input, delta_time, syscon, command);
+        _runner.run(delta_time, syscon, command);
+        _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
+        reset_events();
+        command.flush();
+        return;
+    }
+
+    using Clock = SystemProfiler::Clock;
+    using Phase = SystemProfiler::Phase;
+    auto mark = Clock::now();
+    auto lap = [&](Phase phase) {
+        auto const now = Clock::now();
+        _profiler.record_phase(phase, now - mark);
+        mark = now;
+    };
     _runner.run_sequential(ecs::SystemCategory::Input, delta_time, syscon, command);
+    lap(Phase::Input);
     _runner.run(delta_time, syscon, command);
+    lap(Phase::Game);
     _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
+    lap(Phase::Graphics);
     reset_events();
     command.flush();
+    lap(Phase::Flush);
+    _profiler.end_frame();
 }
 
 void ecs::registry::reset_events()
@@ -95,11 +128,12 @@ std::size_t ecs::registry::alive_entity_count() const
 
 bool ecs::registry::is_entity_valid(ecs::entity const &e) const
 {
-    if (e >= this->_total_entity_count) {
+    if (e >= this->_total_entity_count.load(std::memory_order_acquire))
         return false;
-    }
-    if (this->_unused_entities.find(e) == this->_unused_entities.end()) {
+    // Minted after the last delete_entity: never freed.
+    if (e >= this->_is_free.size())
         return true;
-    }
-    return false;
+    // atomic_ref needs a mutable object; this only loads.
+    auto &flag = const_cast<std::uint8_t &>(this->_is_free[e]);
+    return std::atomic_ref<std::uint8_t>(flag).load(std::memory_order_acquire) == 0;
 }

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# content (and any future game/renderer plugin) is a shared library, and
+# Every game/renderer plugin (bullethell, graphics) is a shared library, and
 # static deps like raylib must be built as position-independent code to be
 # linkable into one. Set before FetchContent so raylib/glm pick it up too.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -41,10 +41,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Headless test executables register themselves with add_test (ctest).
 enable_testing()
 
-# Not built: with two game plugins in ./games, the launcher prompts to
-# pick one every run — easy to get the wrong one when input isn't piped.
-# Re-enable if content's own test scene is needed again.
-# add_subdirectory(content)
+# The old 2D demo game (content/) lives in ./unused now, out of the build
+# and out of git: with two game plugins in ./games, the launcher prompts
+# to pick one every run.
+# OFF = without the graphics library: no raylib download/build and no
+# renderer plugin (./renderers), only the engine, the games and the
+# headless tests — what `./build.sh test` uses. The engine itself can't
+# run a game without a renderer.
+option(SOLYPENGINE_GRAPHICS "Build the raylib renderer plugin" ON)
+
 add_subdirectory(bullethell)
 add_subdirectory(engine)
-add_subdirectory(graphics)
+if(SOLYPENGINE_GRAPHICS)
+    add_subdirectory(graphics)
+endif()

@@ -7,6 +7,10 @@
 #include "Event.hpp"
 #include "ecs/SystemManager.hpp"
 #include "ecs/SystemRunner.hpp"
+#include "ecs/SystemProfiler.hpp"
+#include "ecs/TypeId.hpp"
+#include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <unordered_map>
 #include <any>
@@ -133,14 +137,38 @@ class registry {
 
     private :
 
+        // The maps own each component array / resource / event queue; the
+        // *_slots vectors are how they're found: indexed by
+        // detail::type_id<T>(), null when that type was never registered.
+        // Written only by registration (single-threaded setup), read by
+        // every lookup — a vector index instead of hashing a type name.
         std::unordered_map<std::type_index, std::any> _components_arrays;
+        std::vector<void *> _component_slots;
+        std::vector<void *> _resource_slots;
+        std::vector<void *> _event_slots;
+
+        static void set_slot(std::vector<void *> &slots, std::size_t id, void *value);
+        static void *find_slot(std::vector<void *> const& slots, std::size_t id)
+        {
+            return id < slots.size() ? slots[id] : nullptr;
+        }
 
         using destructor_t = std::function<void(registry &, entity const &)>;
         std::unordered_map<std::type_index, destructor_t> _destructors;
 
+        // Guards entity allocation: Command::create_entity reserves ids
+        // from Game systems running in parallel.
         std::mutex _entity_stack_mutex;
+        // Free ids, lowest reused first.
         std::set<entity> _unused_entities;
-        std::size_t _total_entity_count = 0;
+        // Ids ever handed out — read without the lock by is_entity_valid.
+        std::atomic<std::size_t> _total_entity_count = 0;
+        // One byte per id up to its size(): 1 while free. Only resized by
+        // delete_entity (Command flush or setup, single-threaded); ids
+        // minted after that are past its end and never freed yet. Bytes
+        // are flipped through std::atomic_ref, since a reserve mid-frame
+        // can recycle an id another thread is checking.
+        std::vector<std::uint8_t> _is_free;
 
         std::unordered_map<std::type_index, std::any> _resources;
 
@@ -154,6 +182,9 @@ class registry {
         void reset_events();
 
         SystemManager _systems;
+        // Before _runner, which keeps a reference to it. Debug-only
+        // timings, see SystemProfiler.
+        SystemProfiler _profiler;
         SystemRunner _runner;
         // std::vector<std::unique_ptr<ISystem>> _systems;
 };

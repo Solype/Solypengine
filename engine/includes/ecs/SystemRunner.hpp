@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include "ecs/SystemCategory.hpp"
 #include "ecs/SystemManager.hpp"
+#include "ecs/SystemProfiler.hpp"
 #include "ecs/ThreadPool/ThreadPool.hpp"
 
 namespace ecs {
@@ -22,7 +23,7 @@ struct SysParameter {
 
 class SystemRunner {
 public:
-    explicit SystemRunner(SystemManager& manager);
+    SystemRunner(SystemManager& manager, SystemProfiler& profiler);
 
     void run(float dt, SystemContext& sys_con, Command& command);
 
@@ -47,7 +48,11 @@ private:
 
     void signal_node_done();
 
+    // Runs one system, timing it for the profiler when that's active.
+    void run_system(ISystem& system, SystemCategory category, SysParameter& params);
+
     SystemManager& _manager;
+    SystemProfiler& _profiler;
     threadpool::ThreadPool _threadpool;
 
     std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter_ref; // référence, recalculée seulement si dirty

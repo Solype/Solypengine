@@ -1,14 +1,3 @@
-FetchContent_Declare(
-    raylib
-    GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG 5.5
-)
-
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-
-FetchContent_MakeAvailable(raylib)
-
-
 file(GLOB_RECURSE ENGINE_SOURCES
 CONFIGURE_DEPENDS
     src/*.cpp
@@ -35,7 +24,7 @@ target_compile_options(
   engine PRIVATE -g $<$<CONFIG:Debug>:-fsanitize=address>
 )
 # -rdynamic: export the engine's own symbols so game/renderer .so plugins
-# loaded via dlopen (content, graphics) can resolve references to
+# loaded via dlopen (bullethell, graphics) can resolve references to
 # engine-side code (e.g. renderer::Color's static members) at load time.
 target_link_options(
   engine PRIVATE -rdynamic $<$<CONFIG:Debug>:-fsanitize=address>
@@ -91,3 +80,17 @@ target_link_options(
   PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>
 )
 add_test(NAME physics3d COMMAND physics3d_tests)
+
+# Headless tests of the ECS core (registry lookups, entity ids, resources,
+# events): no window, no plugin.
+file(GLOB ECS_CORE_SOURCES CONFIGURE_DEPENDS src/ecs/*.cpp src/ecs/ThreadPool/*.cpp)
+add_executable(ecs_tests
+    tests/ecs_tests.cpp
+    ${ECS_CORE_SOURCES}
+)
+target_include_directories(ecs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+target_link_libraries(ecs_tests PRIVATE glm)
+target_compile_features(ecs_tests PRIVATE cxx_std_20)
+target_compile_options(ecs_tests PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>)
+target_link_options(ecs_tests PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>)
+add_test(NAME ecs COMMAND ecs_tests)
