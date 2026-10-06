@@ -402,6 +402,71 @@ void test_raycast_and_overlap()
     CHECK(found.size() == 1 && found[0] == 3, "overlap found %zu", found.size());
 }
 
+// --- broad phase: cached grid of resting bodies ----------------------------
+
+void test_moving_wakes_resting_pile()
+{
+    // A settled pile is all in the resting grid; a ball rolled into it must
+    // still be found through it, and knock the bottom crate.
+    PhysicsWorld3D world;
+    world.bodies = { ground(), box(1, {0, 0, 10}, {10, 10, 10}), box(2, {0, 0, 30}, {10, 10, 10}) };
+    run(world, 2.0f);
+    CHECK(find(world, 1).asleep && find(world, 2).asleep, "pile didn't sleep");
+
+    Body3D ball = sphere(3, {-200, 0, 8}, 8, 20.0f);
+    ball.linear_velocity = { 400, 0, 0 };
+    ball.can_sleep = false;
+    world.bodies.push_back(ball);
+    run(world, 1.0f);
+    CHECK(find(world, 3).position.x < 0.0f || !near(find(world, 1).position.x, 0.0f, 1.0f),
+        "ball went through the pile: ball x %.1f, crate x %.1f", find(world, 3).position.x, find(world, 1).position.x);
+    CHECK(find(world, 1).position.x > 1.0f, "bottom crate not pushed: x %.2f", find(world, 1).position.x);
+}
+
+void test_static_body_moved_by_game()
+{
+    // A static block teleported under a falling ball: the cached grid must
+    // notice the move, or the ball would fall through to the floor.
+    PhysicsWorld3D world;
+    world.bodies = { ground(), box(1, {500, 0, 50}, {30, 30, 50}), sphere(2, {0, 0, 400}, 10) };
+    world.bodies[1].type = Body3D::Type::Static;
+    world.step(1.0f / 60.0f);
+    find(world, 1).position = { 0, 0, 50 };
+    run(world, 2.0f);
+    CHECK(near(find(world, 2).position.z, 110.0f, 1.5f), "ball at z %.2f, expected on the block (110)", find(world, 2).position.z);
+}
+
+void test_resting_grid_kept()
+{
+    // Once everything sleeps, steps reuse the cached grid.
+    PhysicsWorld3D world;
+    world.bodies = { ground() };
+    for (int i = 0; i < 20; ++i)
+        world.bodies.push_back(box(static_cast<std::uint64_t>(i + 1), {i * 40.0f, 0, 10}, {10, 10, 10}));
+    run(world, 2.0f);
+    int rebuilds = 0;
+    run(world, 1.0f, 1.0f / 60.0f, [&]() { rebuilds += world.stats.resting_rebuilds; });
+    CHECK(world.stats.awake == 0, "%zu bodies awake", world.stats.awake);
+    CHECK(rebuilds == 0, "%d rebuilds while nothing moved", rebuilds);
+}
+
+void test_oversized_static_platform()
+{
+    // A platform far bigger than the grid's cells (sized after the small
+    // balls) skips the grid; balls must still land on it.
+    PhysicsWorld3D world;
+    Body3D platform = box(1, {0, 0, 100}, {2000, 2000, 10});
+    platform.type = Body3D::Type::Static;
+    world.bodies = { ground(), platform };
+    for (int i = 0; i < 5; ++i)
+        world.bodies.push_back(sphere(static_cast<std::uint64_t>(i + 2), {i * 300.0f - 600.0f, 0, 300}, 5));
+    run(world, 2.0f);
+    for (int i = 0; i < 5; ++i) {
+        float const z = find(world, static_cast<std::uint64_t>(i + 2)).position.z;
+        CHECK(near(z, 115.0f, 1.0f), "ball %d at z %.2f, expected on the platform (115)", i, z);
+    }
+}
+
 }
 
 int main()
@@ -428,6 +493,10 @@ int main()
         { "108 bodies settle", test_many_bodies_settle },
         { "impulse at a point", test_impulse_at_point },
         { "raycast and overlap", test_raycast_and_overlap },
+        { "moving body wakes a resting pile", test_moving_wakes_resting_pile },
+        { "static body moved by the game", test_static_body_moved_by_game },
+        { "resting grid kept while still", test_resting_grid_kept },
+        { "oversized static platform", test_oversized_static_platform },
     };
     for (auto const& test : tests) {
         int const before = g_failures;

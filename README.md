@@ -230,7 +230,16 @@ moves, `physics::RigidBody3D`. A collider without a body is static.
 place from the components, adds new ones and removes those that are gone
 (through `remove_body()`, which wakes sleeping bodies). It then steps the
 simulation, writes the results back, and publishes `Contact3DEvent` and
-`LandedEvent`. Queries and impulses go
+`LandedEvent`.
+
+The broad phase uses two uniform grids. Resting bodies (static or asleep)
+go in a grid that is kept across substeps and frames, and only rebuilt
+when one of them changes: it falls asleep or wakes, appears or disappears,
+or is moved or reshaped by game code (detected by comparing against a
+snapshot). Moving bodies go in a small grid rebuilt every substep, tested
+against each other, then looked up in the resting grid. A settled scene
+therefore costs almost nothing. `PhysicsWorld3D::stats.resting_rebuilds`
+counts the rebuilds. Queries and impulses go
 through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 `apply_impulse`).
 

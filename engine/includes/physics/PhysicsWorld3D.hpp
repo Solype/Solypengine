@@ -130,6 +130,9 @@ public:
         std::size_t contact_pairs = 0;
         std::size_t contact_points = 0;
         int substeps = 0;
+        // Substeps that had to rebuild the cached grid of resting bodies
+        // (see find_contacts): 0 while nothing settles or wakes.
+        int resting_rebuilds = 0;
         float step_ms = 0.0f;
     };
 
@@ -260,6 +263,30 @@ private:
         std::optional<glm::vec3> point;
     };
 
+    // What a resting body looked like when the cached grid was built: if
+    // any of it changed, the grid is stale.
+    struct RestingSnapshot {
+        std::size_t index;
+        Body3D::Shape shape;
+        glm::vec3 position;
+        glm::quat rotation;
+        glm::vec3 half_extents;
+        float radius;
+
+        bool matches(std::size_t i, Body3D const& body) const
+        {
+            return index == i && shape == body.shape && position == body.position
+                && rotation == body.rotation && half_extents == body.half_extents && radius == body.radius;
+        }
+    };
+
+    // Drops `entries` into a grid of `1 / inverse_cell`-sized cubes,
+    // sorted by cell; entries spanning too many cells are flagged
+    // oversized and listed in `oversized` instead.
+    static void fill_grid(std::vector<BoundsEntry> &entries, float inverse_cell,
+        std::vector<GridEntry> &grid, std::vector<std::size_t> &oversized);
+    void rebuild_resting_grid();
+
     void prepare_bodies();
     void apply_pending_impulses();
     void substep(float h);
@@ -273,8 +300,17 @@ private:
     std::unordered_map<PairKey, CachedManifold, PairKeyHash> _next_cache;
     std::vector<ContactConstraint> _constraints;
     std::vector<SolverBody> _solver_bodies;
+    // Broad phase, moving bodies: rebuilt every substep.
     std::vector<BoundsEntry> _bounds;
     std::vector<GridEntry> _grid;
+    // Broad phase, resting bodies (static and asleep): kept across
+    // substeps and frames, rebuilt only when one of them changes.
+    std::vector<BoundsEntry> _resting_bounds;
+    std::vector<GridEntry> _resting_grid;
+    std::vector<std::size_t> _resting_oversized;
+    std::vector<RestingSnapshot> _resting_snapshot;
+    // Cell size both grids use, chosen when the resting one was built.
+    float _resting_cell = 1.0f;
     std::unordered_map<PairKey, std::size_t, PairKeyHash> _report_index;
     std::vector<ContactReport> _reports;
     std::vector<std::uint64_t> _landed;
@@ -282,6 +318,7 @@ private:
     std::vector<char> _grounded_before;
     std::vector<std::size_t> _planes;
     std::vector<std::size_t> _oversized;
+
     // Set by remove_body() when the body could hold others up, consumed
     // by the next step.
     bool _support_removed = false;
