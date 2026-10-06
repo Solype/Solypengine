@@ -29,6 +29,10 @@ public:
     template <typename T>
     auto &get(ecs::entity e);
 
+    // See SystemContext::components: for per-entity lookups in a loop.
+    template <typename T>
+    sparse_array<T> &components();
+
     bool is_entity_valid(ecs::entity e);
     std::size_t entity_count();
 

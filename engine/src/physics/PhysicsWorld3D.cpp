@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace physics {
 
@@ -116,7 +117,8 @@ void PhysicsWorld3D::step(float dt)
     prepare_bodies();
     apply_pending_impulses();
 
-    std::vector<bool> grounded_before(bodies.size());
+    std::vector<char> &grounded_before = _grounded_before;
+    grounded_before.resize(bodies.size());
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         grounded_before[i] = bodies[i].grounded;
         if (bodies[i].is_dynamic() && !bodies[i].asleep)
@@ -162,20 +164,25 @@ void PhysicsWorld3D::apply_pending_impulses()
     _pending_impulses.clear();
 }
 
-void PhysicsWorld3D::prepare_bodies()
+void PhysicsWorld3D::remove_body(std::size_t index)
 {
+    if (index >= bodies.size())
+        return;
     // A body that disappeared may have been holding others up: wake
     // everyone rather than track who rested on what. Only bodies something
     // can rest on count — bullets (kinematic triggers) come and go all the
     // time and never hold anything up.
-    std::vector<std::uint64_t> ids;
-    ids.reserve(bodies.size());
-    for (auto const& body : bodies)
-        if (!body.is_trigger && body.type != Body3D::Type::Kinematic)
-            ids.push_back(body.id);
-    std::sort(ids.begin(), ids.end());
-    bool const someone_left = !std::includes(ids.begin(), ids.end(), _previous_ids.begin(), _previous_ids.end());
-    _previous_ids = std::move(ids);
+    Body3D const& removed = bodies[index];
+    if (!removed.is_trigger && removed.type != Body3D::Type::Kinematic)
+        _support_removed = true;
+    if (index + 1 != bodies.size())
+        bodies[index] = std::move(bodies.back());
+    bodies.pop_back();
+}
+
+void PhysicsWorld3D::prepare_bodies()
+{
+    bool const someone_left = std::exchange(_support_removed, false);
 
     for (auto &body : bodies) {
         if (body.shape == Body3D::Shape::Plane)
@@ -361,8 +368,9 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
     // end up contiguous. Bodies far bigger than a cell (walls, big
     // platforms) skip the grid and are tested against everyone.
     std::vector<BoundsEntry> &entries = _bounds;
-    std::vector<std::size_t> planes;
+    std::vector<std::size_t> &planes = _planes;
     entries.clear();
+    planes.clear();
     float diameter_sum = 0.0f;
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         if (bodies[i].shape == Body3D::Shape::Plane) {
@@ -387,7 +395,8 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
 
     std::vector<GridEntry> &grid = _grid;
     grid.clear();
-    std::vector<std::size_t> oversized;
+    std::vector<std::size_t> &oversized = _oversized;
+    oversized.clear();
     for (std::size_t k = 0; k < entries.size(); ++k) {
         glm::ivec3 const low = cell_of(entries[k].min);
         glm::ivec3 const high = cell_of(entries[k].max);

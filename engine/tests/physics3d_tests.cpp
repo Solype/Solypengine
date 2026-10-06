@@ -327,7 +327,7 @@ void test_sleep_and_wake()
         "top didn't settle back: z %.2f", find(world, 2).position.z);
 
     // Removing the bottom one: the top one must fall, not hover.
-    std::erase_if(world.bodies, [](Body3D const& b) { return b.id == 1; });
+    world.remove_body(static_cast<std::size_t>(&find(world, 1) - world.bodies.data()));
     run(world, 2.0f);
     CHECK(near(find(world, 2).position.z, 10.0f, 0.6f), "top hovers at %.2f", find(world, 2).position.z);
 }

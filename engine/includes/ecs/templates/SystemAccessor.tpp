@@ -24,6 +24,14 @@ auto &ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resourc
 }
 
 template <typename... Components, typename... Resources, typename... Events>
+template <typename T>
+sparse_array<T> &ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>>::components()
+{
+    static_assert(detail::is_one_of_v<T, Components...>, "SystemAccessor::components : this component is not declared in this system's component list");
+    return _context.components<T>();
+}
+
+template <typename... Components, typename... Resources, typename... Events>
 bool ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>>::is_entity_valid(ecs::entity e)
 {
     return _context.is_valid(e);

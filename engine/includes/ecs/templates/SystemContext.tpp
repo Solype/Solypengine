@@ -40,3 +40,9 @@ std::optional<T>& ecs::SystemContext::get(ecs::entity e)
     }
     return this->_registry.get_components<T>()[e];
 }
+
+template<typename T>
+sparse_array<T>& ecs::SystemContext::components()
+{
+    return this->_registry.get_components<T>();
+}
