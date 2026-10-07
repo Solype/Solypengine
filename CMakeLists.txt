@@ -15,6 +15,17 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(glm)
 
+# Standalone Asio (no Boost), header-only, for the network layer. Its repo
+# has no CMakeLists, so FetchContent only downloads it and the `asio`
+# interface target below exposes the headers.
+FetchContent_Declare(
+    asio
+    GIT_REPOSITORY https://github.com/chriskohlhoff/asio.git
+    GIT_TAG        asio-1-30-2
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(asio)
+
 
 
 project(MyEngine
@@ -37,6 +48,17 @@ set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Header-only target for the Asio fetched above (needs a language enabled
+# for Threads, hence after project()).
+find_package(Threads REQUIRED)
+add_library(asio INTERFACE)
+target_include_directories(asio SYSTEM INTERFACE ${asio_SOURCE_DIR}/asio/include)
+target_compile_definitions(asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
+target_link_libraries(asio INTERFACE Threads::Threads)
+if(WIN32)
+    target_link_libraries(asio INTERFACE ws2_32 mswsock)
+endif()
 
 # Headless test executables register themselves with add_test (ctest).
 enable_testing()
