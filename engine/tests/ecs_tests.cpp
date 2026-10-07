@@ -2,6 +2,8 @@
 // entity ids and their recycling, resources, events. No window, no plugin.
 // Run with `./build.sh test`, `ctest --test-dir build` or
 // ./build/engine/ecs_tests.
+#include "ecs/BaseSystem.hpp"
+#include "ecs/Command.hpp"
 #include "ecs/Registry.hpp"
 #include "ecs/TypeId.hpp"
 #include <algorithm>
@@ -31,6 +33,7 @@ struct Health { int points = 0; };
 struct NeverRegistered {};
 struct Score { int value = 0; };
 struct Hit { int target = 0; };
+struct Typed { char key = 0; };
 
 void test_type_ids()
 {
@@ -166,6 +169,63 @@ void test_events()
     CHECK(reg.event<Hit>()->read().size() == 2, "events not queued");
 }
 
+void test_event_scopes()
+{
+    ecs::registry reg;
+    reg.register_event<Hit>();
+    reg.register_event<Typed>(ecs::EventScope::Frame);
+    reg.event<Hit>()->send({ 1 });
+    reg.event<Typed>()->send({ 'a' });
+
+    reg.run_input_systems(0.0f);
+    CHECK(reg.event<Hit>()->read().size() == 1, "input phase cleared a tick event");
+    reg.run_tick(0.0f);
+    CHECK(reg.event<Hit>()->read().empty(), "tick event survived its tick");
+    CHECK(reg.event<Typed>()->read().size() == 1, "tick cleared a frame event");
+    reg.run_tick(0.0f);
+    reg.run_update_systems(0.0f);
+    CHECK(reg.event<Typed>()->read().size() == 1, "frame event cleared before graphics");
+    reg.run_graphics_systems(0.0f);
+    CHECK(reg.event<Typed>()->read().empty(), "frame event survived its frame");
+}
+
+// Each tick creates one Position entity through Command and records how
+// many it saw: the next tick must see what the previous one created.
+class SpawnEveryTick : public ecs::BaseSystem<ecs::Components<Position>> {
+public:
+    std::vector<std::size_t> seen;
+
+    void execute(float, Accessor sys, ecs::Command &command) override
+    {
+        std::size_t count = 0;
+        for ([[maybe_unused]] auto [e, position] : sys.query<Position>())
+            ++count;
+        seen.push_back(count);
+        command.create_entity(Position{ 1.0f });
+    }
+};
+
+void test_commands_flush_per_tick()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    auto system = std::make_unique<SpawnEveryTick>();
+    auto *spawner = system.get();
+    reg.systems().add_system(std::move(system));
+    reg.systems().build_dependencies();
+
+    reg.run_input_systems(0.0f);
+    reg.run_tick(0.0f);
+    reg.run_tick(0.0f);
+    reg.run_tick(0.0f);
+    reg.run_update_systems(0.0f);
+    reg.run_graphics_systems(0.0f);
+    CHECK(spawner->seen == (std::vector<std::size_t>{ 0, 1, 2 }), "ticks saw %zu/%zu/%zu entities",
+        spawner->seen.size() > 0 ? spawner->seen[0] : 99,
+        spawner->seen.size() > 1 ? spawner->seen[1] : 99,
+        spawner->seen.size() > 2 ? spawner->seen[2] : 99);
+}
+
 }
 
 int main()
@@ -181,6 +241,8 @@ int main()
         { "concurrent reserve", test_concurrent_reserve },
         { "resources", test_resources },
         { "events", test_events },
+        { "event scopes", test_event_scopes },
+        { "commands flush per tick", test_commands_flush_per_tick },
     };
     for (auto const& test : tests) {
         int const before = g_failures;

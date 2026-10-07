@@ -11,7 +11,8 @@
 class Core
 {
     public:
-        Core();
+        // headless: run without a renderer (see EngineState::headless).
+        explicit Core(bool headless = false);
         void register_native_systems();
         void register_native_components();
         void register_native_resources();
@@ -30,6 +31,11 @@ class Core
         void run();
 
     private:
+        // Called after every tick: PlayerInput::previous_buttons catches
+        // up, and after the frame's first tick ButtonInput's edges are
+        // cleared (`first_of_frame`).
+        void end_tick(bool first_of_frame);
+
         // Scans `dir` for .so files, returning their bare filenames.
         static std::vector<std::string> scan_for_libraries(std::string const& dir);
 
@@ -56,4 +62,5 @@ class Core
         std::unique_ptr<renderer::IRenderer> _renderer;
 
         size_t _my_online_id;
+        bool _headless = false;
 };

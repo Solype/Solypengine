@@ -110,7 +110,7 @@ void ecs::registry::remove_resource()
 }
 
 template<typename T>
-void ecs::registry::register_event()
+void ecs::registry::register_event(EventScope scope)
 {
     // Same shared_ptr indirection as emplace_resource, for the same
     // reason: ResourceCell<Event<T>> owns a mutex, so std::any can't hold
@@ -120,7 +120,8 @@ void ecs::registry::register_event()
 
     set_slot(_event_slots, detail::type_id<T>(), raw);
     _events[typeid(T)] = std::move(cell);
-    _event_resetters.push_back([raw]() {
+    auto &resetters = scope == EventScope::Tick ? _tick_event_resetters : _frame_event_resetters;
+    resetters.push_back([raw]() {
         std::lock_guard<std::recursive_mutex> lock(raw->mutex);
         raw->value.clear();
     });

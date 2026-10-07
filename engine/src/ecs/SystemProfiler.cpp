@@ -33,7 +33,7 @@ std::string readable_name(ecs::ISystem const& system)
 
 char const *phase_name(std::size_t phase)
 {
-    static char const *const names[] = { "Input", "Game", "Graphics", "Flush" };
+    static char const *const names[] = { "Input", "Game", "Update", "Graphics", "Flush" };
     return names[phase];
 }
 

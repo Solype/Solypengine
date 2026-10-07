@@ -72,43 +72,66 @@ void ecs::registry::run_startup_systems()
     command.flush();
 }
 
-void ecs::registry::run_systems(float delta_time)
+void ecs::registry::run_phase(SystemCategory category, float delta_time, SystemProfiler::Phase phase,
+                              std::vector<std::function<void()>> const *resetters)
 {
     SystemContext syscon(*this);
     Command command(*this);
+    bool const profiling = _profiler.active();
+    auto const start = profiling ? SystemProfiler::Clock::now() : SystemProfiler::Clock::time_point{};
 
-    if (!_profiler.active()) {
-        _runner.run_sequential(ecs::SystemCategory::Input, delta_time, syscon, command);
+    if (category == SystemCategory::Game)
         _runner.run(delta_time, syscon, command);
-        _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
-        reset_events();
+    else
+        _runner.run_sequential(category, delta_time, syscon, command);
+
+    if (profiling) {
+        auto const ran = SystemProfiler::Clock::now();
+        _profiler.record_phase(phase, ran - start);
+        if (resetters)
+            reset_events(*resetters);
         command.flush();
+        _profiler.record_phase(SystemProfiler::Phase::Flush, SystemProfiler::Clock::now() - ran);
         return;
     }
-
-    using Clock = SystemProfiler::Clock;
-    using Phase = SystemProfiler::Phase;
-    auto mark = Clock::now();
-    auto lap = [&](Phase phase) {
-        auto const now = Clock::now();
-        _profiler.record_phase(phase, now - mark);
-        mark = now;
-    };
-    _runner.run_sequential(ecs::SystemCategory::Input, delta_time, syscon, command);
-    lap(Phase::Input);
-    _runner.run(delta_time, syscon, command);
-    lap(Phase::Game);
-    _runner.run_sequential(ecs::SystemCategory::Graphics, delta_time, syscon, command);
-    lap(Phase::Graphics);
-    reset_events();
+    if (resetters)
+        reset_events(*resetters);
     command.flush();
-    lap(Phase::Flush);
-    _profiler.end_frame();
 }
 
-void ecs::registry::reset_events()
+void ecs::registry::run_input_systems(float delta_time)
 {
-    for (auto& reset : _event_resetters)
+    run_phase(SystemCategory::Input, delta_time, SystemProfiler::Phase::Input, nullptr);
+}
+
+void ecs::registry::run_tick(float delta_time)
+{
+    run_phase(SystemCategory::Game, delta_time, SystemProfiler::Phase::Game, &_tick_event_resetters);
+}
+
+void ecs::registry::run_update_systems(float delta_time)
+{
+    run_phase(SystemCategory::Update, delta_time, SystemProfiler::Phase::Update, nullptr);
+}
+
+void ecs::registry::run_graphics_systems(float delta_time)
+{
+    run_phase(SystemCategory::Graphics, delta_time, SystemProfiler::Phase::Graphics, &_frame_event_resetters);
+    if (_profiler.active())
+        _profiler.end_frame();
+}
+
+void ecs::registry::run_systems(float delta_time)
+{
+    run_input_systems(delta_time);
+    run_tick(delta_time);
+    run_update_systems(delta_time);
+    run_graphics_systems(delta_time);
+}
+
+void ecs::registry::reset_events(std::vector<std::function<void()>> const& resetters)
+{
+    for (auto& reset : resetters)
         reset();
 }
 
