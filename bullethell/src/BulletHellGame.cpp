@@ -2,6 +2,7 @@
 #include "Bullet.hpp"
 #include "BulletCleanupSystem.hpp"
 #include "Collision.hpp"
+#include "Controls.hpp"
 #include "CameraFollowSystem.hpp"
 #include "DebugOverlaySystem.hpp"
 #include "Enemy.hpp"
@@ -174,6 +175,13 @@ void BulletHellGame::on_init(ecs::registry& reg)
     player_body.lock_rotation = true;
     player_body.can_sleep = false;
     reg.emplace_component<bullethell::Health>(player);
+    // What the player asks for each tick, read by PlayerControlSystem;
+    // the bindings make the engine fill it from this machine's keyboard
+    // and mouse.
+    auto &player_input = reg.emplace_component<input::PlayerInput>(player);
+    player_input.axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
+    player_input.axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
+    reg.emplace_component<input::InputBindings>(player, bullethell::controls::bindings());
 
     // A gun barrel sticking out of the player's front, parented to it: it
     // inherits the player's position AND rotation through
@@ -278,7 +286,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     ecs::entity const debug_text = DebugOverlaySystem::create_entity(reg, screen_width);
 
     reg.systems().add_system(std::make_unique<GameFlowSystem>(player));
-    reg.systems().add_system(std::make_unique<PlayerControlSystem>(player, camera));
+    reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
     reg.systems().add_system(std::make_unique<EnemySpawnSystem>(player, robot_model));
     auto landing_id = reg.systems().add_system(std::make_unique<EnemyLandingSystem>());
     reg.systems().add_system(std::make_unique<EnemyAISystem>(player));

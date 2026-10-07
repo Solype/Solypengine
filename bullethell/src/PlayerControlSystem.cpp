@@ -1,6 +1,7 @@
 #include "PlayerControlSystem.hpp"
 #include "Bullet.hpp"
 #include "Collision.hpp"
+#include "Controls.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "graphics/Color.hpp"
@@ -11,53 +12,21 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/trigonometric.hpp>
 
-PlayerControlSystem::PlayerControlSystem(ecs::entity player, ecs::entity camera)
-    : _player(player), _camera(camera)
+PlayerControlSystem::PlayerControlSystem(ecs::entity player)
+    : _player(player)
 {
 }
 
 void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
     auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing) {
-        _mouse_frames_to_skip = 2;
-        return;
-    }
-    bool const skip_mouse = _mouse_frames_to_skip > 0;
-    if (skip_mouse)
-        --_mouse_frames_to_skip;
-
-    // Radians of yaw per pixel of horizontal mouse movement.
-    constexpr float kMouseSensitivity = 0.003f;
-    // Degrees of camera pitch per pixel of vertical mouse movement, and how
-    // far it may go: from nearly level with the ground to nearly overhead.
-    constexpr float kPitchSensitivity = 0.15f;
-    constexpr float kMinPitch = 12.0f;
-    constexpr float kMaxPitch = 75.0f;
-
-    auto cursor = sys_con.event<input::CursorMovedEvent>();
-    if (cursor.is_valid()) {
-        // Increasing yaw turns forward toward the camera's screen-right
-        // (d(forward)/d(yaw) == right, see below), so moving the mouse
-        // right turns right.
-        auto &camera = sys_con.get<components3d::Camera>(_camera);
-        for (auto const& moved : cursor->read()) {
-            if (skip_mouse)
-                continue;
-            _yaw += moved.dx * kMouseSensitivity;
-            // Mouse down looks further down: the camera rises behind.
-            if (camera)
-                camera->pitch = std::clamp(camera->pitch + moved.dy * kPitchSensitivity, kMinPitch, kMaxPitch);
-        }
-    }
-
-    auto input = sys_con.resource<input::ButtonInput<input::KeyCode>>();
-    if (!input.is_valid())
+    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
         return;
 
     auto &transform = sys_con.get<ecs::Transform>(_player);
     auto &body = sys_con.get<physics::RigidBody3D>(_player);
-    if (!transform || !body)
+    auto &player_input = sys_con.get<input::PlayerInput>(_player);
+    if (!transform || !body || !player_input)
         return;
 
     const float speed = 220.0f;
@@ -70,18 +39,18 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     // (x, y) onto its (x, z) ground plane with Y up, where screen-right
     // is cross(forward, up), which comes back out as (-forward.y,
     // forward.x) in gameplay space.
-    glm::vec2 const forward{ std::cos(_yaw), std::sin(_yaw) };
+    glm::vec2 const forward{ std::cos(player_input->axes[bullethell::controls::kYawAxis]), std::sin(player_input->axes[bullethell::controls::kYawAxis]) };
     glm::vec2 const right{ -forward.y, forward.x };
 
     glm::vec2 move{0.0f, 0.0f};
-    if (input->pressed(input::KeyCode::W)) move += forward;
-    if (input->pressed(input::KeyCode::S)) move -= forward;
-    if (input->pressed(input::KeyCode::D)) move += right;
-    if (input->pressed(input::KeyCode::A)) move -= right;
+    if (player_input->held(bullethell::controls::kForward)) move += forward;
+    if (player_input->held(bullethell::controls::kBack)) move -= forward;
+    if (player_input->held(bullethell::controls::kRight)) move += right;
+    if (player_input->held(bullethell::controls::kLeft)) move -= right;
     if (glm::length(move) > 0.0f)
         move = glm::normalize(move) * speed;
     float vertical = body->linear_velocity.z;
-    if (input->just_pressed(input::KeyCode::Space) && body->grounded)
+    if (player_input->just_pressed(bullethell::controls::kJump) && body->grounded)
         vertical = kJumpSpeed;
     body->linear_velocity = { move.x, move.y, vertical };
 
@@ -92,8 +61,7 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
     float aim_angle = glm::degrees(std::atan2(aim_dir.y, aim_dir.x)) + 90.0f;
     transform->set_local_rotation(glm::angleAxis(glm::radians(aim_angle), Vec3{0.0f, 0.0f, 1.0f}));
 
-    auto mouse_buttons = sys_con.resource<input::ButtonInput<input::MouseButton>>();
-    bool firing = mouse_buttons.is_valid() && mouse_buttons->pressed(input::MouseButton::Left);
+    bool const firing = player_input->held(bullethell::controls::kFire);
 
     _shoot_cooldown -= dt;
     if (firing && _shoot_cooldown <= 0.0f) {

@@ -31,9 +31,10 @@ DebugOverlaySystem::DebugOverlaySystem(ecs::entity text)
 
 void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
 {
-    auto keys = sys_con.resource<input::ButtonInput<input::KeyCode>>();
-    if (keys.is_valid() && keys->just_pressed(input::KeyCode::F3))
-        _shown = !_shown;
+    if (auto keys = sys_con.event<input::KeyEvent>(); keys.is_valid())
+        for (auto const& key : keys->read())
+            if (key.pressed && key.key == input::KeyCode::F3)
+                _shown = !_shown;
 
     if (auto &vis = sys_con.get<components2d::Visibility>(_text))
         vis->visible = _shown;
