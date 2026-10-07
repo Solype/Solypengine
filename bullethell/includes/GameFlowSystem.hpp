@@ -14,6 +14,8 @@
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/KeyCode.hpp"
+#include "input/InputBindings.hpp"
+#include "input/PlayerInput.hpp"
 
 // The game's state machine: main menu -> playing <-> paused, playing ->
 // game over (PlayerHitSystem triggers that one) -> replay / main menu.
@@ -23,10 +25,11 @@
 // what each phase means to the engine every frame: the simulation only
 // runs while Playing (EngineState::time_scale 0 otherwise — everything
 // dt-driven freezes, from movement to gravity to spawn timers), the
-// cursor is locked for mouse-look while Playing and free on menus, and
-// the Quit entry asks the engine to stop.
+// cursor is locked for mouse-look while Playing and free on menus, the
+// player's keyboard and mouse bindings only work while Playing, and the
+// Quit entry asks the engine to stop.
 class GameFlowSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::Health, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Prop>,
+    ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::Health, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Prop, input::PlayerInput, input::InputBindings>,
     ecs::Resources<
         bullethell::GameFlow,
         bullethell::Stats,
@@ -42,8 +45,8 @@ public:
 
 private:
     // Wipes enemies/bullets, puts the player back at the origin at full
-    // health and every Prop back where the level placed it, zeroes the
-    // scores.
+    // health, facing and looking the way it started, every Prop back where
+    // the level placed it, zeroes the scores.
     void reset_run(Accessor &sys_con, ecs::Command &command);
 
     ecs::entity _player;

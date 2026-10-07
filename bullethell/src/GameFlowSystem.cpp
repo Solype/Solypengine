@@ -1,4 +1,5 @@
 #include "GameFlowSystem.hpp"
+#include "Controls.hpp"
 #include "ecs/Command.hpp"
 
 GameFlowSystem::GameFlowSystem(ecs::entity player)
@@ -15,8 +16,16 @@ void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
     for (auto [entity, bullet] : sys_con.query<bullethell::EnemyBullet>())
         command.delete_entity(entity);
 
-    if (auto &transform = sys_con.get<ecs::Transform>(_player))
+    // Facing the start yaw: no rotation (see PlayerControlSystem's
+    // yaw-to-rotation mapping).
+    if (auto &transform = sys_con.get<ecs::Transform>(_player)) {
         transform->set_local_position({ 0.0f, 0.0f, 0.0f });
+        transform->set_local_rotation(Quat{ 1.0f, 0.0f, 0.0f, 0.0f });
+    }
+    if (auto &player_input = sys_con.get<input::PlayerInput>(_player)) {
+        player_input->axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
+        player_input->axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
+    }
     if (auto &body = sys_con.get<physics::RigidBody3D>(_player))
         body->linear_velocity = glm::vec3{0.0f};
 
@@ -108,6 +117,9 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 
     if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid())
         state->time_scale = playing ? 1.0f : 0.0f;
+
+    if (auto &bindings = sys_con.get<input::InputBindings>(_player))
+        bindings->enabled = playing;
 
     if (auto window = sys_con.resource<renderer::WindowInfo>(); window.is_valid())
         window->cursor_mode = playing
