@@ -138,10 +138,9 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     auto key_events = sys_con.event<input::KeyEvent>();
     auto button_input = sys_con.resource<input::ButtonInput<input::KeyCode>>();
 
-    // key_events is reset automatically by the registry at end of frame —
-    // only button_input (a resource, not an event) needs clearing here.
-    if (button_input.is_valid())
-        button_input->clear();
+    // No clear() here: just_pressed/just_released last until a tick has
+    // seen them, and Core clears them then (see ButtonInput). key_events
+    // is reset by the registry at the end of the frame.
 
     int raylib_key;
     while ((raylib_key = GetKeyPressed()) != 0) {
@@ -169,10 +168,18 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
+    if (auto window = sys_con.resource<WindowInfo>(); window.is_valid() && window->cursor_mode != _cursor_mode) {
+        _cursor_mode = window->cursor_mode;
+        _frames_to_skip_motion = 2;
+    }
+    bool const skip_motion = _frames_to_skip_motion > 0;
+    if (skip_motion)
+        --_frames_to_skip_motion;
+
     auto cursor = sys_con.event<input::CursorMovedEvent>();
     if (cursor.is_valid()) {
         Vector2 pos = GetMousePosition();
-        Vector2 delta = GetMouseDelta();
+        Vector2 delta = skip_motion ? Vector2{ 0.0f, 0.0f } : GetMouseDelta();
         if (pos.x != _last_cursor_x || pos.y != _last_cursor_y || delta.x != 0.0f || delta.y != 0.0f) {
             cursor->send({pos.x, pos.y, delta.x, delta.y});
             _last_cursor_x = pos.x;
@@ -182,9 +189,6 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
 
     auto mouse_events = sys_con.event<input::MouseButtonEvent>();
     auto mouse_buttons = sys_con.resource<input::ButtonInput<input::MouseButton>>();
-
-    if (mouse_buttons.is_valid())
-        mouse_buttons->clear();
 
     // No GetMouseButtonPressed()-style queue in raylib (unlike keys) — only
     // 7 buttons total, so polling each one's edge state every frame is

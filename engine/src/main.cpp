@@ -16,6 +16,8 @@ void rndm_task()
 int main(int ac, char **av, char **env)
 {
     MainParams params(ac, av, env);
-    Core app;
+    // --headless: no renderer, no window — the simulation alone, at
+    // EngineState::fixed_delta_time (a dedicated server).
+    Core app(params.has_flag("--headless"));
     app.run();
 }

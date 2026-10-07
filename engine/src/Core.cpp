@@ -11,6 +11,7 @@
 #include "systems/GravitySystem.hpp"
 #include "systems/MovementSystem.hpp"
 #include "systems/PhysicsSystem3D.hpp"
+#include "systems/PlayerInputSystem.hpp"
 #include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
 #include "systems/TransformSystem.hpp"
@@ -25,6 +26,8 @@
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
 #include "input/MouseButton.hpp"
+#include "input/InputBindings.hpp"
+#include "input/PlayerInput.hpp"
 #include "components/Collider2D.hpp"
 #include "physics/CollisionEvent.hpp"
 #include "components/Velocity.hpp"
@@ -41,13 +44,36 @@
 #include <limits>
 #include <memory>
 #include <chrono>
+#include <csignal>
+#include <thread>
 
 using Clock = std::chrono::steady_clock;
 
-Core::Core()
+namespace {
+
+// Ctrl+C in headless mode: stop after the current frame, so Shutdown
+// systems still run. A second Ctrl+C kills as usual.
+volatile std::sig_atomic_t g_interrupted = 0;
+
+extern "C" void on_interrupt(int)
+{
+    g_interrupted = 1;
+    std::signal(SIGINT, SIG_DFL);
+}
+
+// A frame never runs more ticks than this. Past it (a long stall, the
+// first frame after loading assets) the simulation slows down instead of
+// trying to catch up, which would make the next frame even longer.
+constexpr int kMaxTicksPerFrame = 5;
+
+}
+
+Core::Core(bool headless)
+    : _headless(headless)
 {
     _available_library = scan_for_libraries("./games");
-    _available_renderers = scan_for_libraries("./renderers");
+    if (!_headless)
+        _available_renderers = scan_for_libraries("./renderers");
 
     if (_available_library.empty()) {
         printf("No game found in ./games\n");
@@ -57,7 +83,9 @@ Core::Core()
         }
     }
 
-    if (_available_renderers.empty()) {
+    if (_headless) {
+        printf("Headless: no renderer\n");
+    } else if (_available_renderers.empty()) {
         printf("No renderer found in ./renderers\n");
     } else {
         for (auto &str : _available_renderers) {
@@ -139,13 +167,15 @@ void Core::register_native_components()
     _reg.register_component<physics::Airborne>();
     _reg.register_component<physics::Collider3D>();
     _reg.register_component<physics::RigidBody3D>();
+    _reg.register_component<input::PlayerInput>();
+    _reg.register_component<input::InputBindings>();
 }
 
 void Core::register_native_resources()
 {
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
     _reg.emplace_resource<renderer::Environment>();
-    _reg.emplace_resource<ecs::EngineState>();
+    _reg.emplace_resource<ecs::EngineState>().headless = _headless;
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
     _reg.emplace_resource<assets::AssetStore>();
@@ -162,9 +192,11 @@ void Core::register_native_resources()
 
 void Core::register_native_events()
 {
-    _reg.register_event<input::KeyEvent>();
-    _reg.register_event<input::CursorMovedEvent>();
-    _reg.register_event<input::MouseButtonEvent>();
+    // Raw input arrives once per frame and is read by per-frame systems
+    // (Game systems read PlayerInput or ButtonInput instead).
+    _reg.register_event<input::KeyEvent>(ecs::EventScope::Frame);
+    _reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
+    _reg.register_event<input::MouseButtonEvent>(ecs::EventScope::Frame);
     _reg.register_event<physics::CollisionEvent>();
     _reg.register_event<physics::LandedEvent>();
     _reg.register_event<physics::Contact3DEvent>();
@@ -172,15 +204,20 @@ void Core::register_native_events()
 
 void Core::register_native_systems()
 {
-    _reg.systems().add_system(_renderer->get_init_window_system());
-    _reg.systems().add_system(_renderer->get_close_window_system());
-    // Registered after init-window so it's already run by the first
-    // Graphics phase (Startup systems run in registration order, then
-    // Graphics systems run every frame in that same registration order).
-    _reg.systems().add_system(_renderer->get_load_assets_system());
-    _reg.systems().add_system(_renderer->get_render_system());
-    _reg.systems().add_system(_renderer->get_input_system());
-    _reg.systems().add_system(_renderer->get_audio_system());
+    if (_renderer) {
+        _reg.systems().add_system(_renderer->get_init_window_system());
+        _reg.systems().add_system(_renderer->get_close_window_system());
+        // Registered after init-window so it's already run by the first
+        // Graphics phase (Startup systems run in registration order, then
+        // Graphics systems run every frame in that same registration order).
+        _reg.systems().add_system(_renderer->get_load_assets_system());
+        _reg.systems().add_system(_renderer->get_render_system());
+        _reg.systems().add_system(_renderer->get_input_system());
+        _reg.systems().add_system(_renderer->get_audio_system());
+    }
+    // Input systems run in registration order: after the renderer's, which
+    // fills ButtonInput and the cursor events this one reads.
+    _reg.systems().add_system(std::make_unique<PlayerInputSystem>());
 
     auto movement_id = _reg.systems().add_system(std::make_unique<MovementSystem>());
     auto transform_id = _reg.systems().add_system(std::make_unique<TransformSystem>());
@@ -254,9 +291,26 @@ void Core::load_game()
     }
 }
 
+void Core::end_tick(bool first_of_frame)
+{
+    for (auto &input : _reg.get_components<input::PlayerInput>())
+        if (input)
+            input->previous_buttons = input->buttons;
+
+    if (!first_of_frame)
+        return;
+    if (auto keys = _reg.resource<input::ButtonInput<input::KeyCode>>(); keys.is_valid())
+        keys->clear();
+    if (auto buttons = _reg.resource<input::ButtonInput<input::MouseButton>>(); buttons.is_valid())
+        buttons->clear();
+}
+
 void Core::run()
 {
-    load_renderer();
+    if (_headless)
+        std::signal(SIGINT, on_interrupt);
+    else
+        load_renderer();
     register_native_components();
     register_native_resources();
     register_native_events();
@@ -264,6 +318,8 @@ void Core::run()
     load_game();
 
     GameTime time;
+    // Real time not simulated yet, in seconds.
+    float accumulator = 0.0f;
 
     _reg.systems().build_dependencies();
     _reg.run_startup_systems();
@@ -271,13 +327,58 @@ void Core::run()
     while (!_reg.resource<ecs::EngineState>()->should_stop) {
         time.tick();
         float const dt = time.delta_time();
-        float scaled_dt = dt;
+        float time_scale = 1.0f;
+        float fixed_dt = 0.0f;
         {
             auto state = _reg.resource<ecs::EngineState>();
+            if (g_interrupted)
+                state->should_stop = true;
             state->unscaled_delta_time = dt;
-            scaled_dt = dt * state->time_scale;
+            time_scale = state->time_scale;
+            fixed_dt = state->fixed_delta_time;
         }
-        _reg.run_systems(scaled_dt);
+
+        // How many ticks real time calls for. Ticks run even while the
+        // game is paused (time_scale 0, so dt 0): menus are Game systems
+        // too, and need to see their keys.
+        int ticks = 1;
+        if (fixed_dt > 0.0f) {
+            accumulator += dt;
+            ticks = static_cast<int>(accumulator / fixed_dt);
+            if (ticks > kMaxTicksPerFrame) {
+                ticks = kMaxTicksPerFrame;
+                accumulator = 0.0f;
+            } else {
+                accumulator -= static_cast<float>(ticks) * fixed_dt;
+            }
+        }
+
+        _reg.run_input_systems(dt * time_scale);
+        for (int i = 0; i < ticks; ++i) {
+            float tick_dt = dt;
+            {
+                auto state = _reg.resource<ecs::EngineState>();
+                ++state->tick;
+                // Re-read every tick: a tick may pause or resume the game.
+                time_scale = state->time_scale;
+                if (fixed_dt > 0.0f)
+                    tick_dt = fixed_dt;
+            }
+            _reg.run_tick(tick_dt * time_scale);
+            end_tick(i == 0);
+        }
+        {
+            auto state = _reg.resource<ecs::EngineState>();
+            state->tick_alpha = fixed_dt > 0.0f ? accumulator / fixed_dt : 0.0f;
+            time_scale = state->time_scale;
+        }
+        _reg.run_update_systems(dt * time_scale);
+        _reg.run_graphics_systems(dt * time_scale);
+
+        // Nothing to draw, so nothing to do until the next tick is due
+        // (a window would wait on vsync instead).
+        if (_headless && fixed_dt > 0.0f && fixed_dt > accumulator)
+            std::this_thread::sleep_for(std::chrono::duration<float>(fixed_dt - accumulator));
     }
     _reg.run_shutdown_systems();
 }

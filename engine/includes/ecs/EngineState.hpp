@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace ecs {
 
 // Base resource carrying engine-lifecycle state any system may need to
@@ -20,8 +22,29 @@ struct EngineState {
     float time_scale = 1.0f;
 
     // This frame's real elapsed time in seconds, before time_scale.
-    // Written by Core before any system runs.
+    // Written by Core before any system runs. Per frame, not per tick: a
+    // Game system sees the same value on every tick of a frame.
     float unscaled_delta_time = 0.0f;
+
+    // Length of one simulation tick, in seconds. Core runs the Game
+    // category at this fixed rate, as many times per frame as real time
+    // calls for (zero on a fast frame, several on a slow one), each tick
+    // with dt = fixed_delta_time * time_scale. 0 = the old variable step:
+    // exactly one tick per frame, with the frame's own dt.
+    float fixed_delta_time = 1.0f / 60.0f;
+
+    // Ticks run since startup. Core increments it before each tick, so
+    // during a tick it is that tick's number (the first one is 1).
+    std::uint64_t tick = 0;
+
+    // How far real time has gone into the next tick, in [0, 1) — for
+    // rendering in between two simulated states. 0 with a variable step.
+    float tick_alpha = 0.0f;
+
+    // Running without a renderer (--headless): no window, no input, no
+    // Graphics systems — a dedicated server. Set by Core before the game's
+    // on_init, so a game can skip what only matters on screen.
+    bool headless = false;
 };
 
 }

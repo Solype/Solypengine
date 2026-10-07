@@ -1,4 +1,5 @@
 #include "environment/MainParams.hpp"
+#include <algorithm>
 #include <string>
 
 MainParams::MainParams(int ac, char **av, char **env)
@@ -27,6 +28,11 @@ std::string MainParams::get_param(size_t ndx) const
         return std::string();
     }
     return av[ndx];
+}
+
+bool MainParams::has_flag(std::string const &flag) const
+{
+    return std::find(av.begin() + (av.empty() ? 0 : 1), av.end(), flag) != av.end();
 }
 
 std::string MainParams::get_env_variable(std::string const &key) const

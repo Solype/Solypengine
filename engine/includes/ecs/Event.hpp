@@ -4,16 +4,22 @@
 
 namespace ecs {
 
+// When the registry clears an event queue — see registry::register_event.
+enum class EventScope {
+    Tick,  // after every simulation tick (Game category)
+    Frame, // once per frame, after Graphics
+};
+
 // A simple per-type event queue — one ecs::Event<T> per event payload type
 // T, registered once via registry::register_event<T>() and accessed
 // through SystemAccessor::event<T>() (declare it in a system's Events<...>
 // list). Producing systems call send(); consuming systems iterate read().
 //
 // Unlike a plain resource, an event queue is reset automatically: the
-// registry clears every registered one once per frame, after Graphics —
-// see registry::reset_events(). No producer needs to remember to clear()
-// itself, and no consumer needs to worry about stale events from two
-// frames ago.
+// registry clears it after every simulation tick, or once per frame after
+// Graphics, depending on its EventScope (see registry::register_event).
+// No producer needs to remember to clear() itself, and no consumer needs
+// to worry about stale events from an earlier tick.
 //
 // Every access still goes through Resource<Event<T>>::operator->, which
 // locks this object's mutex for exactly one call — so if a producer needs

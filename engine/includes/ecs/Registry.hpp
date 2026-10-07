@@ -108,10 +108,16 @@ class registry {
         // --- Events --- //
         // Registers an event payload type once, before any system runs
         // (mirrors emplace_resource, same single-threaded-setup caveat).
-        // Unlike a plain resource, an event queue is reset automatically —
-        // see reset_events() — so producers never manage their own clear.
+        // Unlike a plain resource, an event queue is reset automatically,
+        // so producers never manage their own clear. When depends on
+        // `scope`: a Tick event (the default — physics contacts, gameplay
+        // events) is cleared after every tick, so each tick only sees its
+        // own; a Frame event (raw input) is cleared once per frame, after
+        // Graphics, and is meant for the per-frame categories (Input,
+        // Update, Graphics) — a Game system reading one would see it on
+        // every tick of the frame, or not at all on a frame with no tick.
         template<typename T>
-        void register_event();
+        void register_event(EventScope scope = EventScope::Tick);
 
         // Returns a handle whose is_valid() is false if the event type
         // was never registered. Same locked operator-> access as
@@ -126,9 +132,26 @@ class registry {
         // calling thread. Call once before the main loop starts.
         void run_startup_systems();
 
-        // Runs all enabled Game systems (parallelized via the thread pool),
-        // then all enabled Graphics systems sequentially on the calling
-        // thread (rendering backends are bound to a single thread).
+        // One frame is: run_input_systems() once, run_tick() zero or more
+        // times (Core decides how many, see EngineState::fixed_delta_time),
+        // then run_update_systems() and run_graphics_systems() once. Each
+        // flushes its own Commands at the end, so what a tick creates or
+        // deletes is there for the next tick.
+
+        // Input systems, sequentially on the calling thread.
+        void run_input_systems(float delta_time);
+        // One simulation tick: Game systems (parallelized via the thread
+        // pool), then Tick events are cleared.
+        void run_tick(float delta_time);
+        // Update systems, sequentially on the calling thread.
+        void run_update_systems(float delta_time);
+        // Graphics systems, sequentially on the calling thread (rendering
+        // backends are bound to a single thread), then Frame events are
+        // cleared. Ends the frame.
+        void run_graphics_systems(float delta_time);
+
+        // A whole frame with exactly one tick of `delta_time` — for tests
+        // and anything that doesn't need a fixed step.
         void run_systems(float delta_time);
 
         // Runs all enabled Shutdown systems once, sequentially, on the
@@ -173,13 +196,20 @@ class registry {
         std::unordered_map<std::type_index, std::any> _resources;
 
         std::unordered_map<std::type_index, std::any> _events;
-        std::vector<std::function<void()>> _event_resetters;
+        std::vector<std::function<void()>> _tick_event_resetters;
+        std::vector<std::function<void()>> _frame_event_resetters;
 
-        // Clears every registered event queue. Called once by
-        // run_systems(), after Graphics — single-threaded at that point
-        // (Game has fully joined, Graphics runs sequentially on the
-        // calling thread), so no system can be mid-access.
-        void reset_events();
+        // Clears every event queue of that scope. Only called between
+        // phases — single-threaded at that point (Game has fully joined,
+        // the other categories run sequentially on the calling thread),
+        // so no system can be mid-access.
+        static void reset_events(std::vector<std::function<void()>> const& resetters);
+
+        // Runs one category (sequentially, or the parallel Game graph),
+        // clears `resetters` if given, flushes the Commands, and records
+        // the time under `phase`.
+        void run_phase(SystemCategory category, float delta_time, SystemProfiler::Phase phase,
+                       std::vector<std::function<void()>> const *resetters);
 
         SystemManager _systems;
         // Before _runner, which keeps a reference to it. Debug-only
