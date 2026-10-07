@@ -43,15 +43,22 @@ topple, everything runs on the engine's own 3D rigid-body physics.
 ## Building
 
 Requirements: CMake ≥ 3.20, a C++20 compiler (GCC or Clang), and the
-system libraries raylib needs on Linux (X11/Wayland, OpenGL). raylib 5.5 and
-glm 1.0.1 are downloaded automatically by `FetchContent`.
+system libraries raylib needs on Linux (X11/Wayland, OpenGL). raylib 5.5,
+glm 1.0.1 and standalone Asio 1.30.2 (for the upcoming network layer, see
+`NetworkPlan.md`) are downloaded automatically by `FetchContent`.
 
 ```bash
 ./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
 ./build.sh release    # Release -> build-release/  (-O3, no ASan)
 ./build.sh test       # headless tests -> build-tests/ (Debug + ASan, no raylib)
 ./solypengine         # run from the repo root
+./solypengine --headless   # no renderer, no window: the simulation alone
 ```
+
+- `--headless` skips the renderer entirely (no raylib, no Input/Graphics
+  systems from it) and paces the loop at the tick rate. `EngineState::headless`
+  tells the game, from `on_init` on. Ctrl+C stops it cleanly (Shutdown
+  systems run). This is what a dedicated server will run.
 
 - `-DSOLYPENGINE_GRAPHICS=OFF` builds **without the graphics library**:
   raylib is neither downloaded nor compiled, and the renderer plugin is
@@ -135,16 +142,16 @@ TODO.md       (git-ignored) personal roadmap, in French
 
 1. Scan `./renderers` and `./games` for `.so` files. If there are several,
    pick one through a numbered prompt on stdin.
-2. Load the renderer (fatal if there is none).
+2. Load the renderer (fatal if there is none), unless `--headless`.
 3. Register native components, resources (`WindowInfo`, `Environment`,
    `EngineState`, `ButtonInput`s, `AssetStore`, `SpatialGrid`,
    `PhysicsWorld3D`…), events, and systems (the renderer's systems plus the
    engine's own).
 4. Load the game and call `GameInterface::on_init(reg)`. The game registers
    its own components, resources, entities and systems there.
-5. `build_dependencies()`, run Startup systems once, then each frame call
-   `run_systems(dt * EngineState::time_scale)` until `EngineState::should_stop`,
-   then run Shutdown systems.
+5. `build_dependencies()`, run Startup systems once, then run frames (Input,
+   N fixed ticks of Game, Update, Graphics — see below) until
+   `EngineState::should_stop`, then run Shutdown systems.
 
 The `DLLoader`s are declared before everything they loaded in `Core`, so
 they are destroyed last. The code of the loaded plugins (systems, vtables)
@@ -152,16 +159,54 @@ must stay mapped as long as anything references it.
 
 ### Frame order (`SystemCategory`)
 
+The simulation runs at a **fixed step** (`EngineState::fixed_delta_time`,
+1/60 s by default; 0 restores the old one-tick-per-frame variable step).
+Each frame, Core works out how many ticks real time calls for (zero on a
+fast frame, several on a slow one, at most 5) and runs:
+
 | Category | When | Threading |
 |---|---|---|
 | `Startup` | once, before the loop | sequential |
 | `Input` | every frame, first | sequential, on the main thread (raylib) |
-| `Game` | every frame | **parallel** on the thread pool, layered |
-| `Graphics` | every frame, after Game | sequential, on the main thread (raylib) |
+| `Game` | every **tick**, dt = `fixed_delta_time * time_scale` | **parallel** on the thread pool, layered |
+| `Update` | every frame, after the ticks | sequential, on the main thread |
+| `Graphics` | every frame, after Update | sequential, on the main thread (raylib) |
 | `Shutdown` | once, after the loop | sequential |
 
-After Graphics, deferred `Command`s are flushed and every event queue is
-cleared.
+Ticks keep running while paused (`time_scale` 0, so dt 0): menus are Game
+systems and still need their keys. `EngineState::tick` counts ticks,
+`EngineState::tick_alpha` is how far real time is into the next one (for
+render interpolation, not used yet: positions move at the tick rate).
+
+Each phase flushes its deferred `Command`s when it ends, so what a tick
+creates is there for the next tick. Events are cleared by scope
+(`register_event<T>(EventScope)`): `Tick` events (the default — contacts,
+landings, gameplay) after every tick, `Frame` events (raw input:
+`KeyEvent`, `CursorMovedEvent`, `MouseButtonEvent`) after Graphics.
+
+Input for the simulation:
+
+- `ButtonInput<T>::just_pressed/just_released` mean "since the last
+  tick": Core clears them after the first tick of a frame, so a Game system
+  sees every edge exactly once. Per-frame systems wanting this frame's
+  edges read the input events instead.
+- Player control goes through the `input::PlayerInput` component: button
+  bits and a few analog axes (absolute values, not deltas), whose meaning
+  the game picks, plus the tick number. Nothing in it assumes a genre.
+  Simulation systems read only it, never the keyboard. Core copies
+  `buttons` into `previous_buttons` after every tick, which is what
+  `PlayerInput::just_pressed` compares against.
+- Add `input::InputBindings` next to it to drive it from this machine's
+  keyboard and mouse: key/button → bits, mouse motion (added) or cursor
+  position (set) → axis with a scale, a clamp range per axis, and
+  `enabled` (off on menus). bullethell binds motion to a yaw and a pitch
+  axis; a top-down game would bind the cursor position instead. The engine's
+  `PlayerInputSystem` (Input category, after the renderer's) does the rest
+  once per frame. Without bindings, something else fills `PlayerInput` —
+  the network on a server, or a bot.
+- When `WindowInfo::cursor_mode` changes, the renderer drops mouse motion
+  for two frames: locking the cursor recenters it, which would otherwise
+  read as a big mouse movement.
 
 ### Writing a system
 
@@ -202,7 +247,9 @@ Rules worth remembering:
   `Command` (deferred). `registry::create_entity(comps...)` is for setup code
   only (`on_init`, Startup).
 - Use `dt` for simulation (it is 0 while paused) and
-  `EngineState::unscaled_delta_time` for UI and FPS counters.
+  `EngineState::unscaled_delta_time` (per frame) for UI and FPS counters,
+  ideally from an `Update` system: a Game system runs once per tick, not
+  once per frame.
 
 ### Coordinates
 
@@ -216,9 +263,14 @@ sit at the **bottom** of the shape, so colliders use `offset = {0, 0, half_heigh
 ### Transforms
 
 `Transform` is local. `TransformSystem` computes `GlobalTransform` through
-the `GlobalTransform::_parent` chain (for example, the barrel and the lights
-are children of the player). 3D physics only handles **root** entities and
-ignores `Transform` scale.
+the `GlobalTransform::_parent` chain (for example, the barrel, the lights
+and the camera are children of the player). 3D physics only handles
+**root** entities and ignores `Transform` scale.
+
+To make something follow an entity, parent it rather than copying its
+`Transform` in a system: `TransformSystem` runs right after the physics, so
+a copy made later in the tick is only drawn one tick late — a visible jolt
+whenever the followed entity starts or stops.
 
 ### Physics 3D
 
