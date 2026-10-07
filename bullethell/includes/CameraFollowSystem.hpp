@@ -2,19 +2,16 @@
 
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
-#include "components/Transform.hpp"
 #include "graphics/components3d.hpp"
 #include "input/PlayerInput.hpp"
 
-// Snaps the camera's own position AND rotation onto the target's every
-// frame — lets the player wander the arena instead of being confined to
-// the window, and (rotation) lets RaylibRenderSystem's 3D camera swing
-// around behind whichever way the target is currently facing instead of
-// always looking the same fixed direction, for a proper third-person
-// feel. The camera's tilt follows the target's pitch axis (input::PlayerInput,
-// see bullethell::controls).
+// Tilts the camera to the target's pitch axis (input::PlayerInput, see
+// bullethell::controls). Position and facing need no system: the camera
+// entity is a child of the target (GlobalTransform::_parent), so it moves
+// and turns with it, and RaylibRenderSystem's third-person camera sits
+// behind whichever way it faces.
 class CameraFollowSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, components3d::Camera, input::PlayerInput>
+    ecs::Components<components3d::Camera, input::PlayerInput>
 > {
 public:
     CameraFollowSystem(ecs::entity target, ecs::entity camera);

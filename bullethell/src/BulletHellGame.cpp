@@ -153,11 +153,6 @@ void BulletHellGame::on_init(ecs::registry& reg)
         screen_height = static_cast<float>(window_info->height);
     }
 
-    ecs::entity camera = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(camera);
-    reg.emplace_component<ecs::Transform>(camera);
-    reg.emplace_component<components3d::Camera>(camera).active = true;
-
     ecs::entity player = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(player);
     reg.emplace_component<ecs::Transform>(player).set_local_position({0.f, 0.f, 0.f});
@@ -182,6 +177,17 @@ void BulletHellGame::on_init(ecs::registry& reg)
     player_input.axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
     player_input.axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
     reg.emplace_component<input::InputBindings>(player, bullethell::controls::bindings());
+
+    // The camera rides on the player: as its child it takes the player's
+    // position and facing through the transform hierarchy, in the same
+    // TransformSystem pass as the player itself — copying them over in a
+    // later system would leave the camera one tick behind, a visible jolt
+    // whenever the player starts or stops. The renderer then sits behind
+    // and above that point (Camera::distance, pitch).
+    ecs::entity camera = reg.create_entity();
+    reg.emplace_component<ecs::GlobalTransform>(camera)._parent = player;
+    reg.emplace_component<ecs::Transform>(camera);
+    reg.emplace_component<components3d::Camera>(camera).active = true;
 
     // A gun barrel sticking out of the player's front, parented to it: it
     // inherits the player's position AND rotation through
