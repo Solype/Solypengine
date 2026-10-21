@@ -341,18 +341,30 @@ terminal = more cells = finer picture, and slower.
   robots don't dissolve), shadows; no sound. 2D: no rotation or parallax,
   one row per line of text whatever its size (big text is bold).
 - **Frame rate**: capped at 30 fps by sleeping in `AsciiRenderSystem`, so
-  the profiler counts that wait in its time. About 22 ms of work per frame
-  at 200 x 60 in Release; the per-sample loops (rays, floor, lighting,
-  fitting) are the cost, single-threaded. The plugin is built `-O2` even in
-  Debug.
-- **Keyboard**: a terminal sends presses and auto-repeats, never releases.
-  A key is held until its repeats stop (about 0.5 s after a single tap),
-  and only the last key pressed repeats, so two held keys at once don't
-  work. Keys are mapped back to physical positions on AZERTY
-  (`SOLYPENGINE_KEYBOARD=azerty|qwerty`, guessed from `LANG` otherwise).
+  the profiler counts that wait in its time. The per-sample loops (rays,
+  floor, lighting, fitting) run on up to 8 threads (the engine's workers
+  are idle during Graphics): 30 fps at 200 x 60, 26 at 300 x 90 in
+  Release. Objects are
+  drawn on the main thread. The plugin is built `-O2` even in Debug.
+- **Terminal throughput**: a pty buffers only a few KB, so writing a frame
+  waits until the terminal has parsed it, and a heavy frame is input lag.
+  Only changed cells are sent, colors rounded to 6 bits a channel, and a
+  space carries no text color (about 50 KB a frame at 200 x 60 while
+  turning).
+- **Keyboard**: a terminal sends presses and auto-repeats, never releases
+  (the kitty keyboard protocol would, but VTE-based terminals don't have
+  it). A key is held until its repeats stop (about 0.5 s after a single
+  tap), and only the last key pressed repeats, so two held keys at once
+  don't work. Keys are mapped back to physical positions on AZERTY:
+  `SOLYPENGINE_KEYBOARD=azerty|qwerty`, else the system layout
+  (`XKB_DEFAULT_LAYOUT`, or `XKBLAYOUT` in `/etc/vconsole.conf`, set by
+  `localectl`), else `LANG`.
 - **Mouse**: clicks and motion in cells, scaled to `WindowInfo` pixels. The
-  cursor can't be locked: while `cursor_mode` is Locked, the arrow keys
-  turn and tilt as the mouse would.
+  cursor can't be locked, and isn't reported once it leaves the terminal.
+  While `cursor_mode` is Locked, the outer 8 % of the window on each side
+  keeps turning or tilting the view (faster closer to the edge, and on
+  after the pointer left through that side), and the arrow keys do too. A
+  pointer coming back in elsewhere doesn't snap the view.
 - **Output**: stdout goes to `./renderers/ascii.log` while the terminal is
   in use (the Debug profiler table ends up there). Ctrl+C quits cleanly; if
   the engine crashes instead, `reset` restores the terminal.
