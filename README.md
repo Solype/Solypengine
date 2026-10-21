@@ -29,6 +29,11 @@ topple, everything runs on the engine's own 3D rigid-body physics.
 - **2D rendering**: sprites, sprite animations, text, rects, circles. With a
   3D camera active, every 2D component becomes a screen-space overlay
   (HUD and menus).
+- **Terminal rendering** (second renderer plugin, ncurses, no raylib): the
+  3D world, animated glTF models included, rendered on the CPU at 2 x 4
+  samples per character cell with the same lights, fog and specular, then
+  printed as the ASCII character and 24-bit colors closest to each cell,
+  plus the 2D overlay. See "The ASCII renderer" below.
 - **In-house 3D physics**: boxes, spheres and infinite planes; dynamic,
   kinematic and static bodies; a sequential-impulse solver (friction,
   restitution, stacking, warm starting), sub-steps of at most 1/120 s, a
@@ -45,7 +50,10 @@ topple, everything runs on the engine's own 3D rigid-body physics.
 Requirements: CMake ≥ 3.20, a C++20 compiler (GCC or Clang), and the
 system libraries raylib needs on Linux (X11/Wayland, OpenGL). raylib 5.5,
 glm 1.0.1 and standalone Asio 1.30.2 (for the upcoming network layer, see
-`NetworkPlan.md`) are downloaded automatically by `FetchContent`.
+`NetworkPlan.md`) are downloaded automatically by `FetchContent`. The
+ASCII renderer also needs the wide ncurses headers (Fedora:
+`ncurses-devel`, Debian/Ubuntu: `libncurses-dev`); without them it is
+skipped with a message. It downloads cgltf 1.14 (glTF loading).
 
 ```bash
 ./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
@@ -61,16 +69,17 @@ glm 1.0.1 and standalone Asio 1.30.2 (for the upcoming network layer, see
   systems run). This is what a dedicated server will run.
 
 - `-DSOLYPENGINE_GRAPHICS=OFF` builds **without the graphics library**:
-  raylib is neither downloaded nor compiled, and the renderer plugin is
-  skipped. You get the engine, the games and the tests, but no renderer to
-  run a game with. `./build.sh test` uses it.
+  raylib is neither downloaded nor compiled, and the raylib renderer plugin
+  is skipped. You get the engine, the games, the tests and the ASCII
+  renderer. `./build.sh test` uses it. `-DSOLYPENGINE_ASCII=OFF` skips the
+  ASCII renderer.
 
 - The two build types use separate directories, so switching between them
   never needs a clean rebuild.
 - **Never judge performance on a Debug build.** ASan combined with `-O0` is
   about 20× slower on the ECS and physics hot paths.
 - Outputs land in the source tree: `./solypengine` (engine),
-  `./renderers/libgraphics.so` (and `shaders/`),
+  `./renderers/libgraphics.so` (and `shaders/`), `./renderers/libascii.so`,
   `./games/libbullethell.so` (with `Robot.glb` and `shaders/`). All of them
   are git-ignored.
 - Windows is **not supported yet**. `build.bat` (MinGW) is outdated; see the
@@ -130,6 +139,7 @@ engine/       Executable: Core loop, ECS, physics, native systems, plugin interf
     game/         GameInterface (contract for game plugins)
   tests/        headless physics tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
+ascii/        Renderer plugin (ncurses): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs
 unused/       (git-ignored) old 2D demo game, sprite packs, unreferenced assets
@@ -306,6 +316,46 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 - Game shaders: `components3d::Material{shader, params}` with an
   `assets::ShaderAsset`. They can `#include "lighting.glsl"` (`solyShade`,
   `solyFog`, `solyShadow`) and engine uniforms are bound automatically.
+
+### The ASCII renderer (`ascii/`)
+
+Pick `libascii.so` at the renderer prompt. Best in a 24-bit color terminal
+(`COLORTERM=truecolor`, set by GNOME Terminal, Konsole, kitty, Alacritty,
+WezTerm...): the colors are printed exactly, through escape sequences
+written directly. Otherwise ncurses prints them in the 256-color palette
+(`TERM=xterm-256color`), or in the default colors below that. Bigger
+terminal = more cells = finer picture, and slower.
+
+- **Image**: each cell is 2 x 4 samples (cells are about twice as tall as
+  wide, so samples are square). Planes, Cuboids and Sphere3Ds are ray
+  cast, MeshRenderer models rasterized (CPU skinning, the clip and time of
+  their `SkeletalAnimation`, material base colors), then every sample is
+  lit like the raylib renderer (minus shadows).
+- **Characters**: for each cell, the character, text color and background
+  color that reproduce its 8 samples best (least squares over each
+  character's shape: `ascii/includes/ascii/Glyphs.hpp`, measured on
+  Liberation Mono). A flat area is a plain colored space; a character is
+  only used where it draws an edge or a detail, from strokes and dots
+  (`` .,:;'`"-_~=^+*/\|()<>[] ``), never letters or digits.
+- **Not drawn**: Sprites (no textures), custom Material shaders (dying
+  robots don't dissolve), shadows; no sound. 2D: no rotation or parallax,
+  one row per line of text whatever its size (big text is bold).
+- **Frame rate**: capped at 30 fps by sleeping in `AsciiRenderSystem`, so
+  the profiler counts that wait in its time. About 22 ms of work per frame
+  at 200 x 60 in Release; the per-sample loops (rays, floor, lighting,
+  fitting) are the cost, single-threaded. The plugin is built `-O2` even in
+  Debug.
+- **Keyboard**: a terminal sends presses and auto-repeats, never releases.
+  A key is held until its repeats stop (about 0.5 s after a single tap),
+  and only the last key pressed repeats, so two held keys at once don't
+  work. Keys are mapped back to physical positions on AZERTY
+  (`SOLYPENGINE_KEYBOARD=azerty|qwerty`, guessed from `LANG` otherwise).
+- **Mouse**: clicks and motion in cells, scaled to `WindowInfo` pixels. The
+  cursor can't be locked: while `cursor_mode` is Locked, the arrow keys
+  turn and tilt as the mouse would.
+- **Output**: stdout goes to `./renderers/ascii.log` while the terminal is
+  in use (the Debug profiler table ends up there). Ctrl+C quits cleanly; if
+  the engine crashes instead, `reset` restores the terminal.
 
 ### Adding a game
 
