@@ -315,6 +315,28 @@ Cell fit_cell(std::array<glm::vec3, kSamplesPerCell> const& samples)
     return best;
 }
 
+// Runs row(y) for every y in [begin, end), split into bands across the
+// cores: this runs in the Graphics phase, when the engine's own workers
+// are idle. Only for loops where each row writes its own data.
+template<typename Row>
+void parallel_rows(int begin, int end, Row&& row)
+{
+    static unsigned const kThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+    int const count = end - begin;
+    // Below this many rows per thread, starting threads costs more.
+    constexpr int kMinRows = 8;
+    int const bands = std::clamp(count / kMinRows, 1, static_cast<int>(kThreads));
+    auto band = [&](int b) {
+        for (int y = begin + count * b / bands; y < begin + count * (b + 1) / bands; ++y)
+            row(y);
+    };
+    std::vector<std::jthread> workers;
+    workers.reserve(static_cast<std::size_t>(bands - 1));
+    for (int b = 1; b < bands; ++b)
+        workers.emplace_back(band, b);
+    band(0);
+}
+
 // UTF-8 to wide characters; an invalid byte comes out as '?'.
 std::wstring decode_utf8(std::string const& text)
 {
@@ -448,16 +470,17 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         std::size_t const sample_count = static_cast<std::size_t>(eye.cols) * static_cast<std::size_t>(eye.rows);
         auto index = [&eye](int x, int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(eye.cols) + static_cast<std::size_t>(x); };
         _rays.resize(sample_count);
-        for (int y = 0; y < eye.rows; ++y) {
+        _samples.resize(sample_count);
+        parallel_rows(0, eye.rows, [&](int y) {
             float const ndc_y = 1.0f - (static_cast<float>(y) + 0.5f) / static_cast<float>(eye.rows) * 2.0f;
             for (int x = 0; x < eye.cols; ++x) {
                 float const ndc_x = (static_cast<float>(x) + 0.5f) / static_cast<float>(eye.cols) * 2.0f - 1.0f;
                 _rays[index(x, y)] = glm::normalize(eye.forward
                     + eye.right * (ndc_x * eye.tan_half_fov * eye.aspect)
                     + eye.up * (ndc_y * eye.tan_half_fov));
+                _samples[index(x, y)] = Sample{ kNoHit, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f), 0.0f };
             }
-        }
-        _samples.assign(sample_count, Sample{ kNoHit, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f), 0.0f });
+        });
 
         // Keeps the closest hit per sample. `hit(ray, distance, normal)`
         // tests one sample's ray. A shape too small to cover any sample is
@@ -569,7 +592,7 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
             // Seen from below, the floor faces the eye all the same.
             glm::vec3 const normal{ 0.0f, eye.position.y >= height ? 1.0f : -1.0f, 0.0f };
 
-            for (int y = bounds.y0; y < bounds.y1; ++y) {
+            parallel_rows(bounds.y0, bounds.y1, [&](int y) {
                 for (int x = bounds.x0; x < bounds.x1; ++x) {
                     std::size_t const i = index(x, y);
                     glm::vec3 const& ray = _rays[i];
@@ -590,7 +613,7 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
                     }
                     _samples[i] = Sample{ distance, normal, albedo, plane.specular };
                 }
-            }
+            });
         }
 
         for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
@@ -670,24 +693,27 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         _colors.resize(sample_count);
         float const specular_cutoff = environment.specular_strength > 0.0f
             ? std::pow(0.001f, 1.0f / std::max(environment.shininess, 1.0f)) : 2.0f;
-        for (std::size_t i = 0; i < sample_count; ++i) {
-            Sample const& sample = _samples[i];
-            if (sample.distance == kNoHit) {
-                _colors[i] = clear;
-                continue;
+        parallel_rows(0, eye.rows, [&](int y) {
+            for (int x = 0; x < eye.cols; ++x) {
+                std::size_t const i = index(x, y);
+                Sample const& sample = _samples[i];
+                if (sample.distance == kNoHit) {
+                    _colors[i] = clear;
+                    continue;
+                }
+                glm::vec3 color = shade(sample, eye.position + _rays[i] * sample.distance, -_rays[i], ambient, lights,
+                    environment, specular_cutoff);
+                if (environment.fog) {
+                    float const fog = std::clamp((sample.distance - environment.fog_start)
+                        / std::max(environment.fog_end - environment.fog_start, 0.0001f), 0.0f, 1.0f);
+                    color = glm::mix(color, rgb(environment.fog_color), fog);
+                }
+                _colors[i] = glm::clamp(color, 0.0f, 1.0f);
             }
-            glm::vec3 color = shade(sample, eye.position + _rays[i] * sample.distance, -_rays[i], ambient, lights,
-                environment, specular_cutoff);
-            if (environment.fog) {
-                float const fog = std::clamp((sample.distance - environment.fog_start)
-                    / std::max(environment.fog_end - environment.fog_start, 0.0001f), 0.0f, 1.0f);
-                color = glm::mix(color, rgb(environment.fog_color), fog);
-            }
-            _colors[i] = glm::clamp(color, 0.0f, 1.0f);
-        }
+        });
 
         // --- Characters ---
-        for (int y = 0; y < rows; ++y) {
+        parallel_rows(0, rows, [&](int y) {
             for (int x = 0; x < cols; ++x) {
                 std::array<glm::vec3, kSamplesPerCell> cell_samples;
                 for (int sy = 0; sy < kSubY; ++sy)
@@ -695,7 +721,7 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
                         cell_samples[static_cast<std::size_t>(sy * kSubX + sx)] = _colors[index(x * kSubX + sx, y * kSubY + sy)];
                 _cells[cell_index(x, y)] = fit_cell(cell_samples);
             }
-        }
+        });
     }
 
     // --- 2D overlay --- (a Camera2D world without a 3D camera, screen

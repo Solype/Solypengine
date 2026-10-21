@@ -3,7 +3,9 @@
 #include <curses.h>
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <iterator>
+#include <string>
 #include <string_view>
 
 namespace renderer {
@@ -17,10 +19,43 @@ using input::KeyCode;
 // the letters that sit elsewhere are mapped back to the QWERTY key at
 // their position. shortcut: letters only; the digit row and punctuation
 // still go by character.
+//
+// The layout: SOLYPENGINE_KEYBOARD (azerty or qwerty) if set, else the
+// system's (XKB_DEFAULT_LAYOUT, or the XKBLAYOUT that localectl writes to
+// /etc/vconsole.conf; the first of a list), else the locale. fr and be are
+// AZERTY unless their variant is bepo or dvorak. shortcut: a layout only
+// chosen in the desktop session (GNOME input sources) isn't seen; set
+// SOLYPENGINE_KEYBOARD then.
 bool azerty_keyboard()
 {
     if (char const* layout = std::getenv("SOLYPENGINE_KEYBOARD"))
         return std::string_view(layout) == "azerty";
+
+    std::string layout;
+    std::string variant;
+    if (char const* env = std::getenv("XKB_DEFAULT_LAYOUT")) {
+        layout = env;
+        char const* env_variant = std::getenv("XKB_DEFAULT_VARIANT");
+        variant = env_variant ? env_variant : "";
+    } else {
+        std::ifstream conf("/etc/vconsole.conf");
+        for (std::string line; std::getline(conf, line);) {
+            if (line.starts_with("XKBLAYOUT="))
+                layout = line.substr(10);
+            else if (line.starts_with("XKBVARIANT="))
+                variant = line.substr(11);
+        }
+    }
+    auto first = [](std::string value) {
+        std::erase(value, '"');
+        return value.substr(0, value.find(','));
+    };
+    if (!layout.empty()) {
+        std::string const name = first(layout);
+        std::string const kind = first(variant);
+        return (name == "fr" || name == "be") && !kind.starts_with("bepo") && !kind.starts_with("dvorak");
+    }
+
     char const* lang = std::getenv("LANG");
     std::string_view const locale = lang ? lang : "";
     return locale.starts_with("fr_FR") || locale.starts_with("fr_BE");
@@ -130,18 +165,20 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             pressed ? mouse_buttons->press(button) : mouse_buttons->release(button);
     };
 
-    float pixels_per_col = 1.0f;
-    float pixels_per_row = 1.0f;
+    float width = 1.0f;
+    float height = 1.0f;
     bool locked = false;
     if (auto window = sys_con.resource<WindowInfo>(); window.is_valid()) {
-        pixels_per_col = static_cast<float>(window->width) / static_cast<float>(std::max(_terminal.cols(), 1));
-        pixels_per_row = static_cast<float>(window->height) / static_cast<float>(std::max(_terminal.rows(), 1));
+        width = static_cast<float>(std::max(window->width, 1));
+        height = static_cast<float>(std::max(window->height, 1));
         locked = window->cursor_mode == WindowInfo::CursorMode::Locked;
     }
+    float const pixels_per_col = width / static_cast<float>(std::max(_terminal.cols(), 1));
+    float const pixels_per_row = height / static_cast<float>(std::max(_terminal.rows(), 1));
 
     Clock::time_point const now = Clock::now();
-    float const previous_x = _cursor_x;
-    float const previous_y = _cursor_y;
+    float dx = 0.0f;
+    float dy = 0.0f;
 
     wint_t ch = 0;
     int kind = 0;
@@ -150,8 +187,19 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             MEVENT mouse;
             if (getmouse(&mouse) != OK)
                 continue;
-            _cursor_x = (static_cast<float>(mouse.x) + 0.5f) * pixels_per_col;
-            _cursor_y = (static_cast<float>(mouse.y) + 0.5f) * pixels_per_row;
+            float const x = (static_cast<float>(mouse.x) + 0.5f) * pixels_per_col;
+            float const y = (static_cast<float>(mouse.y) + 0.5f) * pixels_per_row;
+            // The first report, or the pointer coming back in somewhere
+            // else after leaving the terminal: a jump, not a motion.
+            bool const jump = !_cursor_known
+                || std::abs(x - _cursor_x) > width * kMaxMotionShare || std::abs(y - _cursor_y) > height * kMaxMotionShare;
+            if (!jump) {
+                dx += x - _cursor_x;
+                dy += y - _cursor_y;
+            }
+            _cursor_x = x;
+            _cursor_y = y;
+            _cursor_known = true;
             constexpr std::pair<mmask_t, mmask_t> kMasks[] = {
                 { BUTTON1_PRESSED, BUTTON1_RELEASED },
                 { BUTTON3_PRESSED, BUTTON3_RELEASED },
@@ -196,14 +244,26 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
-    float dx = _cursor_x - previous_x;
-    float dy = _cursor_y - previous_y;
     if (locked) {
         auto axis = [&](KeyCode negative, KeyCode positive) {
             return static_cast<float>(_held.contains(positive)) - static_cast<float>(_held.contains(negative));
         };
         dx += axis(KeyCode::Left, KeyCode::Right) * kArrowPixelsPerSecond * real_dt;
         dy += axis(KeyCode::Up, KeyCode::Down) * kArrowPixelsPerSecond * real_dt;
+
+        // Edge zones: -1 at the very edge, 0 at the zone's inner border.
+        auto edge = [](float position, float size) {
+            float const zone = size * kEdgeZone;
+            if (position < zone)
+                return position / zone - 1.0f;
+            if (position > size - zone)
+                return (position - (size - zone)) / zone;
+            return 0.0f;
+        };
+        if (_cursor_known) {
+            dx += edge(_cursor_x, width) * kEdgePixelsPerSecond * real_dt;
+            dy += edge(_cursor_y, height) * kEdgePixelsPerSecond * real_dt;
+        }
     }
     if (dx != 0.0f || dy != 0.0f) {
         if (auto cursor = sys_con.event<input::CursorMovedEvent>(); cursor.is_valid())

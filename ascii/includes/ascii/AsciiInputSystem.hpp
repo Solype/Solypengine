@@ -27,8 +27,11 @@ namespace renderer {
 // terminals that support it; switch to it if this gets in the way.
 //
 // Positions are given in WindowInfo pixels (one cell = width / cols of
-// them). A terminal can't lock the cursor: while WindowInfo::cursor_mode
-// is Locked, the held arrow keys turn as mouse motion would.
+// them). A terminal can't lock the cursor, and stops reporting it once it
+// leaves the window. So while WindowInfo::cursor_mode is Locked, the
+// pointer in the outer kEdgeZone of the window keeps moving as if the
+// mouse kept going that way (faster closer to the edge, and on after it
+// left through that side), and the held arrow keys move like the mouse.
 class AsciiInputSystem : public ecs::BaseSystem<
     ecs::Components<>,
     ecs::Resources<
@@ -64,12 +67,20 @@ private:
     static constexpr std::chrono::milliseconds kRetapWindow{ 250 };
     // Arrow keys standing in for the mouse while the cursor is Locked.
     static constexpr float kArrowPixelsPerSecond = 500.0f;
+    // The edge zones, as a share of the window, and their motion at the
+    // very edge.
+    static constexpr float kEdgeZone = 0.08f;
+    static constexpr float kEdgePixelsPerSecond = 900.0f;
+    // A pointer moving more than this share of the window in one report
+    // jumped (it left the terminal and came back elsewhere).
+    static constexpr float kMaxMotionShare = 0.25f;
 
     Terminal& _terminal;
     std::unordered_map<input::KeyCode, Held> _held;
     bool _azerty = false;
     float _cursor_x = 0.0f;
     float _cursor_y = 0.0f;
+    bool _cursor_known = false;
 };
 
 }

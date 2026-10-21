@@ -181,19 +181,32 @@ void Terminal::present_truecolor(std::vector<Cell> const& cells, int width, int 
         _out += "\033[0m\033[2J";
     }
 
-    auto byte = [](float v) { return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    // Every byte counts: the terminal has to parse a frame before the next
+    // one can be written (a pty only buffers a few KB), so a heavy frame is
+    // input lag. Colors are rounded to 6 bits a channel, so a cell whose
+    // light barely changed isn't sent again and neighbors share escape
+    // codes more often; a space has no text color or weight to send.
+    auto byte = [](float v) {
+        return static_cast<std::uint8_t>(static_cast<unsigned>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f) & ~3u);
+    };
     auto number = [this](unsigned value) { _out += std::to_string(value); };
     int cursor_x = -1;
     int cursor_y = -1;
-    bool have_style = false;
+    // What the terminal currently uses: plain weight after the previous
+    // frame's reset, colors unknown.
     Shown style{};
+    bool have_fg = false;
+    bool have_bg = false;
 
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             std::size_t const i = static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
             Cell const& cell = cells[i];
-            Shown const shown{ cell.glyph, { byte(cell.fg.r), byte(cell.fg.g), byte(cell.fg.b) },
-                { byte(cell.bg.r), byte(cell.bg.g), byte(cell.bg.b) }, cell.bold };
+            bool const blank = cell.glyph == L' ';
+            Shown const shown = blank
+                ? Shown{ L' ', {}, { byte(cell.bg.r), byte(cell.bg.g), byte(cell.bg.b) }, false }
+                : Shown{ cell.glyph, { byte(cell.fg.r), byte(cell.fg.g), byte(cell.fg.b) },
+                    { byte(cell.bg.r), byte(cell.bg.g), byte(cell.bg.b) }, cell.bold };
             if (!full && shown == _shown[i])
                 continue;
             _shown[i] = shown;
@@ -205,21 +218,33 @@ void Terminal::present_truecolor(std::vector<Cell> const& cells, int width, int 
                 number(static_cast<unsigned>(x + 1));
                 _out += 'H';
             }
-            bool const same_fg = have_style && std::equal(shown.fg, shown.fg + 3, style.fg);
-            bool const same_bg = have_style && std::equal(shown.bg, shown.bg + 3, style.bg);
-            if (!have_style || shown.bold != style.bold || !same_fg || !same_bg) {
-                _out += shown.bold ? "\033[1" : "\033[22";
-                if (!same_fg) {
-                    _out += ";38;2";
-                    for (std::uint8_t c : shown.fg) { _out += ';'; number(c); }
+            bool const fg_ok = blank || (have_fg && std::equal(shown.fg, shown.fg + 3, style.fg));
+            bool const bg_ok = have_bg && std::equal(shown.bg, shown.bg + 3, style.bg);
+            bool const bold_ok = blank || shown.bold == style.bold;
+            if (!fg_ok || !bg_ok || !bold_ok) {
+                _out += "\033[";
+                bool first = true;
+                auto separate = [&] { if (!first) _out += ';'; first = false; };
+                if (!bold_ok) {
+                    separate();
+                    _out += shown.bold ? "1" : "22";
+                    style.bold = shown.bold;
                 }
-                if (!same_bg) {
-                    _out += ";48;2";
+                if (!fg_ok) {
+                    separate();
+                    _out += "38;2";
+                    for (std::uint8_t c : shown.fg) { _out += ';'; number(c); }
+                    std::copy(shown.fg, shown.fg + 3, style.fg);
+                    have_fg = true;
+                }
+                if (!bg_ok) {
+                    separate();
+                    _out += "48;2";
                     for (std::uint8_t c : shown.bg) { _out += ';'; number(c); }
+                    std::copy(shown.bg, shown.bg + 3, style.bg);
+                    have_bg = true;
                 }
                 _out += 'm';
-                style = shown;
-                have_style = true;
             }
 
             // UTF-8.
