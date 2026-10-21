@@ -13,6 +13,15 @@ void rndm_task()
 
 }
 
+#ifndef NDEBUG
+// Debug builds run under ASan (engine/CMakeLists.txt): write every report to
+// ./asan.<pid>, so a rare crash at exit is never lost. ASAN_OPTIONS overrides.
+extern "C" const char *__asan_default_options()
+{
+    return "log_path=asan";
+}
+#endif
+
 int main(int ac, char **av, char **env)
 {
     MainParams params(ac, av, env);
