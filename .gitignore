@@ -64,6 +64,8 @@ compile_commands.json
 *.tmp
 *.log
 *.bak
+# ASan reports from Debug runs (see engine/src/main.cpp)
+/asan.*
 *.swp
 
 # vcpkg
