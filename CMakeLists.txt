@@ -71,9 +71,15 @@ enable_testing()
 # headless tests — what `./build.sh test` uses. The engine itself can't
 # run a game without a renderer.
 option(SOLYPENGINE_GRAPHICS "Build the raylib renderer plugin" ON)
+# The terminal renderer (ncurses, no raylib): independent of the option
+# above, so a build without raylib can still play in a terminal.
+option(SOLYPENGINE_ASCII "Build the ASCII terminal renderer plugin" ON)
 
 add_subdirectory(bullethell)
 add_subdirectory(engine)
 if(SOLYPENGINE_GRAPHICS)
     add_subdirectory(graphics)
+endif()
+if(SOLYPENGINE_ASCII)
+    add_subdirectory(ascii)
 endif()

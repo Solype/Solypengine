@@ -1,0 +1,86 @@
+#pragma once
+
+#include "ascii/ModelLibrary.hpp"
+#include "ascii/Terminal.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/components2d.hpp"
+#include "ecs/BaseSystem.hpp"
+#include "ecs/EngineState.hpp"
+#include "graphics/Environment.hpp"
+#include "graphics/WindowInfo.hpp"
+#include "graphics/components3d.hpp"
+#include <chrono>
+#include <vector>
+
+namespace renderer {
+
+// Draws a frame in the terminal. Same camera, placement and lighting
+// rules as RaylibRenderSystem; see AsciiRenderer for what it leaves out.
+//
+// The 3D world is rendered as an image of kSubX x kSubY samples per cell:
+// one ray per sample against every Plane, Cuboid and Sphere3D, and the
+// triangles of every MeshRenderer rasterized into the same samples, the
+// closest surface winning. Each sample is then lit. Each cell becomes the
+// ASCII character, text color and background color that reproduce its
+// samples best (least squares over the characters' shapes, see
+// Glyphs.hpp): a flat area is a colored space, an edge or a detail picks
+// the character drawing it. The 2D components are then laid over it, in
+// WindowInfo pixels scaled to cells.
+class AsciiRenderSystem : public ecs::BaseSystem<
+    ecs::Components<
+        ecs::GlobalTransform,
+        components2d::Rect,
+        components2d::Circle,
+        components2d::Text,
+        components2d::Visibility,
+        components2d::Camera2D,
+        components3d::Cuboid,
+        components3d::Sphere3D,
+        components3d::Camera,
+        components3d::MeshRenderer,
+        components3d::SkeletalAnimation,
+        components3d::Light,
+        components3d::Plane
+    >,
+    ecs::Resources<ecs::EngineState, WindowInfo, Environment>
+> {
+public:
+    AsciiRenderSystem(Terminal& terminal, ModelLibrary const& models);
+    void execute(float dt, Accessor sys_con, ecs::Command &command) override;
+    ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Graphics; }
+
+    // A cell is about twice as tall as wide: 2 x 4 samples are square.
+    static constexpr int kSubX = 2;
+    static constexpr int kSubY = 4;
+
+    // The closest surface along a sample's ray, before lighting; distance
+    // is infinite where the ray hit nothing.
+    struct Sample {
+        float distance;
+        glm::vec3 normal;
+        glm::vec3 albedo;
+        float specular;
+    };
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    // A terminal can't take a new picture every few milliseconds the way
+    // a window does; the frame rate is capped instead of waiting on vsync.
+    static constexpr std::chrono::microseconds kFrameTime{ 1'000'000 / 30 };
+
+    Terminal& _terminal;
+    ModelLibrary const& _models;
+    // Per sample, rebuilt every frame: its ray's world-space direction, the
+    // closest hit, and its lit color. Then what each cell prints.
+    std::vector<glm::vec3> _rays;
+    std::vector<Sample> _samples;
+    std::vector<glm::vec3> _colors;
+    std::vector<Cell> _cells;
+    // A model's posed vertices, reused from one entity to the next.
+    std::vector<glm::vec3> _positions;
+    std::vector<glm::vec3> _normals;
+    Clock::time_point _next_frame{};
+};
+
+}
