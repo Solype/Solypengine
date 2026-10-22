@@ -24,6 +24,10 @@ struct Cell {
 // close(), prints whole frames of Cells, and hands raw key/mouse input to
 // AsciiInputSystem. Every call happens on the main thread (Startup, Input,
 // Graphics and Shutdown systems).
+//
+// On Windows there is no ncurses: the console itself (Windows 10 1809 or
+// later, Windows Terminal or conhost), always in 24-bit colors, its input
+// read by AsciiInputSystem straight from console_input().
 class Terminal {
 public:
     ~Terminal();
@@ -35,7 +39,7 @@ public:
     void open();
     // Gives the terminal back as it was. Safe to call twice.
     void close();
-    bool is_open() const { return _screen != nullptr; }
+    bool is_open() const { return _tty != nullptr; }
 
     int cols() const;
     int rows() const;
@@ -52,6 +56,11 @@ public:
     static bool interrupted();
 
     static constexpr char const *kLogPath = "./renderers/ascii.log";
+
+#ifdef _WIN32
+    // The console's input HANDLE, for ReadConsoleInputW.
+    void *console_input() const { return _input; }
+#endif
 
 private:
     // A cell as last printed on a 24-bit terminal.
@@ -73,6 +82,14 @@ private:
     int _shown_cols = 0;
     int _shown_rows = 0;
     std::string _out;
+#ifdef _WIN32
+    // What open() changed, put back by close().
+    void *_input = nullptr;
+    unsigned long _input_mode = 0;
+    unsigned long _output_mode = 0;
+    unsigned _output_code_page = 0;
+    int _stdout_copy = -1;
+#endif
 };
 
 }

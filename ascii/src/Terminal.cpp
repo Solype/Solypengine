@@ -1,12 +1,22 @@
 #include "ascii/Terminal.hpp"
-#include <curses.h>
 #include <algorithm>
 #include <clocale>
 #include <csignal>
 #include <cstdlib>
 #include <string_view>
 #include <fcntl.h>
-#include <unistd.h>
+#ifdef _WIN32
+    #define WIN32_LEAN_AND_MEAN
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+    #include <io.h>
+    #include <sys/stat.h>
+#else
+    #include <curses.h>
+    #include <unistd.h>
+#endif
 
 namespace renderer {
 
@@ -19,6 +29,20 @@ extern "C" void on_interrupt(int)
     g_interrupted = 1;
     std::signal(SIGINT, SIG_DFL);
 }
+
+#ifdef _WIN32
+
+// The console screen buffer's visible part.
+SMALL_RECT console_window(std::FILE *tty)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    HANDLE const output = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(tty)));
+    if (!GetConsoleScreenBufferInfo(output, &info))
+        return { 0, 0, -1, -1 };
+    return info.srWindow;
+}
+
+#else
 
 // Mouse motion with no button held (xterm's "any event" tracking):
 // ncurses only asks for motion while a button is down.
@@ -49,12 +73,109 @@ int to_xterm256(glm::vec3 color)
     return 232 + gray;
 }
 
+#endif
+
 }
 
 Terminal::~Terminal()
 {
     close();
 }
+
+#ifdef _WIN32
+
+void Terminal::open()
+{
+    if (_tty)
+        return;
+
+    // The screen is the console itself, whatever stdout is: frames go to
+    // CONOUT$, which takes escape sequences and UTF-8 once told to.
+    HANDLE const output = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE const input = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD output_mode = 0;
+    DWORD input_mode = 0;
+    // mintty (MSYS2, Git Bash) gives pipes, not a console.
+    bool const console = _isatty(_fileno(stdout))
+        && output != INVALID_HANDLE_VALUE && input != INVALID_HANDLE_VALUE
+        && GetConsoleMode(output, &output_mode) && GetConsoleMode(input, &input_mode)
+        && SetConsoleMode(output, output_mode | ENABLE_PROCESSED_OUTPUT
+            | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN);
+    int const fd = console ? _open_osfhandle(reinterpret_cast<intptr_t>(output), _O_BINARY) : -1;
+    _tty = fd >= 0 ? _fdopen(fd, "wb") : nullptr;
+    if (!_tty) {
+        std::fprintf(stderr, "Fatal: the ASCII renderer needs a Windows 10 console "
+            "(Windows Terminal, cmd or PowerShell, not mintty).\n");
+        std::exit(1);
+    }
+    _input = input;
+    _input_mode = input_mode;
+    _output_mode = output_mode;
+    _output_code_page = GetConsoleOutputCP();
+    SetConsoleOutputCP(CP_UTF8);
+    // Raw input: no line editing or echo, mouse (QuickEdit would keep it
+    // for text selection) and resize events. Ctrl+C still raises SIGINT.
+    SetConsoleMode(input, ENABLE_EXTENDED_FLAGS | ENABLE_PROCESSED_INPUT | ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT);
+
+    std::fflush(stdout);
+    _stdout_copy = _dup(_fileno(stdout));
+    if (int const log = _open(kLogPath, _O_WRONLY | _O_CREAT | _O_TRUNC, _S_IREAD | _S_IWRITE); log >= 0) {
+        _dup2(log, _fileno(stdout));
+        _close(log);
+    }
+
+    // The alternate screen, cleared, with no cursor.
+    std::fputs("\033[?1049h\033[2J\033[?25l", _tty);
+    std::fflush(_tty);
+    _truecolor = true;
+    _shown_cols = _shown_rows = 0;
+
+    std::signal(SIGINT, on_interrupt);
+}
+
+void Terminal::close()
+{
+    if (!_tty)
+        return;
+
+    std::fputs("\033[0m\033[?25h\033[?1049l", _tty);
+    std::fflush(_tty);
+    SetConsoleMode(reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(_tty))), _output_mode);
+    SetConsoleOutputCP(_output_code_page);
+    SetConsoleMode(_input, _input_mode);
+    CloseHandle(_input);
+    _input = nullptr;
+    std::fclose(_tty);
+    _tty = nullptr;
+
+    std::fflush(stdout);
+    if (_stdout_copy >= 0) {
+        _dup2(_stdout_copy, _fileno(stdout));
+        _close(_stdout_copy);
+        _stdout_copy = -1;
+    }
+    std::signal(SIGINT, SIG_DFL);
+}
+
+int Terminal::cols() const
+{
+    if (!_tty)
+        return 0;
+    SMALL_RECT const window = console_window(_tty);
+    return window.Right - window.Left + 1;
+}
+
+int Terminal::rows() const
+{
+    if (!_tty)
+        return 0;
+    SMALL_RECT const window = console_window(_tty);
+    return window.Bottom - window.Top + 1;
+}
+
+#else
 
 void Terminal::open()
 {
@@ -136,9 +257,11 @@ int Terminal::rows() const
     return _screen ? LINES : 0;
 }
 
+#endif
+
 void Terminal::present(std::vector<Cell> const& cells)
 {
-    if (!_screen)
+    if (!is_open())
         return;
 
     int const width = cols();
@@ -150,6 +273,7 @@ void Terminal::present(std::vector<Cell> const& cells)
         return;
     }
 
+#ifndef _WIN32
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             Cell const& cell = cells[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)];
@@ -167,6 +291,7 @@ void Terminal::present(std::vector<Cell> const& cells)
         }
     }
     refresh();
+#endif
 }
 
 void Terminal::present_truecolor(std::vector<Cell> const& cells, int width, int height)
