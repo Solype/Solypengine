@@ -25,6 +25,8 @@ namespace renderer {
 // two keys at once doesn't work: the terminal only repeats the last one.
 // shortcut: the kitty keyboard protocol reports real releases, in the
 // terminals that support it; switch to it if this gets in the way.
+// A Windows console does report releases, and where each key is: there,
+// keys are held until released, several at once, on any layout.
 //
 // Positions are given in WindowInfo pixels (one cell = width / cols of
 // them). A terminal can't lock the cursor, and stops reporting it once it
@@ -81,6 +83,10 @@ private:
     float _cursor_x = 0.0f;
     float _cursor_y = 0.0f;
     bool _cursor_known = false;
+#ifdef _WIN32
+    // The console's mouse buttons down at its last report.
+    unsigned long _console_buttons = 0;
+#endif
 };
 
 }

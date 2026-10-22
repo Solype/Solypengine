@@ -1,18 +1,85 @@
 #include "ascii/AsciiInputSystem.hpp"
 #include "ecs/Command.hpp"
-#include <curses.h>
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#ifdef _WIN32
+    #define WIN32_LEAN_AND_MEAN
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+#else
+    #include <curses.h>
+#endif
 
 namespace renderer {
 
 namespace {
 
 using input::KeyCode;
+
+#ifdef _WIN32
+
+// The console reports where the key is (its scan code), so the key is the
+// one at that place on a QWERTY keyboard, as with raylib: no layout to
+// guess. Keys that don't move between layouts go by virtual key.
+KeyCode map_console_key(KEY_EVENT_RECORD const& event)
+{
+    bool const extended = event.dwControlKeyState & ENHANCED_KEY;
+    WORD const vk = event.wVirtualKeyCode;
+    if (vk >= VK_F1 && vk <= VK_F12)
+        return static_cast<KeyCode>(static_cast<int>(KeyCode::F1) + (vk - VK_F1));
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
+        return static_cast<KeyCode>(static_cast<int>(KeyCode::Kp0) + (vk - VK_NUMPAD0));
+
+    switch (vk) {
+        case VK_UP:       return KeyCode::Up;
+        case VK_DOWN:     return KeyCode::Down;
+        case VK_LEFT:     return KeyCode::Left;
+        case VK_RIGHT:    return KeyCode::Right;
+        case VK_SPACE:    return KeyCode::Space;
+        case VK_RETURN:   return extended ? KeyCode::KpEnter : KeyCode::Enter;
+        case VK_ESCAPE:   return KeyCode::Escape;
+        case VK_TAB:      return KeyCode::Tab;
+        case VK_BACK:     return KeyCode::Backspace;
+        case VK_SHIFT:    return event.wVirtualScanCode == 0x36 ? KeyCode::RightShift : KeyCode::LeftShift;
+        case VK_CONTROL:  return extended ? KeyCode::RightControl : KeyCode::LeftControl;
+        case VK_MENU:     return extended ? KeyCode::RightAlt : KeyCode::LeftAlt;
+        case VK_CAPITAL:  return KeyCode::CapsLock;
+        case VK_DELETE:   return KeyCode::Delete;
+        case VK_INSERT:   return KeyCode::Insert;
+        case VK_HOME:     return KeyCode::Home;
+        case VK_END:      return KeyCode::End;
+        case VK_PRIOR:    return KeyCode::PageUp;
+        case VK_NEXT:     return KeyCode::PageDown;
+        case VK_DECIMAL:  return KeyCode::KpDecimal;
+        case VK_DIVIDE:   return KeyCode::KpDivide;
+        case VK_MULTIPLY: return KeyCode::KpMultiply;
+        case VK_SUBTRACT: return KeyCode::KpSubtract;
+        case VK_ADD:      return KeyCode::KpAdd;
+        default: break;
+    }
+
+    // Scan codes (set 1) 0x02 to 0x35: the digit row and the three letter
+    // rows, by position.
+    using enum KeyCode;
+    static constexpr KeyCode kByScanCode[] = {
+        Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9, Num0, Minus, Equal, Unknown, Unknown,
+        Q, W, E, R, T, Y, U, I, O, P, LeftBracket, RightBracket, Unknown, Unknown,
+        A, S, D, F, G, H, J, K, L, Semicolon, Apostrophe, Grave, Unknown, Backslash,
+        Z, X, C, V, B, N, M, Comma, Period, Slash,
+    };
+    WORD const scan = event.wVirtualScanCode;
+    if (scan >= 0x02 && scan < 0x02 + std::size(kByScanCode))
+        return kByScanCode[scan - 0x02];
+    return KeyCode::Unknown;
+}
+
+#else
 
 // Terminals send characters, not key positions, while the games bind
 // physical keys (W/A/S/D is ZQSD on AZERTY, as with raylib). On AZERTY,
@@ -126,11 +193,15 @@ KeyCode map_function_key(wint_t key)
     }
 }
 
+#endif
+
 }
 
 AsciiInputSystem::AsciiInputSystem(Terminal& terminal)
     : _terminal(terminal)
+#ifndef _WIN32
     , _azerty(azerty_keyboard())
+#endif
 {
 }
 
@@ -180,6 +251,66 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     float dx = 0.0f;
     float dy = 0.0f;
 
+    // The pointer is now over the cell at (col, row).
+    auto move_cursor = [&](int col, int row) {
+        float const x = (static_cast<float>(col) + 0.5f) * pixels_per_col;
+        float const y = (static_cast<float>(row) + 0.5f) * pixels_per_row;
+        // The first report, or the pointer coming back in somewhere
+        // else after leaving the terminal: a jump, not a motion.
+        bool const jump = !_cursor_known
+            || std::abs(x - _cursor_x) > width * kMaxMotionShare || std::abs(y - _cursor_y) > height * kMaxMotionShare;
+        if (!jump) {
+            dx += x - _cursor_x;
+            dy += y - _cursor_y;
+        }
+        _cursor_x = x;
+        _cursor_y = y;
+        _cursor_known = true;
+    };
+
+#ifdef _WIN32
+    HANDLE const console = _terminal.console_input();
+    INPUT_RECORD record;
+    DWORD pending = 0;
+    DWORD count = 0;
+    while (GetNumberOfConsoleInputEvents(console, &pending) && pending > 0
+        && ReadConsoleInputW(console, &record, 1, &count) && count == 1) {
+        if (record.EventType == KEY_EVENT) {
+            KEY_EVENT_RECORD const& event = record.Event.KeyEvent;
+            KeyCode const key = map_console_key(event);
+            if (key == KeyCode::Unknown)
+                continue;
+            // Real releases here: a key is held until its own, and the
+            // auto-repeat's presses are not new ones.
+            if (event.bKeyDown && !_held.contains(key)) {
+                send_key(key, true);
+                _held[key] = { now, Clock::time_point::max() };
+            } else if (!event.bKeyDown && _held.erase(key)) {
+                send_key(key, false);
+            }
+        } else if (record.EventType == MOUSE_EVENT) {
+            MOUSE_EVENT_RECORD const& event = record.Event.MouseEvent;
+            if (event.dwEventFlags & (MOUSE_WHEELED | MOUSE_HWHEELED))
+                continue;
+            move_cursor(event.dwMousePosition.X, event.dwMousePosition.Y);
+            constexpr std::pair<DWORD, input::MouseButton> kButtons[] = {
+                { FROM_LEFT_1ST_BUTTON_PRESSED, input::MouseButton::Left },
+                { RIGHTMOST_BUTTON_PRESSED, input::MouseButton::Right },
+                { FROM_LEFT_2ND_BUTTON_PRESSED, input::MouseButton::Middle },
+            };
+            for (auto const& [mask, button] : kButtons) {
+                if ((event.dwButtonState ^ _console_buttons) & mask)
+                    send_button(button, event.dwButtonState & mask);
+            }
+            _console_buttons = event.dwButtonState;
+        } else if (record.EventType == FOCUS_EVENT && !record.Event.FocusEvent.bSetFocus) {
+            // Whatever is released in another window never gets here.
+            for (auto const& [key, held] : _held)
+                send_key(key, false);
+            _held.clear();
+        }
+    }
+#else
     wint_t ch = 0;
     int kind = 0;
     while ((kind = get_wch(&ch)) != ERR) {
@@ -187,19 +318,7 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             MEVENT mouse;
             if (getmouse(&mouse) != OK)
                 continue;
-            float const x = (static_cast<float>(mouse.x) + 0.5f) * pixels_per_col;
-            float const y = (static_cast<float>(mouse.y) + 0.5f) * pixels_per_row;
-            // The first report, or the pointer coming back in somewhere
-            // else after leaving the terminal: a jump, not a motion.
-            bool const jump = !_cursor_known
-                || std::abs(x - _cursor_x) > width * kMaxMotionShare || std::abs(y - _cursor_y) > height * kMaxMotionShare;
-            if (!jump) {
-                dx += x - _cursor_x;
-                dy += y - _cursor_y;
-            }
-            _cursor_x = x;
-            _cursor_y = y;
-            _cursor_known = true;
+            move_cursor(mouse.x, mouse.y);
             constexpr std::pair<mmask_t, mmask_t> kMasks[] = {
                 { BUTTON1_PRESSED, BUTTON1_RELEASED },
                 { BUTTON3_PRESSED, BUTTON3_RELEASED },
@@ -234,6 +353,7 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             held->second.release_at = now + kRepeatWait;
         }
     }
+#endif
 
     for (auto it = _held.begin(); it != _held.end();) {
         if (now >= it->second.release_at) {

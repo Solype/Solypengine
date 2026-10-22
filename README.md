@@ -30,8 +30,9 @@ rigid-body physics.
 - **2D rendering**: sprites, sprite animations, text, rects, circles. With a
   3D camera active, every 2D component becomes a screen-space overlay
   (HUD and menus).
-- **Terminal rendering** (second renderer plugin, ncurses, no raylib): the
-  3D world, animated glTF models included, rendered on the CPU at 2 x 4
+- **Terminal rendering** (second renderer plugin, ncurses or the Windows
+  console, no raylib): the 3D world, animated glTF models included,
+  rendered on the CPU at 2 x 4
   samples per character cell with the same lights, fog and specular, then
   printed as the ASCII character and 24-bit colors closest to each cell,
   plus the 2D overlay. See "The ASCII renderer" below.
@@ -86,11 +87,12 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
 - **Windows**: MinGW-w64 only (for example MSYS2's
   `mingw-w64-x86_64-toolchain` and `cmake`). `build.bat` takes the same
   modes as `build.sh`, with the same directories, and gives
-  `solypengine.exe`, `libgraphics.dll` and `libbullethell.dll` at the same
-  places. Run `solypengine.exe` from the repo root, with MinGW's `bin` on
-  `PATH` (`libstdc++-6.dll`...). Differences: no ASan in Debug, no ASCII
-  renderer, and no MSVC (the plugins link against `solypengine.exe`'s
-  import library, which needs GNU ld's auto-import for the engine's data).
+  `solypengine.exe`, `libgraphics.dll`, `libascii.dll` and
+  `libbullethell.dll` at the same places. Run `solypengine.exe` from the
+  repo root, with MinGW's `bin` on `PATH` (`libstdc++-6.dll`...).
+  Differences: no ASan in Debug, the ASCII renderer needs no ncurses (see
+  below), and no MSVC (the plugins link against `solypengine.exe`'s import
+  library, which needs GNU ld's auto-import for the engine's data).
 
 ### Tests
 
@@ -146,7 +148,7 @@ engine/       Executable: Core loop, ECS, physics, native systems, plugin interf
     game/         GameInterface (contract for game plugins)
   tests/        headless physics tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
-ascii/        Renderer plugin (ncurses): the same systems, drawn as ASCII in the terminal
+ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs
 unused/       (git-ignored) old 2D demo game, sprite packs, unreferenced assets
@@ -326,12 +328,17 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 
 ### The ASCII renderer (`ascii/`)
 
-Pick `libascii.so` at the renderer prompt. Best in a 24-bit color terminal
+Pick `libascii.so` (`libascii.dll`) at the renderer prompt. Best in a 24-bit color terminal
 (`COLORTERM=truecolor`, set by GNOME Terminal, Konsole, kitty, Alacritty,
 WezTerm...): the colors are printed exactly, through escape sequences
 written directly. Otherwise ncurses prints them in the 256-color palette
 (`TERM=xterm-256color`), or in the default colors below that. Bigger
 terminal = more cells = finer picture, and slower.
+
+On Windows (`libascii.dll`), no ncurses: the console itself, in Windows
+Terminal, cmd or PowerShell (Windows 10 1809 or later), always in 24-bit
+colors. Not in mintty (MSYS2, Git Bash): it gives pipes, not a console.
+The keyboard and mouse are better there, see below.
 
 - **Image**: each cell is 2 x 4 samples (cells are about twice as tall as
   wide, so samples are square). Planes, Cuboids and Sphere3Ds are ray
@@ -365,7 +372,9 @@ terminal = more cells = finer picture, and slower.
   don't work. Keys are mapped back to physical positions on AZERTY:
   `SOLYPENGINE_KEYBOARD=azerty|qwerty`, else the system layout
   (`XKB_DEFAULT_LAYOUT`, or `XKBLAYOUT` in `/etc/vconsole.conf`, set by
-  `localectl`), else `LANG`.
+  `localectl`), else `LANG`. On Windows, the console reports releases and
+  scan codes: keys are held until released, several at once, at their
+  physical position on any layout (plus Shift, Ctrl, Alt and the keypad).
 - **Mouse**: clicks and motion in cells, scaled to `WindowInfo` pixels. The
   cursor can't be locked, and isn't reported once it leaves the terminal.
   While `cursor_mode` is Locked, the outer 8 % of the window on each side
@@ -374,7 +383,8 @@ terminal = more cells = finer picture, and slower.
   pointer coming back in elsewhere doesn't snap the view.
 - **Output**: stdout goes to `./renderers/ascii.log` while the terminal is
   in use (the Debug profiler table ends up there). Ctrl+C quits cleanly; if
-  the engine crashes instead, `reset` restores the terminal.
+  the engine crashes instead, `reset` restores the terminal (on Windows,
+  close the tab).
 
 ### Adding a game
 
