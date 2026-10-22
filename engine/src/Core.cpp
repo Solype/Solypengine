@@ -66,6 +66,13 @@ extern "C" void on_interrupt(int)
 // trying to catch up, which would make the next frame even longer.
 constexpr int kMaxTicksPerFrame = 5;
 
+// What game and renderer plugins are built as on this platform.
+#ifdef _WIN32
+constexpr char const *kLibraryExtension = ".dll";
+#else
+constexpr char const *kLibraryExtension = ".so";
+#endif
+
 }
 
 Core::Core(bool headless)
@@ -103,7 +110,7 @@ std::vector<std::string> Core::scan_for_libraries(std::string const& dir)
         list.open(dir, false);
         while (list.isGood()) {
             std::string entry = list.get();
-            if (entry.ends_with(".so"))
+            if (entry.ends_with(kLibraryExtension))
                 found.push_back(entry);
         }
     } catch (IDirectoryLister::OpenFailureException const&) {

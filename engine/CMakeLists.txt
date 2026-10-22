@@ -21,14 +21,19 @@ PUBLIC
 # directory is simplest) to test real frame times or to ship, at the cost
 # of losing ASan's use-after-free/overflow detection for that build.
 target_compile_options(
-  engine PRIVATE -g $<$<CONFIG:Debug>:-fsanitize=address>
+  engine PRIVATE -g ${SOLYPENGINE_ASAN}
 )
-# -rdynamic: export the engine's own symbols so game/renderer .so plugins
-# loaded via dlopen (bullethell, graphics) can resolve references to
-# engine-side code (e.g. renderer::Color's static members) at load time.
-target_link_options(
-  engine PRIVATE -rdynamic $<$<CONFIG:Debug>:-fsanitize=address>
-)
+target_link_options(engine PRIVATE ${SOLYPENGINE_ASAN})
+# Export the engine's own symbols so game/renderer plugins (bullethell,
+# graphics, ascii) can resolve references to engine-side code (e.g.
+# renderer::Color's static members): -rdynamic on Linux, where they are
+# resolved at dlopen time. A Windows DLL must resolve them when it is
+# linked instead, against the import library of solypengine.exe (see
+# game_headers below).
+set_target_properties(engine PROPERTIES ENABLE_EXPORTS ON)
+if(WIN32)
+  target_link_options(engine PRIVATE -Wl,--export-all-symbols)
+endif()
 
 target_link_libraries(engine
     PUBLIC
@@ -55,6 +60,9 @@ target_include_directories(game_headers
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/graphics
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/ecs
 )
+if(WIN32)
+  target_link_libraries(game_headers INTERFACE engine)
+endif()
 
 
 # Headless tests of the 3D physics core (no window, no ECS, no plugin):
@@ -73,11 +81,11 @@ target_link_libraries(physics3d_tests PRIVATE glm)
 target_compile_features(physics3d_tests PRIVATE cxx_std_20)
 target_compile_options(
   physics3d_tests
-  PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>
+  PRIVATE ${SOLYPENGINE_ASAN}
 )
 target_link_options(
   physics3d_tests
-  PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>
+  PRIVATE ${SOLYPENGINE_ASAN}
 )
 add_test(NAME physics3d COMMAND physics3d_tests)
 
@@ -91,6 +99,6 @@ add_executable(ecs_tests
 target_include_directories(ecs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
 target_link_libraries(ecs_tests PRIVATE glm)
 target_compile_features(ecs_tests PRIVATE cxx_std_20)
-target_compile_options(ecs_tests PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>)
-target_link_options(ecs_tests PRIVATE $<$<CONFIG:Debug>:-fsanitize=address>)
+target_compile_options(ecs_tests PRIVATE ${SOLYPENGINE_ASAN})
+target_link_options(ecs_tests PRIVATE ${SOLYPENGINE_ASAN})
 add_test(NAME ecs COMMAND ecs_tests)

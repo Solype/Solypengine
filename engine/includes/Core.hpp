@@ -36,7 +36,8 @@ class Core
         // cleared (`first_of_frame`).
         void end_tick(bool first_of_frame);
 
-        // Scans `dir` for .so files, returning their bare filenames.
+        // Scans `dir` for plugin libraries (.so, .dll on Windows), returning
+        // their bare filenames.
         static std::vector<std::string> scan_for_libraries(std::string const& dir);
 
         // Picks one entry from `options`, prompting the user (numbered menu
