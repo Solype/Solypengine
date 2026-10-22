@@ -46,6 +46,14 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release")
 
+# AddressSanitizer flags for the engine and its tests, Debug only. Not on
+# Windows: MinGW's GCC ships no ASan runtime.
+if(WIN32)
+    set(SOLYPENGINE_ASAN "")
+else()
+    set(SOLYPENGINE_ASAN $<$<CONFIG:Debug>:-fsanitize=address>)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

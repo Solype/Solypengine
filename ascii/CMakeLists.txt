@@ -2,6 +2,12 @@
 # no raylib, no window, no GPU. Needs the wide-character ncurses (the
 # HUD's text is UTF-8); skipped with a message when it isn't installed
 # (Fedora: ncurses-devel, Debian/Ubuntu: libncurses-dev).
+# Not on Windows yet: Terminal takes the tty over the POSIX way (dup of
+# stdout, SIGINT, xterm mouse tracking), never tried on a Windows console.
+if(WIN32)
+    message(STATUS "Windows: the ASCII renderer is not built")
+    return()
+endif()
 set(CURSES_NEED_WIDE TRUE)
 find_package(Curses)
 if(NOT CURSES_FOUND)

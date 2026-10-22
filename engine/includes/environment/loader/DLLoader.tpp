@@ -6,7 +6,6 @@
 */
 
 #include "DLLoader.hpp"
-#include <dlfcn.h>
 #include <functional>
 
 template<typename T>
@@ -23,7 +22,7 @@ template<typename T>
 void DLLdr::DLLoader<T>::close(void)
 {
     if (m_lib != nullptr) {
-        dlclose(m_lib);
+        detail::close_library(m_lib);
         m_lib = nullptr;
     }
 }
@@ -32,9 +31,8 @@ template<typename T>
 void DLLdr::DLLoader<T>::open(const std::string &filename)
 {
     close();
-    m_lib = dlopen(filename.c_str(), RTLD_LAZY);
+    m_lib = detail::open_library(filename);
     if (m_lib == NULL) {
-        std::cerr << dlerror() << std::endl;
         throw DLLdr::DLLoaderException(DLLdr::LibNotOpened);
     }
 }
@@ -42,7 +40,7 @@ void DLLdr::DLLoader<T>::open(const std::string &filename)
 template<typename T>
 std::unique_ptr<T> DLLdr::DLLoader<T>::getSym(std::string const &name)
 {
-    void *sym = dlsym(m_lib, name.c_str());
+    void *sym = detail::find_symbol(m_lib, name);
 
     if (sym == nullptr) {
         throw DLLdr::DLLoaderException(DLLdr::SymNotFound);

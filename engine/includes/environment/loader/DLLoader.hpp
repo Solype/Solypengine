@@ -14,6 +14,15 @@
 
 namespace DLLdr {
 
+    // The platform's shared library calls (dlopen or LoadLibrary), in
+    // DLLoader.cpp so <windows.h> stays out of every header. open_library
+    // prints the reason and returns nullptr on failure.
+    namespace detail {
+        void *open_library(std::string const &filename);
+        void close_library(void *lib);
+        void *find_symbol(void *lib, std::string const &name);
+    }
+
     template<typename T>
     class DLLoader {
         public:

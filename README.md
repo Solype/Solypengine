@@ -3,9 +3,10 @@
 Little game engine to see if I can do more than the shitty engine I had to do in 3rd year.
 
 A C++20 engine built around a parallel ECS, with the renderer and the game
-both loaded at runtime as plugins (`.so`). The showcase game, **bullethell**,
-is a third-person arena shooter: animated robots drop from the sky, crates
-topple, everything runs on the engine's own 3D rigid-body physics.
+both loaded at runtime as plugins (`.so`, `.dll` on Windows). The showcase
+game, **bullethell**, is a third-person arena shooter: animated robots drop
+from the sky, crates topple, everything runs on the engine's own 3D
+rigid-body physics.
 
 > This README is also the working reference for the codebase (architecture,
 > conventions, pitfalls). Keep it up to date when one of those changes.
@@ -19,8 +20,8 @@ topple, everything runs on the engine's own 3D rigid-body physics.
   layers `Game` systems into parallel batches from the components they
   declare.
 - **Plugin architecture**: the engine executable knows nothing about raylib
-  or the game. It scans `./renderers` and `./games`, `dlopen`s them and calls
-  their `extern "C" starter()`.
+  or the game. It scans `./renderers` and `./games`, `dlopen`s (or
+  `LoadLibrary`s) them and calls their `extern "C" starter()`.
 - **3D rendering** (raylib backend): glTF/OBJ/IQM models, GPU skinning with
   merged meshes and precomputed poses, up to 8 dynamic lights (ambient,
   directional, point, spot), Blinn-Phong, shadow mapping with PCF, distance
@@ -82,8 +83,14 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   `./renderers/libgraphics.so` (and `shaders/`), `./renderers/libascii.so`,
   `./games/libbullethell.so` (with `Robot.glb` and `shaders/`). All of them
   are git-ignored.
-- Windows is **not supported yet**. `build.bat` (MinGW) is outdated; see the
-  "Compatibilité Windows" section of `TODO.md`.
+- **Windows**: MinGW-w64 only (for example MSYS2's
+  `mingw-w64-x86_64-toolchain` and `cmake`). `build.bat` takes the same
+  modes as `build.sh`, with the same directories, and gives
+  `solypengine.exe`, `libgraphics.dll` and `libbullethell.dll` at the same
+  places. Run `solypengine.exe` from the repo root, with MinGW's `bin` on
+  `PATH` (`libstdc++-6.dll`...). Differences: no ASan in Debug, no ASCII
+  renderer, and no MSVC (the plugins link against `solypengine.exe`'s
+  import library, which needs GNU ld's auto-import for the engine's data).
 
 ### Tests
 
@@ -150,8 +157,8 @@ TODO.md       (git-ignored) personal roadmap, in French
 
 ### Startup (`engine/src/Core.cpp`)
 
-1. Scan `./renderers` and `./games` for `.so` files. If there are several,
-   pick one through a numbered prompt on stdin.
+1. Scan `./renderers` and `./games` for `.so` files (`.dll` on Windows). If
+   there are several, pick one through a numbered prompt on stdin.
 2. Load the renderer (fatal if there is none), unless `--headless`.
 3. Register native components, resources (`WindowInfo`, `Environment`,
    `EngineState`, `ButtonInput`s, `AssetStore`, `SpatialGrid`,
@@ -398,8 +405,8 @@ next lever.
 
 Highlights (details in `TODO.md`): finishing 3D (instancing, cascaded
 shadows, more lights, capsules/CCD), polishing the bullethell showcase
-(particles, sound, waves), Windows support, then networking (authoritative
-UDP server as an `INetwork` plugin).
+(particles, sound, waves), then networking (authoritative UDP server as an
+`INetwork` plugin).
 
 ## License
 
