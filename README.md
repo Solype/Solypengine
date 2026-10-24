@@ -70,6 +70,11 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   tells the game, from `on_init` on. Ctrl+C stops it cleanly (Shutdown
   systems run). This is what a dedicated server will run.
 
+- `--renderer=<name>` and `--game=<name>` pick a plugin without the
+  prompt, by file name or bare name (`--renderer=graphics` for
+  `libgraphics.so`/`.dll`). Without them, when stdin has no input (no
+  console), the first plugin found is used instead of prompting.
+
 - `-DSOLYPENGINE_GRAPHICS=OFF` builds **without the graphics library**:
   raylib is neither downloaded nor compiled, and the raylib renderer plugin
   is skipped. You get the engine, the games, the tests and the ASCII
@@ -85,11 +90,15 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   `./games/libbullethell.so` (with `Robot.glb` and `shaders/`). All of them
   are git-ignored.
 - **Windows**: MinGW-w64 only (for example MSYS2's
-  `mingw-w64-x86_64-toolchain` and `cmake`). `build.bat` takes the same
-  modes as `build.sh`, with the same directories, and gives
+  `mingw-w64-x86_64-toolchain` and `cmake`, or WinLibs, which ships both:
+  `winget install BrechtSanders.WinLibs.POSIX.UCRT`). `build.bat` takes the
+  same modes as `build.sh`, with the same directories, works from any
+  directory and says which tool is missing from `PATH`. It gives
   `solypengine.exe`, `libgraphics.dll`, `libascii.dll` and
-  `libbullethell.dll` at the same places. Run `solypengine.exe` from the
-  repo root, with MinGW's `bin` on `PATH` (`libstdc++-6.dll`...).
+  `libbullethell.dll` at the same places. `run.bat` starts the engine with
+  the raylib renderer (arguments replace that default, e.g.
+  `run.bat --headless`), or run `solypengine.exe` from the repo root, with
+  MinGW's `bin` on `PATH` (`libstdc++-6.dll`...).
   Differences: no ASan in Debug, the ASCII renderer needs no ncurses (see
   below), and no MSVC (the plugins link against `solypengine.exe`'s import
   library, which needs GNU ld's auto-import for the engine's data).

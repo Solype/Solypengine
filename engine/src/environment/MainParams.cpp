@@ -35,6 +35,17 @@ bool MainParams::has_flag(std::string const &flag) const
     return std::find(av.begin() + (av.empty() ? 0 : 1), av.end(), flag) != av.end();
 }
 
+std::string MainParams::get_option(std::string const &name) const
+{
+    std::string const prefix = name + "=";
+
+    for (size_t i = 1; i < av.size(); ++i) {
+        if (av[i].starts_with(prefix))
+            return av[i].substr(prefix.size());
+    }
+    return std::string();
+}
+
 std::string MainParams::get_env_variable(std::string const &key) const
 {
     auto it = env_map.find(key);
