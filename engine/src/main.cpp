@@ -27,6 +27,10 @@ int main(int ac, char **av, char **env)
     MainParams params(ac, av, env);
     // --headless: no renderer, no window — the simulation alone, at
     // EngineState::fixed_delta_time (a dedicated server).
-    Core app(params.has_flag("--headless"));
+    // --renderer=<name> / --game=<name>: pick a plugin without the prompt
+    // (needed when stdin is not a console), e.g. --renderer=graphics.
+    Core app(params.has_flag("--headless"),
+        params.get_option("--renderer"),
+        params.get_option("--game"));
     app.run();
 }

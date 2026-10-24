@@ -4,6 +4,27 @@ rem mingw-w64-x86_64-toolchain and cmake on PATH). Same modes and build
 rem directories; no ASan on Windows, so Debug and test only differ from
 rem Release by -O0 and the asserts.
 setlocal
+rem Build directories and outputs are relative to the repo root, whatever
+rem directory this is called from.
+cd /d "%~dp0"
+
+rem Fail early with a hint instead of a cryptic CMake error.
+where cmake >nul 2>&1
+if errorlevel 1 (
+    echo cmake not found on PATH: install MinGW-w64 ^(MSYS2 or WinLibs, both ship cmake^) and add its bin directory to PATH. 1>&2
+    exit /b 1
+)
+where g++ >nul 2>&1
+if errorlevel 1 (
+    echo g++ not found on PATH: install MinGW-w64 ^(MSYS2 or WinLibs^) and add its bin directory to PATH. MSVC is not supported. 1>&2
+    exit /b 1
+)
+where mingw32-make >nul 2>&1
+if errorlevel 1 (
+    echo mingw32-make not found on PATH: it ships with MinGW-w64, add its bin directory to PATH. 1>&2
+    exit /b 1
+)
+
 set mode=%1
 if "%mode%"=="" set mode=debug
 

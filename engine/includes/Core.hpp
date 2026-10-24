@@ -12,7 +12,9 @@ class Core
 {
     public:
         // headless: run without a renderer (see EngineState::headless).
-        explicit Core(bool headless = false);
+        // renderer/game: plugins to load without prompting, by file name
+        // ("libgraphics.dll") or bare name ("graphics"); "" to prompt.
+        explicit Core(bool headless = false, std::string renderer = "", std::string game = "");
         void register_native_systems();
         void register_native_components();
         void register_native_resources();
@@ -40,13 +42,18 @@ class Core
         // their bare filenames.
         static std::vector<std::string> scan_for_libraries(std::string const& dir);
 
-        // Picks one entry from `options`, prompting the user (numbered menu
-        // on stdin) if there is more than one. Returns "" if options is empty.
-        static std::string select_library(std::vector<std::string> const& options, std::string const& kind);
+        // Picks one entry from `options`: `requested` if it names one,
+        // otherwise prompts the user (numbered menu on stdin) if there is
+        // more than one, falling back to the first when stdin has no more
+        // input. Returns "" if options is empty.
+        static std::string select_library(std::vector<std::string> const& options, std::string const& kind,
+            std::string const& requested);
 
         // ----------- GLOB ----------- //
         std::vector<std::string> _available_library;
         std::vector<std::string> _available_renderers;
+        std::string _requested_renderer;
+        std::string _requested_game;
 
         // ----------- GAME ----------- //
         // _game_loader/_renderer_loader must outlive _game, _reg and

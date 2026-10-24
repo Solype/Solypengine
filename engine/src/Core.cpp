@@ -46,6 +46,7 @@
 #include <chrono>
 #include <csignal>
 #include <thread>
+#include <utility>
 
 using Clock = std::chrono::steady_clock;
 
@@ -75,8 +76,10 @@ constexpr char const *kLibraryExtension = ".so";
 
 }
 
-Core::Core(bool headless)
-    : _headless(headless)
+Core::Core(bool headless, std::string renderer, std::string game)
+    : _requested_renderer(std::move(renderer))
+    , _requested_game(std::move(game))
+    , _headless(headless)
 {
     _available_library = scan_for_libraries("./games");
     if (!_headless)
@@ -119,10 +122,20 @@ std::vector<std::string> Core::scan_for_libraries(std::string const& dir)
     return found;
 }
 
-std::string Core::select_library(std::vector<std::string> const& options, std::string const& kind)
+std::string Core::select_library(std::vector<std::string> const& options, std::string const& kind,
+    std::string const& requested)
 {
     if (options.empty())
         return "";
+
+    if (!requested.empty()) {
+        for (auto const& option : options) {
+            if (option == requested || option == requested + kLibraryExtension
+                || option == "lib" + requested + kLibraryExtension)
+                return option;
+        }
+        fprintf(stderr, "No %s named '%s', ignoring it.\n", kind.c_str(), requested.c_str());
+    }
 
     if (options.size() == 1)
         return options.front();
@@ -137,6 +150,13 @@ std::string Core::select_library(std::vector<std::string> const& options, std::s
         printf("Select a %s [1-%zu]: ", kind.c_str(), options.size());
         fflush(stdout);
         if (!(std::cin >> choice)) {
+            // No console (stdin closed or empty): asking again would loop
+            // forever.
+            if (std::cin.eof()) {
+                printf("\nNo input on stdin, using %s %s (--%s=<name> to choose)\n",
+                    kind.c_str(), options.front().c_str(), kind.c_str());
+                return options.front();
+            }
             std::cin.clear();
             std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
             choice = 0;
@@ -264,7 +284,7 @@ void Core::register_native_systems()
 
 void Core::load_renderer()
 {
-    std::string chosen = select_library(_available_renderers, "renderer");
+    std::string chosen = select_library(_available_renderers, "renderer", _requested_renderer);
 
     if (chosen.empty()) {
         fprintf(stderr, "Fatal: no renderer found in ./renderers, cannot continue.\n");
@@ -283,7 +303,7 @@ void Core::load_renderer()
 
 void Core::load_game()
 {
-    std::string chosen = select_library(_available_library, "game");
+    std::string chosen = select_library(_available_library, "game", _requested_game);
 
     if (chosen.empty())
         return;
