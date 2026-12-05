@@ -1,6 +1,8 @@
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <string>
 #include <unordered_set>
 #include <typeindex>
 #include <vector>
@@ -48,7 +50,31 @@ public:
     template<typename T>
     std::optional<SystemId> find_system();
 
-    void build_dependencies();
+    // Lays Game systems out in parallel layers. Can be called again after
+    // systems were added or removed: it starts over from the explicit
+    // depends_on() each time. `verbose` prints the layers.
+    void build_dependencies(bool verbose = true);
+
+    // Systems added from now on belong to `owner` ("" = nobody, the
+    // engine's own), see registry::begin_owner.
+    void set_owner(std::string owner);
+
+    // The remove_* functions destroy the systems they match and drop them
+    // from the other systems' dependencies. They return the systems'
+    // former addresses, only good as keys now. Call build_dependencies()
+    // before the next run (registry's unload_* functions do all of it). A
+    // SystemId of a removed system dangles.
+
+    // Every system added for `owner`.
+    std::vector<ISystem const*> remove_systems_of(std::string const& owner);
+    // Every system declaring `component` (in its BaseSystem Components<>).
+    // Each one is named on stderr: this one is usually a side effect.
+    std::vector<ISystem const*> remove_systems_using(std::type_index component);
+    // Every system of type T (or derived from it).
+    template<typename T>
+    std::vector<ISystem const*> remove_systems_of_type();
+    // That one system; nothing if it isn't (or no longer) registered.
+    std::vector<ISystem const*> remove_system(SystemId const& id);
 
 private:
     friend class SystemId;
@@ -68,7 +94,11 @@ private:
         std::vector<NodeRef> auto_depends_on;
         std::vector<NodeRef> relying;    // next (system ou group)
         std::unordered_set<std::type_index> components_needed;
+        std::string owner;
     };
+
+    // What every remove_* function does, for the systems `matches` picks.
+    std::vector<ISystem const*> remove_systems_if(std::function<bool(ISystem*, SystemInfo const&)> const& matches);
 
     // --- internal operations used by SystemId ---
     void add_dependency(NodeRef self, NodeRef other);
@@ -108,6 +138,7 @@ private:
     std::vector<NodeRef> _independant_elems;
     std::vector<system> _all_systems;
     std::unordered_map<ISystem*, SystemInfo> _system_info;
+    std::string _owner;
     bool _dirty = true;
 };
 

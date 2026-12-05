@@ -23,6 +23,13 @@ namespace DLLdr {
         void *find_symbol(void *lib, std::string const &name);
     }
 
+    // Lets libraries loaded from now on find the libraries they link
+    // against in `dir` too (plugins linking other plugins, games linking
+    // plugins). Windows only: SetDllDirectory, which keeps PATH (MinGW's
+    // runtime DLLs) in the search. Elsewhere a no-op, the libraries carry
+    // their own RPATH ($ORIGIN, see plugins/CMakeLists.txt).
+    void add_search_directory(std::string const &dir);
+
     template<typename T>
     class DLLoader {
         public:

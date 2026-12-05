@@ -72,6 +72,12 @@ void SystemProfiler::record_system(ISystem const& system, SystemCategory categor
     ++stat.calls;
 }
 
+void SystemProfiler::forget(ISystem const* system)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _systems.erase(system);
+}
+
 void SystemProfiler::record_phase(Phase phase, Clock::duration duration)
 {
     if (!active())
