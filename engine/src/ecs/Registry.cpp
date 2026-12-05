@@ -72,8 +72,17 @@ void ecs::registry::run_startup_systems()
     command.flush();
 }
 
+void ecs::registry::run_startup_systems(std::string const& owner)
+{
+    SystemContext syscon(*this);
+    Command command(*this);
+
+    _runner.run_sequential(ecs::SystemCategory::Startup, 0.f, syscon, command, &owner);
+    command.flush();
+}
+
 void ecs::registry::run_phase(SystemCategory category, float delta_time, SystemProfiler::Phase phase,
-                              std::vector<std::function<void()>> const *resetters)
+                              resetters_t const *resetters)
 {
     SystemContext syscon(*this);
     Command command(*this);
@@ -129,10 +138,98 @@ void ecs::registry::run_systems(float delta_time)
     run_graphics_systems(delta_time);
 }
 
-void ecs::registry::reset_events(std::vector<std::function<void()>> const& resetters)
+void ecs::registry::reset_events(resetters_t const& resetters)
 {
-    for (auto& reset : resetters)
+    for (auto& [type, reset] : resetters)
         reset();
+}
+
+void ecs::registry::begin_owner(std::string name)
+{
+    _owner = std::move(name);
+    _systems.set_owner(_owner);
+}
+
+void ecs::registry::end_owner()
+{
+    begin_owner("");
+}
+
+void ecs::registry::record_owned(std::vector<OwnedType> Owned::*kind, std::type_index type, std::size_t slot)
+{
+    if (kind == &Owned::resources)
+        for (auto& [owner, owned] : _owned)
+            std::erase_if(owned.resources, [&](OwnedType const& t) { return t.type == type; });
+    if (!_owner.empty())
+        (_owned[_owner].*kind).push_back(OwnedType{ type, slot });
+}
+
+void ecs::registry::unload_owner(std::string const& owner)
+{
+    // Systems first: they're what reads everything else.
+    auto removed = _systems.remove_systems_of(owner);
+
+    if (auto it = _owned.find(owner); it != _owned.end()) {
+        // Out of the map first: remove_component_type edits it.
+        Owned const owned = std::move(it->second);
+        _owned.erase(it);
+
+        for (auto const& event : owned.events) {
+            set_slot(_event_slots, event.slot, nullptr);
+            _tick_event_resetters.erase(event.type);
+            _frame_event_resetters.erase(event.type);
+            _events.erase(event.type);
+        }
+        for (auto const& resource : owned.resources) {
+            set_slot(_resource_slots, resource.slot, nullptr);
+            _resources.erase(resource.type);
+        }
+        // Takes along the other owners' systems using them (a game kept
+        // running without a plugin, say).
+        for (auto const& component : owned.components) {
+            auto const users = remove_component_type(component.type, component.slot);
+            removed.insert(removed.end(), users.begin(), users.end());
+        }
+    }
+    systems_removed(removed);
+}
+
+bool ecs::registry::unload_system(SystemManager::SystemId const& id)
+{
+    auto const removed = _systems.remove_system(id);
+    systems_removed(removed);
+    return !removed.empty();
+}
+
+std::vector<ecs::ISystem const*> ecs::registry::remove_component_type(std::type_index type, std::size_t slot)
+{
+    auto removed = _systems.remove_systems_using(type);
+
+    set_slot(_component_slots, slot, nullptr);
+    _destructors.erase(type);
+    _components_arrays.erase(type);
+    // Nobody's anymore: if it's registered again, it's the new owner's.
+    for (auto& [owner, owned] : _owned)
+        std::erase_if(owned.components, [&](OwnedType const& t) { return t.type == type; });
+    return removed;
+}
+
+void ecs::registry::systems_removed(std::vector<ISystem const*> const& removed)
+{
+    if (removed.empty())
+        return;
+    for (auto const* sys : removed)
+        _profiler.forget(sys);
+    _systems.build_dependencies(false);
+}
+
+void ecs::registry::delete_all_entities()
+{
+    for (std::size_t id = 0; id < _total_entity_count; ++id) {
+        entity const e = entity_from_index(id);
+        if (is_entity_valid(e))
+            delete_entity(e);
+    }
 }
 
 void ecs::registry::run_shutdown_systems()

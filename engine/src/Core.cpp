@@ -7,10 +7,6 @@
 #include "systems/Tick.hpp"
 #include "environment/directorylister/SafeDirectoryLister.hpp"
 
-#include "systems/CollisionSystem.hpp"
-#include "systems/GravitySystem.hpp"
-#include "systems/MovementSystem.hpp"
-#include "systems/PhysicsSystem3D.hpp"
 #include "systems/PlayerInputSystem.hpp"
 #include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
@@ -28,18 +24,12 @@
 #include "input/MouseButton.hpp"
 #include "input/InputBindings.hpp"
 #include "input/PlayerInput.hpp"
-#include "components/Collider2D.hpp"
-#include "physics/CollisionEvent.hpp"
-#include "components/Velocity.hpp"
-#include "components/RigidBody.hpp"
-#include "components/Collider3D.hpp"
-#include "components/RigidBody3D.hpp"
-#include "physics/Contact3DEvent.hpp"
-#include "physics/PhysicsWorld3D.hpp"
-#include "spatialgrid/SpatialGrid.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -73,6 +63,28 @@ constexpr char const *kLibraryExtension = ".dll";
 #else
 constexpr char const *kLibraryExtension = ".so";
 #endif
+
+// A plugin's name, from its file: libstats.so -> stats (its CMake target).
+std::string plugin_name(std::string file)
+{
+    file.resize(file.size() - std::strlen(kLibraryExtension));
+    if (file.starts_with("lib"))
+        file.erase(0, 3);
+    return file;
+}
+
+// Who registered what (registry::begin_owner), for unloading.
+std::string plugin_owner(std::string const& name)
+{
+    return "plugin:" + name;
+}
+
+constexpr char const *kGameOwner = "game";
+
+bool contains(std::vector<std::string> const& names, std::string const& name)
+{
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
 
 }
 
@@ -188,12 +200,6 @@ void Core::register_native_components()
     _reg.register_component<components3d::Material>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
-    _reg.register_component<physics::Collider2D>();
-    _reg.register_component<physics::Velocity>();
-    _reg.register_component<physics::RigidBody>();
-    _reg.register_component<physics::Airborne>();
-    _reg.register_component<physics::Collider3D>();
-    _reg.register_component<physics::RigidBody3D>();
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
 }
@@ -206,15 +212,6 @@ void Core::register_native_resources()
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
     _reg.emplace_resource<assets::AssetStore>();
-    // Shared broad-phase spatial index: MovementSystem rebuilds it every
-    // frame, CollisionSystem (and anything else that declares it) can read
-    // the same one instead of computing its own. See
-    // spatialgrid/SpatialGrid.hpp.
-    _reg.emplace_resource<physics::SpatialGrid>();
-    _reg.emplace_resource<physics::CollisionStats>();
-    // The 3D physics world (settings, stats, raycast/overlap queries),
-    // stepped by PhysicsSystem3D.
-    _reg.emplace_resource<physics::PhysicsWorld3D>();
 }
 
 void Core::register_native_events()
@@ -224,9 +221,6 @@ void Core::register_native_events()
     _reg.register_event<input::KeyEvent>(ecs::EventScope::Frame);
     _reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
     _reg.register_event<input::MouseButtonEvent>(ecs::EventScope::Frame);
-    _reg.register_event<physics::CollisionEvent>();
-    _reg.register_event<physics::LandedEvent>();
-    _reg.register_event<physics::Contact3DEvent>();
 }
 
 void Core::register_native_systems()
@@ -246,34 +240,9 @@ void Core::register_native_systems()
     // fills ButtonInput and the cursor events this one reads.
     _reg.systems().add_system(std::make_unique<PlayerInputSystem>());
 
-    auto movement_id = _reg.systems().add_system(std::make_unique<MovementSystem>());
-    auto transform_id = _reg.systems().add_system(std::make_unique<TransformSystem>());
-    // Explicit dependency, same reasoning as collision_id below:
-    // component-conflict layering alone doesn't guarantee TransformSystem
-    // runs after MovementSystem within the same layer-selection pass, and
-    // it needs this frame's up-to-date Transform (moved by velocity), not
-    // last frame's.
-    transform_id.depends_on(movement_id);
-
-    // Explicit dependency: component-conflict layering alone doesn't
-    // guarantee CollisionSystem runs after TransformSystem within the
-    // same layer-selection pass, and it needs this frame's up-to-date
-    // GlobalTransform, not last frame's.
-    auto collision_id = _reg.systems().add_system(std::make_unique<CollisionSystem>());
-    collision_id.depends_on(transform_id);
-
-    // Before TransformSystem, same reason as MovementSystem: it changes
-    // Transform (altitude), and this frame's GlobalTransform should
-    // reflect it.
-    auto gravity_id = _reg.systems().add_system(std::make_unique<GravitySystem>());
-    transform_id.depends_on(gravity_id);
-
-    // Same as gravity (moves Transform, so before TransformSystem), and
-    // after GravitySystem: that one replace()s this frame's LandedEvent
-    // queue, this one appends to it.
-    auto physics3d_id = _reg.systems().add_system(std::make_unique<PhysicsSystem3D>());
-    physics3d_id.depends_on(gravity_id);
-    transform_id.depends_on(physics3d_id);
+    // The physics plugin (plugins/physics) orders its systems around this
+    // one: what moves Transform before it, what reads GlobalTransform after.
+    _reg.systems().add_system(std::make_unique<TransformSystem>());
 
     // No explicit ordering needed relative to rendering: this is Game
     // category, RaylibRenderSystem is Graphics, and Graphics only starts
@@ -301,21 +270,221 @@ void Core::load_renderer()
     }
 }
 
+void Core::load_plugins()
+{
+    // Before opening any plugin or game: they may link against plugins.
+    DLLdr::add_search_directory("./plugins");
+
+    for (auto const& file : scan_for_libraries("./plugins"))
+        load_plugin(plugin_name(file));
+}
+
+bool Core::load_plugin(std::string const& name)
+{
+    if (contains(_plugin_names, name))
+        return true;
+    if (contains(_plugins_loading, name)) {
+        fprintf(stderr, "Plugin '%s' is part of a dependency cycle\n", name.c_str());
+        return false;
+    }
+
+    auto const files = scan_for_libraries("./plugins");
+    auto const file = std::find_if(files.begin(), files.end(),
+        [&](std::string const& f) { return plugin_name(f) == name; });
+    if (file == files.end()) {
+        fprintf(stderr, "Plugin '%s' isn't in ./plugins\n", name.c_str());
+        return false;
+    }
+
+    // `loader` before `plugin`: on failure, the object is destroyed before
+    // its code is unmapped.
+    auto loader = std::make_unique<DLLdr::DLLoader<PluginInterface>>();
+    std::unique_ptr<PluginInterface> plugin;
+    try {
+        loader->open("./plugins/" + *file);
+        plugin = loader->getSym("starter");
+    } catch (DLLdr::DLLoaderException const& e) {
+        fprintf(stderr, "Plugin '%s' not loaded: %s\n", file->c_str(), e.what());
+        return false;
+    }
+
+    // Depth first: its dependencies are initialized right before it.
+    _plugins_loading.push_back(name);
+    for (auto const& dependency : plugin->dependencies) {
+        if (!load_plugin(dependency)) {
+            fprintf(stderr, "Plugin '%s' not initialized: its dependency '%s' wasn't\n", name.c_str(),
+                dependency.c_str());
+            std::erase(_plugins_loading, name);
+            return false;
+        }
+    }
+    std::erase(_plugins_loading, name);
+
+    _reg.begin_owner(plugin_owner(name));
+    plugin->on_init(_reg);
+    _reg.end_owner();
+    printf("Loaded plugin: %s\n", name.c_str());
+    _plugin_names.push_back(name);
+    _plugins.push_back(std::move(plugin));
+    _plugin_loaders.push_back(std::move(loader));
+    _owners_loaded.push_back(plugin_owner(name));
+    return true;
+}
+
 void Core::load_game()
 {
     std::string chosen = select_library(_available_library, "game", _requested_game);
 
-    if (chosen.empty())
+    if (!chosen.empty())
+        open_game(chosen);
+}
+
+bool Core::open_game(std::string const& file)
+{
+    _game_file = file;
+    try {
+        _game_loader.open("./games/" + file);
+        _game = _game_loader.getSym("starter");
+    } catch (DLLdr::DLLoaderException const& e) {
+        printf("Failed to load game '%s': %s\n", file.c_str(), e.what());
+        return false;
+    }
+    for (auto const& required : _game->plugins) {
+        if (!load_plugin(required)) {
+            printf("Failed to load game '%s': plugin '%s' isn't loaded\n", file.c_str(), required.c_str());
+            _game.reset();
+            _game_loader.close();
+            return false;
+        }
+    }
+    printf("Loaded game: %s\n", _game->name.c_str());
+    _reg.begin_owner(kGameOwner);
+    _game->on_init(_reg);
+    _reg.end_owner();
+    _owners_loaded.push_back(kGameOwner);
+    return true;
+}
+
+bool Core::reload_game()
+{
+    if (_game_file.empty())
+        return false;
+    unload_game();
+    return open_game(_game_file);
+}
+
+bool Core::reload_plugin(std::string const& name, GameUnload game)
+{
+    if (!contains(_plugin_names, name))
+        return load_plugin(name);
+
+    // What unloading it takes along, to bring it back after: the plugins
+    // depending on it, directly or not (in load order, which puts
+    // dependencies first), and the game.
+    std::vector<std::string> dependents;
+    for (std::size_t i = 0; i < _plugins.size(); ++i) {
+        for (auto const& dependency : _plugins[i]->dependencies) {
+            if (dependency == name || contains(dependents, dependency)) {
+                dependents.push_back(_plugin_names[i]);
+                break;
+            }
+        }
+    }
+    bool const game_listed = _game && contains(_game->plugins, name);
+
+    unload_plugin(name, game);
+    bool const loaded = load_plugin(name);
+    for (auto const& dependent : dependents)
+        load_plugin(dependent);
+    if (game_listed && game == GameUnload::Unload)
+        reload_game();
+    else if (game_listed && loaded && _game)
+        _game->plugins.push_back(name); // Keep took it off
+    return loaded;
+}
+
+void Core::unload_game()
+{
+    if (!_game)
         return;
 
-    try {
-        _game_loader.open("./games/" + chosen);
-        _game = _game_loader.getSym("starter");
-        printf("Loaded game: %s\n", _game->name.c_str());
-        _game->on_init(_reg);
-    } catch (DLLdr::DLLoaderException const& e) {
-        printf("Failed to load game '%s': %s\n", chosen.c_str(), e.what());
+    // Entities first: their components' destructors may be the game's.
+    _reg.delete_all_entities();
+    _reg.unload_owner(kGameOwner);
+    printf("Unloaded game: %s\n", _game->name.c_str());
+    _game.reset();
+    _game_loader.close();
+}
+
+bool Core::unload_plugin(std::string name, GameUnload game)
+{
+    if (!contains(_plugin_names, name))
+        return false;
+
+    if (_game && contains(_game->plugins, name)) {
+        if (game == GameUnload::Unload) {
+            unload_game();
+        } else {
+            printf("Game %s keeps running without plugin %s: its systems using %s's components are removed\n",
+                _game->name.c_str(), name.c_str(), name.c_str());
+            // It doesn't need it anymore.
+            std::erase(_game->plugins, name);
+        }
     }
+    // Its dependents first: they may read what it registered.
+    for (;;) {
+        auto dependent = std::find_if(_plugins.begin(), _plugins.end(),
+            [&](auto const& plugin) { return contains(plugin->dependencies, name); });
+        if (dependent == _plugins.end())
+            break;
+        unload_plugin(_plugin_names[static_cast<std::size_t>(dependent - _plugins.begin())], game);
+    }
+
+    auto const index = std::find(_plugin_names.begin(), _plugin_names.end(), name) - _plugin_names.begin();
+    _reg.unload_owner(plugin_owner(name));
+    // The object, then its code (a library other plugins link against
+    // stays mapped until they're closed too).
+    _plugins.erase(_plugins.begin() + index);
+    _plugin_loaders.erase(_plugin_loaders.begin() + index);
+    _plugin_names.erase(_plugin_names.begin() + index);
+    printf("Unloaded plugin: %s\n", name.c_str());
+    return true;
+}
+
+void Core::process_library_requests()
+{
+    std::vector<ecs::LibraryRequest> requests;
+    {
+        auto state = _reg.resource<ecs::EngineState>();
+        requests.swap(state->library_requests);
+    }
+
+    using Action = ecs::LibraryRequest::Action;
+    for (auto const& request : requests) {
+        GameUnload const game = request.keep_game ? GameUnload::Keep : GameUnload::Unload;
+        bool done = true;
+        switch (request.action) {
+            case Action::LoadPlugin: done = load_plugin(request.plugin); break;
+            case Action::UnloadPlugin: done = unload_plugin(request.plugin, game); break;
+            case Action::ReloadPlugin: done = reload_plugin(request.plugin, game); break;
+            case Action::UnloadGame: unload_game(); break;
+            case Action::ReloadGame: done = reload_game(); break;
+        }
+        if (!done)
+            fprintf(stderr, "Library request on '%s' failed\n", request.plugin.c_str());
+    }
+    if (!requests.empty())
+        finish_loads();
+}
+
+void Core::finish_loads()
+{
+    // Removals already laid the systems out again, not additions.
+    _reg.systems().build_dependencies(false);
+    std::vector<std::string> owners;
+    owners.swap(_owners_loaded);
+    for (auto const& owner : owners)
+        _reg.run_startup_systems(owner);
 }
 
 void Core::end_tick(bool first_of_frame)
@@ -342,6 +511,7 @@ void Core::run()
     register_native_resources();
     register_native_events();
     register_native_systems();
+    load_plugins();
     load_game();
 
     GameTime time;
@@ -350,6 +520,8 @@ void Core::run()
 
     _reg.systems().build_dependencies();
     _reg.run_startup_systems();
+    // Their Startup systems just ran with everyone's.
+    _owners_loaded.clear();
 
     while (!_reg.resource<ecs::EngineState>()->should_stop) {
         time.tick();
@@ -401,6 +573,8 @@ void Core::run()
         }
         _reg.run_update_systems(dt * time_scale);
         _reg.run_graphics_systems(dt * time_scale);
+        // No system running: plugins and the game can come and go.
+        process_library_requests();
 
         // Nothing to draw, so nothing to do until the next tick is due
         // (a window would wait on vsync instead).
@@ -408,4 +582,11 @@ void Core::run()
             std::this_thread::sleep_for(std::chrono::duration<float>(fixed_dt - accumulator));
     }
     _reg.run_shutdown_systems();
+
+    // While their libraries are still loaded: what they registered is
+    // destroyed by their own code. Plugins latest first, each one taking
+    // its dependents along.
+    unload_game();
+    while (!_plugin_names.empty())
+        unload_plugin(_plugin_names.back());
 }

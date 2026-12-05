@@ -32,7 +32,9 @@ public:
     // thread pool. Used for categories that cannot run concurrently or
     // off-thread (e.g. Graphics, which is bound to the thread that owns
     // the rendering context, or Startup, run once before the main loop).
-    void run_sequential(SystemCategory category, float dt, SystemContext& sys_con, Command& command);
+    // `owner`: only that owner's systems (see registry::begin_owner).
+    void run_sequential(SystemCategory category, float dt, SystemContext& sys_con, Command& command,
+        std::string const* owner = nullptr);
 
 private:
     bool is_node_active(SystemManager::NodeRef const& ref) const;

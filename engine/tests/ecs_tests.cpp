@@ -226,6 +226,134 @@ void test_commands_flush_per_tick()
         spawner->seen.size() > 2 ? spawner->seen[2] : 99);
 }
 
+// Counts its runs into a counter that outlives it (an unloaded system is
+// destroyed).
+template<typename Component>
+class CountRuns : public ecs::BaseSystem<ecs::Components<Component>> {
+public:
+    explicit CountRuns(int& runs) : _runs(runs) {}
+    void execute(float, typename CountRuns::Accessor, ecs::Command&) override { ++_runs; }
+
+private:
+    int& _runs;
+};
+
+void test_unload_owner()
+{
+    ecs::registry reg;
+    int engine_before = 0;
+    int engine_after = 0;
+    int owned = 0;
+
+    reg.register_component<Position>();
+    auto before = reg.systems().add_system(std::make_unique<CountRuns<Position>>(engine_before));
+    auto after = reg.systems().add_system(std::make_unique<CountRuns<Position>>(engine_after));
+
+    // A plugin, ordered between two engine systems (like physics around
+    // TransformSystem).
+    reg.begin_owner("plugin");
+    reg.register_component<Health>();
+    reg.emplace_resource<Score>();
+    reg.register_event<Hit>();
+    auto plugin = reg.systems().add_system(std::make_unique<CountRuns<Health>>(owned));
+    plugin.depends_on(before);
+    after.depends_on(plugin);
+    reg.end_owner();
+    // Registered again outside the owner: still the plugin's.
+    reg.register_component<Health>();
+
+    ecs::entity const e = reg.create_entity(Position{ 3.0f }, Health{ 10 });
+    reg.systems().build_dependencies(false);
+    reg.run_tick(0.0f);
+    CHECK(engine_before == 1 && owned == 1 && engine_after == 1, "runs before unload: %d/%d/%d",
+        engine_before, owned, engine_after);
+
+    reg.unload_owner("plugin");
+    reg.run_tick(0.0f);
+    reg.run_tick(0.0f);
+    CHECK(owned == 1, "unloaded system ran %d times", owned);
+    CHECK(engine_before == 3 && engine_after == 3, "engine systems ran %d/%d times, expected 3/3",
+        engine_before, engine_after);
+
+    bool health_gone = false;
+    try {
+        reg.get_components<Health>();
+    } catch (std::runtime_error const&) {
+        health_gone = true;
+    }
+    CHECK(health_gone, "Health still registered");
+    CHECK(!reg.resource<Score>().is_valid(), "Score still there");
+    CHECK(!reg.event<Hit>().is_valid(), "Hit still registered");
+    CHECK(reg.is_entity_valid(e) && reg.get_components<Position>()[e] && reg.get_components<Position>()[e]->x == 3.0f,
+        "the entity or its Position didn't survive");
+
+    // Unloading what's not there, or an owner twice, does nothing.
+    reg.unload_owner("plugin");
+    reg.unload_owner("nobody");
+    reg.run_tick(0.0f);
+    CHECK(engine_before == 4 && engine_after == 4, "engine systems ran %d/%d times, expected 4/4",
+        engine_before, engine_after);
+
+    reg.delete_all_entities();
+    CHECK(reg.alive_entity_count() == 0, "%zu entities left", reg.alive_entity_count());
+}
+
+// Runs once, then asks for its own type to be unloaded.
+class UnloadsItself : public ecs::BaseSystem<ecs::Components<Position>> {
+public:
+    explicit UnloadsItself(int& runs) : _runs(runs) {}
+    void execute(float, Accessor, ecs::Command& command) override
+    {
+        ++_runs;
+        command.unload_system<UnloadsItself>();
+    }
+
+private:
+    int& _runs;
+};
+
+void test_unload_features()
+{
+    ecs::registry reg;
+    int positions = 0;
+    int healths = 0;
+    int typed = 0;
+    int by_id = 0;
+    int itself = 0;
+
+    reg.register_component<Position>();
+    reg.register_component<Health>();
+    reg.systems().add_system(std::make_unique<CountRuns<Position>>(positions));
+    reg.systems().add_system(std::make_unique<CountRuns<Health>>(healths));
+    reg.systems().add_system(std::make_unique<CountRuns<Typed>>(typed));
+    auto id = reg.systems().add_system(std::make_unique<CountRuns<Score>>(by_id));
+    reg.systems().add_system(std::make_unique<UnloadsItself>(itself));
+    ecs::entity const e = reg.create_entity(Position{ 1.0f }, Health{ 5 });
+    reg.systems().build_dependencies(false);
+
+    reg.run_tick(0.0f);
+    reg.run_tick(0.0f);
+    CHECK(itself == 1, "a system unloading itself through Command ran %d times", itself);
+
+    CHECK(reg.unload_system<CountRuns<Typed>>() == 1, "unload_system<T> didn't find it");
+    CHECK(reg.unload_system<CountRuns<Typed>>() == 0, "unload_system<T> found it twice");
+    CHECK(reg.unload_system(id), "unload_system(id) didn't find it");
+    reg.run_tick(0.0f);
+    CHECK(typed == 2 && by_id == 2, "unloaded systems ran %d/%d times", typed, by_id);
+
+    // Health goes, with the system declaring it; Position and its system stay.
+    reg.unload_component<Health>();
+    reg.unload_component<NeverRegistered>();
+    reg.run_tick(0.0f);
+    CHECK(healths == 3, "the system using an unloaded component ran %d times", healths);
+    CHECK(positions == 4, "the other system ran %d times, expected 4", positions);
+    CHECK(reg.get_components<Position>()[e] && reg.is_entity_valid(e), "the entity lost its Position");
+
+    // Registered again: there, empty.
+    reg.register_component<Health>();
+    CHECK(!reg.get_components<Health>()[e], "Health came back with its old values");
+}
+
 }
 
 int main()
@@ -243,6 +371,8 @@ int main()
         { "events", test_events },
         { "event scopes", test_event_scopes },
         { "commands flush per tick", test_commands_flush_per_tick },
+        { "unload owner", test_unload_owner },
+        { "unload features", test_unload_features },
     };
     for (auto const& test : tests) {
         int const before = g_failures;
