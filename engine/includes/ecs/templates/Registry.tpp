@@ -22,7 +22,7 @@ sparse_array<Component> &ecs::registry::register_component()
             }
             array.erase(e);
         };
-
+        record_owned(&Owned::components, type, detail::type_id<Component>());
     }
     return std::any_cast<sparse_array<Component>&>(this->_components_arrays[type]);
 }
@@ -72,6 +72,22 @@ void ecs::registry::remove_component(entity const &from)
 
 
 
+template<typename T>
+std::size_t ecs::registry::unload_system()
+{
+    auto const removed = _systems.remove_systems_of_type<T>();
+    systems_removed(removed);
+    return removed.size();
+}
+
+template<typename Component>
+void ecs::registry::unload_component()
+{
+    if (!find_slot(_component_slots, detail::type_id<Component>()))
+        return;
+    systems_removed(remove_component_type(typeid(Component), detail::type_id<Component>()));
+}
+
 template<typename T, typename... Args>
 T& ecs::registry::emplace_resource(Args&&... args)
 {
@@ -84,6 +100,7 @@ T& ecs::registry::emplace_resource(Args&&... args)
 
     set_slot(_resource_slots, detail::type_id<T>(), cell.get());
     _resources[typeid(T)] = std::move(cell);
+    record_owned(&Owned::resources, typeid(T), detail::type_id<T>());
     return ref;
 }
 
@@ -121,10 +138,11 @@ void ecs::registry::register_event(EventScope scope)
     set_slot(_event_slots, detail::type_id<T>(), raw);
     _events[typeid(T)] = std::move(cell);
     auto &resetters = scope == EventScope::Tick ? _tick_event_resetters : _frame_event_resetters;
-    resetters.push_back([raw]() {
+    resetters[typeid(T)] = [raw]() {
         std::lock_guard<std::recursive_mutex> lock(raw->mutex);
         raw->value.clear();
-    });
+    };
+    record_owned(&Owned::events, typeid(T), detail::type_id<T>());
 }
 
 template<typename T>

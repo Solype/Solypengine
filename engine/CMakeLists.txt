@@ -65,29 +65,8 @@ if(WIN32)
 endif()
 
 
-# Headless tests of the 3D physics core (no window, no ECS, no plugin):
-# `ctest --test-dir build` (or build-release), or run the binary directly.
-add_executable(physics3d_tests
-    tests/physics3d_tests.cpp
-    src/physics/PhysicsWorld3D.cpp
-    src/physics/Narrowphase3D.cpp
-)
-target_include_directories(
-  physics3d_tests
-  PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/includes
-)
-target_link_libraries(physics3d_tests PRIVATE glm)
-target_compile_features(physics3d_tests PRIVATE cxx_std_20)
-target_compile_options(
-  physics3d_tests
-  PRIVATE ${SOLYPENGINE_ASAN}
-)
-target_link_options(
-  physics3d_tests
-  PRIVATE ${SOLYPENGINE_ASAN}
-)
-add_test(NAME physics3d COMMAND physics3d_tests)
+# The 3D physics tests (physics3d_tests) live with the physics plugin, in
+# plugins/physics/CMakeLists.txt.
 
 # Headless tests of the ECS core (registry lookups, entity ids, resources,
 # events): no window, no plugin.

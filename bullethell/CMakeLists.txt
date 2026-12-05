@@ -20,12 +20,20 @@ target_compile_features(bullethell
 set_target_properties(bullethell PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/games
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/games
+    # Finds the plugins it links against in ./plugins at load time (Linux;
+    # on Windows the engine adds ./plugins to the DLL search path).
+    BUILD_RPATH "$ORIGIN/../plugins"
 )
 
+# Plugins (plugins/) the game uses: linking gives it their headers
+# (components, systems, resources) and code. Also listed in
+# BulletHellGame's GameInterface::plugins, so the engine refuses to start
+# the game without them.
 target_link_libraries(bullethell
     PRIVATE
         game_headers
         glm
+        physics
 )
 
 # Ship assets alongside the game's own .so, not the source tree — a real

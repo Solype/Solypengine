@@ -21,7 +21,9 @@ rigid-body physics.
   declare.
 - **Plugin architecture**: the engine executable knows nothing about raylib
   or the game. It scans `./renderers` and `./games`, `dlopen`s (or
-  `LoadLibrary`s) them and calls their `extern "C" starter()`.
+  `LoadLibrary`s) them and calls their `extern "C" starter()`. Extra
+  plugins in `./plugins` are all loaded, in dependency order, and can link
+  against each other.
 - **3D rendering** (raylib backend): glTF/OBJ/IQM models, GPU skinning with
   merged meshes and precomputed poses, up to 8 dynamic lights (ambient,
   directional, point, spot), Blinn-Phong, shadow mapping with PCF, distance
@@ -40,7 +42,8 @@ rigid-body physics.
   kinematic and static bodies; a sequential-impulse solver (friction,
   restitution, stacking, warm starting), sub-steps of at most 1/120 s, a
   sorted 3D grid broadphase, sleeping, raycast and overlap queries, contact
-  and landing events. Covered by headless tests.
+  and landing events. Covered by headless tests. A plugin
+  (`plugins/physics`), like the 2D one below.
 - **2D physics** (legacy, for 2D games): `Collider2D`, `SpatialGrid`
   broadphase, `Velocity`, gravity.
 - **Input / audio / assets**: key and mouse `ButtonInput` resources, input
@@ -111,9 +114,11 @@ ctest --test-dir build-release      # or build/, once built
 ```
 
 Both suites run with no window and no plugin:
-- `engine/tests/physics3d_tests.cpp` covers the 3D physics core (no ECS);
+- `plugins/physics/tests/physics3d_tests.cpp` covers the 3D physics core
+  (no ECS);
 - `engine/tests/ecs_tests.cpp` covers the ECS registry (components, entity
-  id recycling including concurrent reserves, resources, events).
+  id recycling including concurrent reserves, resources, events,
+  unloading what an owner registered, single systems and components).
 
 ### Profiling systems (Debug only)
 
@@ -146,20 +151,23 @@ systems: read them as relative weights and spikes, then confirm in Release.
 ## Repository layout
 
 ```
-engine/       Executable: Core loop, ECS, physics, native systems, plugin interfaces
+engine/       Executable: Core loop, ECS, native systems, plugin interfaces
   includes/
     ecs/          registry, SparseArray, BaseSystem, SystemAccessor, Command, Event, Resource, scheduler
-    components/   Transform, GlobalTransform, Collider2D/3D, RigidBody(3D), Velocity, Audio...
-    systems/      Movement, Transform, Collision, Gravity, PhysicsSystem3D, Sprite/SkeletalAnimation
-    physics/      PhysicsWorld3D, Narrowphase3D, events (Collision, Contact3D, Landed)
+    components/   Transform, GlobalTransform, Audio...
+    systems/      Transform, PlayerInput, Sprite/SkeletalAnimation
     graphics/     IRenderer, AssetStore, components3d, Color, WindowInfo, Environment
     input/        KeyCode, MouseButton, ButtonInput, InputEvents
-    game/         GameInterface (contract for game plugins)
-  tests/        headless physics tests
+    game/         GameInterface, PluginInterface (contracts for games and ./plugins libraries)
+  tests/        headless ECS tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs
+plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
+  physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
+                Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
+  stats/, stats_report/  examples (one plugin depending on another)
 unused/       (git-ignored) old 2D demo game, sprite packs, unreferenced assets
 TODO.md       (git-ignored) personal roadmap, in French
 ```
@@ -172,12 +180,14 @@ TODO.md       (git-ignored) personal roadmap, in French
    there are several, pick one through a numbered prompt on stdin.
 2. Load the renderer (fatal if there is none), unless `--headless`.
 3. Register native components, resources (`WindowInfo`, `Environment`,
-   `EngineState`, `ButtonInput`s, `AssetStore`, `SpatialGrid`,
-   `PhysicsWorld3D`…), events, and systems (the renderer's systems plus the
-   engine's own).
-4. Load the game and call `GameInterface::on_init(reg)`. The game registers
+   `EngineState`, `ButtonInput`s, `AssetStore`…), events, and systems (the
+   renderer's systems plus the engine's own). Physics isn't among them: it
+   is a plugin.
+4. Load every plugin in `./plugins` and call their `on_init(reg)`, each
+   after its dependencies (see "Plugins" below).
+5. Load the game and call `GameInterface::on_init(reg)`. The game registers
    its own components, resources, entities and systems there.
-5. `build_dependencies()`, run Startup systems once, then run frames (Input,
+6. `build_dependencies()`, run Startup systems once, then run frames (Input,
    N fixed ticks of Game, Update, Graphics — see below) until
    `EngineState::should_stop`, then run Shutdown systems.
 
@@ -302,6 +312,11 @@ whenever the followed entity starts or stops.
 
 ### Physics 3D
 
+Physics is the `physics` plugin (`plugins/physics`): a game using it links
+against it and lists it in `GameInterface::plugins` (see "Plugins" below).
+Its `on_init` registers its components, resources and events, and orders
+its systems around the engine's `TransformSystem`.
+
 Add `physics::Collider3D` (`box`, `sphere`, `plane`, plus `offset`,
 `friction`, `restitution`, `channels`, `is_trigger`) and, for anything that
 moves, `physics::RigidBody3D`. A collider without a body is static.
@@ -402,7 +417,102 @@ links `game_headers` and outputs to `${CMAKE_SOURCE_DIR}/games`. Implement
 `GameInterface::on_init`, export
 `extern "C" std::unique_ptr<GameInterface> starter()`, and copy your
 assets to `./games` at build time. The engine then prompts for a choice
-when more than one game is present.
+when more than one game is present. To use a plugin's components (physics
+especially), link against it: see "Games" under "Plugins" below.
+
+### Plugins (`plugins/`)
+
+Shared libraries loaded before the game, all of them, whatever the game:
+features several games could share, or that build on each other. Each
+subdirectory of `plugins/` with a `CMakeLists.txt` is one, laid out like a
+game (`src/`, `includes/`):
+
+```cmake
+solypengine_add_plugin(stats_report DEPENDS stats)
+```
+
+builds `src/*.cpp` into `plugins/libstats_report.so` (`.dll`), with
+`includes/` as its public headers. `DEPENDS` links it against other
+plugins, so it can use their types and functions (`stats::describe` in
+the example). The plugin implements `PluginInterface` and exports
+`extern "C" std::unique_ptr<PluginInterface> starter()`, like a game.
+
+- **Names**: a plugin is its file's bare name, `libstats.so` → `stats`,
+  i.e. its CMake target.
+- **Order**: `PluginInterface::dependencies` lists the plugins whose
+  `on_init` must run first (to register a resource this one reads, say).
+  `DEPENDS` only links, so list them in both places. A plugin whose
+  dependency is missing, failed or part of a cycle is skipped with a
+  message, and so are the plugins depending on it.
+- **Finding linked plugins at load time**: plugins carry an `$ORIGIN`
+  RPATH on Linux; on Windows the engine adds `./plugins` to the DLL search
+  path (`SetDllDirectory`, PATH is still searched) before loading
+  anything. A plugin whose linked plugin is missing fails to load
+  (`LoadLibrary error 126` on Windows).
+- **Games**: link a plugin with `target_link_libraries(<game> PRIVATE
+  <plugin>)` (plus `BUILD_RPATH "$ORIGIN/../plugins"` on Linux): its
+  `includes/` (components, systems, resources) come along, as in
+  `bullethell/CMakeLists.txt` with `physics`. List it in
+  `GameInterface::plugins` too: the game isn't started if one of them
+  wasn't initialized, and unloading the plugin unloads the game first.
+
+`stats` (counts ticks and frames in a `stats::TickStats` resource) and
+`stats_report` (prints them at shutdown, through `stats::describe`) are
+examples; delete their folders to drop them.
+
+#### Unloading and reloading
+
+What a plugin's or the game's `on_init` registers is recorded as theirs
+(`registry::begin_owner`/`end_owner`, which Core wraps around each
+`on_init`): component types and event types it creates, resources it
+emplaces (the last one to emplace a resource owns it), systems it adds.
+
+- `registry::unload_owner(name)` removes all of it: the systems (dropped
+  from the other systems' dependencies, the rest laid out again), events,
+  resources, and component types as `unload_component` does.
+- `Core::unload_plugin(name, game)` unloads the plugins depending on it,
+  then the plugin itself (`unload_owner`, its object, its library). If the
+  game lists it, `game` decides: `GameUnload::Unload` (default) unloads
+  the game first, `GameUnload::Keep` leaves it running without the
+  plugin. Then the game's systems declaring the plugin's components go
+  with them (named on stderr), its other systems keep running and must
+  check the plugin's resources and events with `is_valid()`.
+- `Core::unload_game()` also deletes every entity, since they're the
+  game's world.
+- `Core::load_plugin(name)` loads one plugin (its dependencies first),
+  `Core::reload_plugin(name, game)` unloads it and loads it again with
+  what it took along (dependent plugins, the game), `Core::reload_game()`
+  reloads the game (or loads it back after `unload_game`). What a
+  reloaded owner registered starts over empty; its Startup systems run
+  again.
+
+A single feature no longer needed:
+
+- `registry::unload_system<T>()` removes every system of type `T`,
+  `registry::unload_system(id)` one system (a `SystemId` from
+  `add_system`/`find_system`).
+- `registry::unload_component<T>()` unregisters `T`: every entity's `T`,
+  and the systems declaring `T` (they couldn't query it anymore). The
+  entities stay. `register_component<T>()` brings it back, empty.
+
+All of this happens between frames, never while a system runs, and with
+the library still loaded (unloading runs its destructors). From inside a
+system:
+
+- `command.unload_system<T>()` / `command.unload_component<T>()`, applied
+  at the end of the phase like other commands (a system can unload
+  itself);
+- push an `ecs::LibraryRequest` (`LoadPlugin`, `UnloadPlugin`,
+  `ReloadPlugin`, `UnloadGame`, `ReloadGame`, plus `keep_game`) to
+  `EngineState::library_requests`: Core carries them out after Graphics.
+  A game can ask for its own reload this way.
+
+Core unloads everything after the Shutdown systems, the game first, then
+the plugins latest first. A reload reads the same file again: on Windows
+a loaded `.dll` can't be overwritten, so to pick up a new build, unload,
+rebuild, then load (and a plugin a running game links against stays
+mapped: its code isn't replaced). Not undone: assets registered in the
+`AssetStore`, and a `SystemId` kept on a removed system dangles.
 
 ## Performance notes
 

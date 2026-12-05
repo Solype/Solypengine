@@ -46,6 +46,8 @@ public:
     void record_system(ISystem const& system, SystemCategory category, Clock::duration duration);
     // Main thread only.
     void record_phase(Phase phase, Clock::duration duration);
+    // Drops a removed system's stats (another one may reuse its address).
+    void forget(ISystem const* system);
     // Main thread, once per frame, after everything else: prints the
     // table once the interval has elapsed, then starts a new one.
     void end_frame();

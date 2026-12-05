@@ -24,6 +24,15 @@ public:
     template <typename T>
     void remove_component(entity e);
 
+    // registry::unload_system<T>() / unload_component<T>(), for a feature
+    // no longer needed, from inside a system: applied at flush, after
+    // everything else, once every system of the phase is done (removing
+    // one while it runs isn't safe).
+    template <typename T>
+    void unload_system();
+    template <typename T>
+    void unload_component();
+
 private:
     friend registry;
     void flush();
@@ -32,6 +41,7 @@ private:
     std::mutex _mutex;
     std::list<std::function<void(ecs::registry &)>> _create_ops;
     std::list<entity> _to_delete;
+    std::list<std::function<void(ecs::registry &)>> _unload_ops;
 };
 
 }

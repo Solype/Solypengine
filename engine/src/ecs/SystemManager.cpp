@@ -92,8 +92,24 @@ std::size_t Manager::assign_layer(
     return chosen;
 }
 
-void Manager::build_dependencies()
+void Manager::build_dependencies(bool verbose)
 {
+    // Start over from the explicit dependencies: relying and the
+    // independent pool also hold the previous call's auto dependencies,
+    // and a system counted twice in relying would be released early.
+    _independant_elems.clear();
+    for (auto& [sys, info] : _system_info) {
+        info.auto_depends_on.clear();
+        info.relying.clear();
+    }
+    for (auto& sys : _all_systems) {
+        SystemInfo const& info = _system_info.at(sys.get());
+        for (auto const& dep : info.depends_on)
+            _system_info.at(dep.node).relying.push_back(NodeRef{ sys.get() });
+        if (info.depends_on.empty())
+            _independant_elems.push_back(NodeRef{ sys.get() });
+    }
+
     std::vector<std::vector<NodeRef>> layers;
     std::vector<std::vector<std::unordered_set<std::type_index>>> element_comps;
     std::unordered_map<ISystem*, std::size_t> assigned;
@@ -113,7 +129,64 @@ void Manager::build_dependencies()
             assign_layer(sys.get(), assigned, visiting, layers, element_comps);
 
     apply_layers_as_dependencies(layers);
-    print_layers(layers);
+    if (verbose)
+        print_layers(layers);
+}
+
+void Manager::set_owner(std::string owner)
+{
+    _owner = std::move(owner);
+}
+
+std::vector<ecs::ISystem const*> Manager::remove_systems_of(std::string const& owner)
+{
+    return remove_systems_if([&](ISystem*, SystemInfo const& info) { return info.owner == owner; });
+}
+
+std::vector<ecs::ISystem const*> Manager::remove_systems_using(std::type_index component)
+{
+    return remove_systems_if([&](ISystem* sys, SystemInfo const& info) {
+        if (!info.components_needed.contains(component))
+            return false;
+        std::cerr << "[SystemManager] removing " << typeid(*sys).name() << ": it uses "
+                  << component.name() << ", which is being unloaded" << std::endl;
+        return true;
+    });
+}
+
+std::vector<ecs::ISystem const*> Manager::remove_system(SystemId const& id)
+{
+    return remove_systems_if([&](ISystem* sys, SystemInfo const&) { return sys == id._ptr; });
+}
+
+std::vector<ecs::ISystem const*> Manager::remove_systems_if(
+    std::function<bool(ISystem*, SystemInfo const&)> const& matches)
+{
+    std::vector<ISystem const*> removed;
+
+    for (auto const& sys : _all_systems)
+        if (matches(sys.get(), _system_info.at(sys.get())))
+            removed.push_back(sys.get());
+    if (removed.empty())
+        return removed;
+
+    auto is_removed = [&](NodeRef const& ref) {
+        return std::find(removed.begin(), removed.end(), ref.node) != removed.end();
+    };
+    for (auto const* sys : removed)
+        _system_info.erase(const_cast<ISystem*>(sys));
+    for (auto& [sys, info] : _system_info) {
+        std::erase_if(info.depends_on, is_removed);
+        std::erase_if(info.auto_depends_on, is_removed);
+        std::erase_if(info.relying, is_removed);
+    }
+    std::erase_if(_independant_elems, is_removed);
+    // Destroys them: their code (a plugin's) must still be loaded.
+    std::erase_if(_all_systems, [&](system const& sys) {
+        return std::find(removed.begin(), removed.end(), sys.get()) != removed.end();
+    });
+    _dirty = true;
+    return removed;
 }
 
 
@@ -157,7 +230,8 @@ SysId Manager::add_system(std::unique_ptr<ISystem> sys)
     this->_all_systems.push_back(std::move(sys));
     this->_system_info[raw] = SystemInfo{
         .category = raw->get_category(),
-        .components_needed = raw->get_dependencies()
+        .components_needed = raw->get_dependencies(),
+        .owner = _owner
     };
     this->add_to_independant_pool(Manager::NodeRef {.node = raw});
     this->_dirty = true;

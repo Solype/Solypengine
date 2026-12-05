@@ -1,8 +1,29 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace ecs {
+
+// A plugin or the game to load, unload or reload, see
+// EngineState::library_requests.
+struct LibraryRequest {
+    enum class Action {
+        LoadPlugin,   // Core::load_plugin(plugin)
+        UnloadPlugin, // Core::unload_plugin(plugin, keep_game ? Keep : Unload)
+        ReloadPlugin, // Core::reload_plugin(plugin, keep_game ? Keep : Unload)
+        UnloadGame,   // Core::unload_game()
+        ReloadGame,   // Core::reload_game(): loads it again if it was unloaded
+    };
+
+    Action action = Action::ReloadPlugin;
+    // Bare name ("physics"), for the *Plugin actions.
+    std::string plugin;
+    // Unload/ReloadPlugin: leave the game running instead of unloading it
+    // (then reloading it) along with a plugin it lists.
+    bool keep_game = false;
+};
 
 // Base resource carrying engine-lifecycle state any system may need to
 // read or set — e.g. the render system sets should_stop once the window
@@ -45,6 +66,12 @@ struct EngineState {
     // Graphics systems — a dedicated server. Set by Core before the game's
     // on_init, so a game can skip what only matters on screen.
     bool headless = false;
+
+    // Plugins and game to (un/re)load: push requests from any system, Core
+    // carries them out in order at the end of the frame, after Graphics
+    // (never while their systems run), then empties the list. A game can
+    // ask for its own unload or reload this way.
+    std::vector<LibraryRequest> library_requests;
 };
 
 }
