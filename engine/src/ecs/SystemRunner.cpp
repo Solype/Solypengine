@@ -134,7 +134,8 @@ void SystemRunner::run(float dt, SystemContext& sys_con, Command& command)
     _completion_cv.wait(lock, [this]() { return _pending_count == 0; });
 }
 
-void SystemRunner::run_sequential(SystemCategory category, float dt, SystemContext& sys_con, Command& command)
+void SystemRunner::run_sequential(SystemCategory category, float dt, SystemContext& sys_con, Command& command,
+    std::string const* owner)
 {
     SysParameter params{ .dt = dt, .sys_con = sys_con, .command = command };
 
@@ -143,7 +144,7 @@ void SystemRunner::run_sequential(SystemCategory category, float dt, SystemConte
         ISystem* raw = sys.get();
         auto const& info = _manager._system_info.at(raw);
 
-        if (info.category != category || !info.is_enabled)
+        if (info.category != category || !info.is_enabled || (owner && info.owner != *owner))
             continue;
 
         // Startup/Shutdown run once: nothing to average.

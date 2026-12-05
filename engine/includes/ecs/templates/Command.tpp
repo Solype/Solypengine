@@ -43,3 +43,17 @@ void ecs::Command::remove_component(entity e)
     std::lock_guard<std::mutex> lock(_mutex);
     _create_ops.emplace_back(std::move(op));
 }
+
+template <typename T>
+void ecs::Command::unload_system()
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _unload_ops.emplace_back([](registry& reg) { reg.unload_system<T>(); });
+}
+
+template <typename T>
+void ecs::Command::unload_component()
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _unload_ops.emplace_back([](registry& reg) { reg.unload_component<T>(); });
+}

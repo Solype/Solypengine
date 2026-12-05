@@ -18,6 +18,7 @@
 #include <set>
 #include <functional>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -131,6 +132,9 @@ class registry {
         // Runs all enabled Startup systems once, sequentially, on the
         // calling thread. Call once before the main loop starts.
         void run_startup_systems();
+        // Only `owner`'s (see begin_owner): for a plugin or game loaded
+        // once the main loop has started.
+        void run_startup_systems(std::string const& owner);
 
         // One frame is: run_input_systems() once, run_tick() zero or more
         // times (Core decides how many, see EngineState::fixed_delta_time),
@@ -157,6 +161,44 @@ class registry {
         // Runs all enabled Shutdown systems once, sequentially, on the
         // calling thread. Call once after the main loop has stopped.
         void run_shutdown_systems();
+
+        // --- Unloading --- //
+        // Everything registered between begin_owner(name) and end_owner() —
+        // the component types and event types it creates, the resources it
+        // emplaces, the systems it adds — is recorded as `name`'s. Core
+        // wraps each plugin's and the game's on_init in it. Outside of
+        // that (the engine's own registrations), nothing is recorded.
+        void begin_owner(std::string name);
+        void end_owner();
+
+        // Removes all of `owner`'s systems, events, resources and component
+        // types (as unload_component does: with every entity's component of
+        // those types and every other system declaring them; the entities
+        // themselves stay), then lays the remaining systems out again.
+        // Between frames only, and while the owner's library is still
+        // loaded: this runs its destructors.
+        void unload_owner(std::string const& owner);
+
+        // A single feature no longer needed. Same rules as unload_owner:
+        // between frames (from a system, go through Command's
+        // unload_system/unload_component), library still loaded.
+
+        // Removes every system of type T (or derived from it). Returns how
+        // many there were.
+        template<typename T>
+        std::size_t unload_system();
+        // Removes that one system; false if it isn't registered.
+        bool unload_system(SystemManager::SystemId const& id);
+
+        // Unregisters component type T: every entity's T goes, and so do
+        // the systems declaring T in their Components<> (they couldn't
+        // query it anymore; each is named on stderr). No-op if T isn't
+        // registered. register_component<T>() brings it back, empty.
+        template<typename Component>
+        void unload_component();
+
+        // Deletes every alive entity (with all its components).
+        void delete_all_entities();
 
     private :
 
@@ -195,21 +237,49 @@ class registry {
 
         std::unordered_map<std::type_index, std::any> _resources;
 
+        using resetters_t = std::unordered_map<std::type_index, std::function<void()>>;
         std::unordered_map<std::type_index, std::any> _events;
-        std::vector<std::function<void()>> _tick_event_resetters;
-        std::vector<std::function<void()>> _frame_event_resetters;
+        resetters_t _tick_event_resetters;
+        resetters_t _frame_event_resetters;
 
         // Clears every event queue of that scope. Only called between
         // phases — single-threaded at that point (Game has fully joined,
         // the other categories run sequentially on the calling thread),
         // so no system can be mid-access.
-        static void reset_events(std::vector<std::function<void()>> const& resetters);
+        static void reset_events(resetters_t const& resetters);
 
         // Runs one category (sequentially, or the parallel Game graph),
         // clears `resetters` if given, flushes the Commands, and records
         // the time under `phase`.
         void run_phase(SystemCategory category, float delta_time, SystemProfiler::Phase phase,
-                       std::vector<std::function<void()>> const *resetters);
+                       resetters_t const *resetters);
+
+        // What each owner registered (see begin_owner): the type and its
+        // slot index (detail::type_id) for each kind.
+        struct OwnedType {
+            std::type_index type;
+            std::size_t slot;
+        };
+        struct Owned {
+            std::vector<OwnedType> components;
+            std::vector<OwnedType> resources;
+            std::vector<OwnedType> events;
+        };
+        std::unordered_map<std::string, Owned> _owned;
+        std::string _owner;
+
+        // Records `type` as the current owner's (no-op without one). A
+        // resource can be emplaced again by someone else: the last one
+        // owns it.
+        void record_owned(std::vector<OwnedType> Owned::*kind, std::type_index type, std::size_t slot);
+
+        // Unregisters a component type, and removes the systems declaring
+        // it (returned, as SystemManager::remove_* does). Doesn't lay the
+        // systems out again: see systems_removed.
+        std::vector<ISystem const*> remove_component_type(std::type_index type, std::size_t slot);
+        // After systems were removed: drops their profiler stats and lays
+        // the remaining ones out again. No-op if `removed` is empty.
+        void systems_removed(std::vector<ISystem const*> const& removed);
 
         SystemManager _systems;
         // Before _runner, which keeps a reference to it. Debug-only
