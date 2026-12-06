@@ -32,7 +32,10 @@ public:
     void load_assets(std::vector<std::pair<AssetId, assets::AssetVariant>> const& pending);
 
     // Accès pour les systèmes de rendu (lecture seule)
+    // A TextureAsset's texture, or a RenderTargetAsset's color texture.
     const Texture2D* get_texture(AssetId id) const;
+    // A RenderTargetAsset's render texture, nullptr for anything else.
+    RenderTexture2D const* get_target(AssetId id) const;
     const Font* get_font(AssetId id) const;
     const Sound* get_sound(AssetId id) const;
     const Music* get_music(AssetId id) const;
@@ -51,7 +54,8 @@ public:
     // --- 3D drawing ---
     // Every draw below uses the lit shader, or `material`'s shader when
     // one is given (falling back to lit if it isn't usable) — or, between
-    // begin_shadow_pass and end_shadow_pass, the depth-only one.
+    // begin_shadow_pass and end_shadow_pass, the depth-only one. A
+    // material's texture, if it has one, replaces the surface's.
 
     // Draws model asset `id` with `transform` (render space, already
     // including the entity's placement). With clip >= 0 and a skinned
@@ -65,8 +69,13 @@ public:
     // Half the model's footprint on the ground plane (model space, before
     // any scaling) — 0 if it isn't loaded (yet). For blob shadows.
     float model_radius(AssetId id) const;
+    // The model's bind-pose bounds (model space); false if it isn't loaded
+    // (yet). For renderer::SceneOccluders.
+    bool model_bounds(AssetId id, glm::vec3& low, glm::vec3& high) const;
 
     // GPU-resident unit meshes (a radius-1 sphere; a centered 1x1x1 cube;
+    // its faces textured upright, as seen from outside, the top and bottom
+    // with the image's top toward -z / +z, i.e. away from the front face;
     // a centered 1x1 ground plane lying in XZ, facing +Y) drawn with
     // `transform`/placement. Uploaded once in init_window, instead of
     // raylib's DrawSphere & co. re-tessellating on the CPU every call
@@ -85,6 +94,11 @@ public:
     // in the shadow part) and before the main 3D pass.
     void set_scene(SceneUniforms const& scene) const;
 
+    // The render target being drawn into (0: the screen). A material
+    // texture showing that very target is left out of the draw — a
+    // texture can't be read while it's being written.
+    void set_current_target(AssetId id) const { _current_target = id.value(); }
+
     // Renders depth from `light_direction` (render space) into the shadow
     // map, over `area` world units centered on `focus`: call it, draw
     // everything that should cast a shadow with the draw_* functions
@@ -93,6 +107,11 @@ public:
     bool begin_shadow_pass(Vector3 focus, Vector3 light_direction, float area) const;
     // `shadow_light`: index of the casting light in scene.lights.
     void end_shadow_pass(SceneUniforms& scene, int shadow_light) const;
+    // Between the two: for quads pushed through rlgl's batch (billboards),
+    // which then cast where their texture times color has an alpha over
+    // one half. False (draw nothing) if that shader couldn't be built.
+    bool begin_shadow_cutout() const;
+    void end_shadow_cutout() const;
 
     // Recompiles any shader whose files changed on disk (checked at most
     // twice a second) and swaps it in everywhere; on a compile error,
@@ -108,6 +127,8 @@ private:
         int animation_count = 0;
         bool skinned = false;
         float radius = 0.0f;
+        glm::vec3 low{ 0.0f };
+        glm::vec3 high{ 0.0f };
 
         // GPU skinning only — every frame of every clip, posed once at load
         // (bone_count matrices per frame, clips back to back;
@@ -132,6 +153,11 @@ private:
     void draw_primitive(Mesh const& mesh, Matrix const& transform, ::Color color, ::Color checker_color,
         float tile_size, float specular, components3d::Material const* material) const;
     bool ensure_shadow_target() const;
+    // The texture `material` puts on a surface; nullptr for none (or one
+    // not loaded yet, or the target being rendered into).
+    Texture2D const* material_texture(components3d::Material const* material) const;
+
+    mutable std::size_t _current_target = 0;
 
     // GPU resources, so they can only exist while the window (and its GL
     // context) does: created in init_window (the shadow map on first use),
@@ -143,6 +169,9 @@ private:
     mutable Mesh _plane_mesh{};
     mutable Material _mesh_material{};
     mutable Shader _default_shader{};
+    // rlgl's default vertex stage, a fragment stage discarding what's
+    // mostly transparent: billboards in the shadow pass.
+    mutable Shader _cutout_shader{};
     mutable bool _meshes_loaded = false;
 
     mutable ShaderLibrary _library;
@@ -154,6 +183,7 @@ private:
     std::unordered_map<AssetId, LoadedModel> _models;
 
     std::unordered_map<AssetId, Texture2D> _textures;
+    std::unordered_map<AssetId, RenderTexture2D> _targets;
     std::unordered_map<AssetId, Font> _fonts;
     std::unordered_map<AssetId, Sound> _sounds;
     std::unordered_map<AssetId, Music> _musics;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ArenaControls.hpp"
 #include "GameFlow.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Entity.hpp"
@@ -10,10 +11,12 @@
 // Drops one enemy from the sky on a fixed interval, landing somewhere in
 // a ring around the player (the 3D physics does the falling — it's a
 // physics::RigidBody3D from the start), inactive until it touches down
-// (see EnemyLandingSystem). Only while GameFlow is Playing.
+// (see EnemyLandingSystem). Only while GameFlow is Playing, and while
+// ArenaControls::auto_spawn is on — plus one per
+// ArenaControls::spawn_requests (the terminal's button), right away.
 class EnemySpawnSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform>,
-    ecs::Resources<bullethell::GameFlow>
+    ecs::Resources<bullethell::GameFlow, bullethell::ArenaControls>
 > {
 public:
     // `robot_model`: the enemy's assets::ModelAsset, registered up front

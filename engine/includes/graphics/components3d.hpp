@@ -87,7 +87,8 @@ struct Light {
 // Draws the entity's 3d component (Cuboid, Sphere3D, Plane or
 // MeshRenderer) with a game-provided shader instead of the engine's lit
 // one: register an assets::ShaderAsset, put its id in `shader`. Without a
-// Material (or with shader 0), the lit shader is used as usual.
+// Material (or with shader 0), the lit shader is used as usual. It can
+// also just give the surface a texture (`texture`, below).
 //
 // The custom shader receives everything the lit one does, for whichever
 // of these uniforms it declares — so it can be lit, skinned, fogged and
@@ -114,6 +115,13 @@ struct Material {
 
     renderer::AssetId shader{0};
     std::vector<Param> params;
+    // Replaces the surface's texture (the shader's texture0, multiplied by
+    // the component's color as usual): a TextureAsset, or a
+    // RenderTargetAsset to show what a camera or a canvas draws into it —
+    // a screen on a wall. Works without a custom shader too (shader 0:
+    // the lit one). On a Cuboid every face shows the whole texture; on a
+    // MeshRenderer it replaces every material's diffuse texture.
+    renderer::AssetId texture{0};
 
     void set(std::string const& name, float value) { set_raw(name, 1, glm::vec4{ value, 0.0f, 0.0f, 0.0f }); }
     void set(std::string const& name, glm::vec2 value) { set_raw(name, 2, glm::vec4{ value, 0.0f, 0.0f }); }
@@ -184,6 +192,17 @@ struct Sphere3D {
 // `active` at a time; RaylibRenderSystem uses the first active one it
 // finds and falls back to the 2d pass (Camera2D, or plain screen space)
 // if none is active. Nothing past far_plane is drawn.
+//
+// distance 0 makes it a first-person camera instead: at the entity's own
+// position (altitude included), looking the way it faces, `pitch`
+// degrees down.
+//
+// With a `target` (an assets::RenderTargetAsset), the camera renders into
+// that texture instead of the screen, every frame while `active`, with
+// the target's aspect ratio — a security camera feeding an in-world
+// monitor, a mirror, a minimap. Any number of those; the screen still
+// uses the first active camera without a target. A surface showing the
+// very target being rendered is drawn without it in that render.
 struct Camera {
     float fov = 60.0f;
     float near_plane = 0.5f;
@@ -191,6 +210,72 @@ struct Camera {
     float distance = 212.0f;
     float pitch = 41.0f;
     bool active = true;
+    renderer::AssetId target{0};
 };
+
+// Which way a Billboard or Text3D faces.
+enum class Facing {
+    // Always the camera, square to the screen (a sprite in the world:
+    // particles, markers, labels).
+    Camera,
+    // Turns toward the camera around the vertical only, staying upright
+    // (a tree, a sign on a post).
+    Upright,
+    // The entity's own rotation: a fixed panel in the world, its front
+    // toward the entity's forward (gameplay -local Y), seen from behind
+    // mirrored. A screen on a wall, a poster.
+    Fixed,
+};
+
+// A textured rectangle in the 3D world — diegetic UI that is part of the
+// scene: it's hidden behind what's in front of it, fogged with it, and
+// gets smaller with distance. Unlit (it reads the same in the dark); it
+// casts a shadow where its texture (times `tint`) is mostly opaque —
+// alpha over one half — unless `cast_shadows` is off. Drawn after the
+// opaque world, farthest first, so translucent textures blend over
+// what's behind them.
+//
+// `size` is in world units, times the entity's scale (x for the width,
+// z for the height). `pivot` is the point of the rectangle sitting on the
+// entity's position, in texture coordinates ((0, 0) top-left, (1, 1)
+// bottom-right): bottom-center by default, so it stands on the ground
+// like the other 3d components.
+struct Billboard {
+    // A TextureAsset or a RenderTargetAsset; 0 draws a plain `tint`
+    // rectangle.
+    renderer::AssetId texture{0};
+    glm::vec2 size{ 10.0f, 10.0f };
+    renderer::Color tint = renderer::Color::White;
+    Facing facing = Facing::Camera;
+    glm::vec2 pivot{ 0.5f, 1.0f };
+    // Gameplay units added to the entity's position (not turned by its
+    // rotation): {0, 0, 30} floats it 30 units above, over a head say.
+    glm::vec3 offset{ 0.0f, 0.0f, 0.0f };
+    bool cast_shadows = true;
+};
+
+// Text in the 3D world, same rules as a Billboard (depth, fog, unlit,
+// facing), but it casts no shadow. `size` is the height of a line in world units (times the
+// entity's z scale). The text block's bottom sits on the entity's
+// position; `align` picks which of its points: left end, center or right
+// end. Lines split on '\n'.
+struct Text3D {
+    enum class Align { Left, Center, Right };
+
+    std::string content;
+    renderer::AssetId font{0};
+    float size = 10.0f;
+    renderer::Color color = renderer::Color::White;
+    Facing facing = Facing::Camera;
+    Align align = Align::Center;
+    // Same as Billboard::offset.
+    glm::vec3 offset{ 0.0f, 0.0f, 0.0f };
+};
+
+// A tag: this entity's Cuboid, Sphere3D, Plane or MeshRenderer doesn't hide
+// anything — not a components2d::WorldAnchor's element, not a pick (see
+// renderer::SceneOccluders). For what is small, quick or see-through:
+// bullets, effects.
+struct NotOccluding {};
 
 }

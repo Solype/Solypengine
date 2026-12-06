@@ -6,6 +6,8 @@
 #include "components/components2d.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/EngineState.hpp"
+#include "graphics/CameraView.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
@@ -34,15 +36,20 @@ class AsciiRenderSystem : public ecs::BaseSystem<
         components2d::Text,
         components2d::Visibility,
         components2d::Camera2D,
+        components2d::WorldAnchor,
+        components2d::CanvasTarget,
         components3d::Cuboid,
         components3d::Sphere3D,
         components3d::Camera,
         components3d::MeshRenderer,
         components3d::SkeletalAnimation,
         components3d::Light,
-        components3d::Plane
+        components3d::Plane,
+        components3d::Billboard,
+        components3d::Text3D,
+        components3d::NotOccluding
     >,
-    ecs::Resources<ecs::EngineState, WindowInfo, Environment>
+    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders>
 > {
 public:
     AsciiRenderSystem(Terminal& terminal, ModelLibrary const& models);
@@ -60,6 +67,8 @@ public:
         glm::vec3 normal;
         glm::vec3 albedo;
         float specular;
+        // Billboards: the albedo as is, no lighting (fog still applies).
+        bool unlit = false;
     };
 
 private:
@@ -81,6 +90,8 @@ private:
     std::vector<glm::vec3> _positions;
     std::vector<glm::vec3> _normals;
     Clock::time_point _next_frame{};
+    // This frame's, kept from one to the next for its storage.
+    SceneOccluders _occluders;
 };
 
 }
