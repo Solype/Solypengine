@@ -20,6 +20,7 @@
 #include "input/InputBindings.hpp"
 #include "input/InputEvents.hpp"
 #include "input/MouseButton.hpp"
+#include "net/Network.hpp"
 #include <array>
 
 
@@ -92,9 +93,9 @@ components2d::WorldAnchor enemy_marker_anchor();
 // the bindings for the phase: it overrides them while the button is held.
 class TerminalSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, ecs::GlobalTransform, components2d::Text, components2d::Visibility,
-        components3d::Billboard, components3d::Light, bullethell::Health, input::InputBindings>,
+        components3d::Billboard, bullethell::Health, input::InputBindings>,
     ecs::Resources<bullethell::GameFlow, bullethell::ArenaControls, renderer::CameraView, renderer::WindowInfo,
-        input::ButtonInput<input::MouseButton>, renderer::SceneOccluders>,
+        input::ButtonInput<input::MouseButton>, renderer::SceneOccluders, net::Network>,
     ecs::Events<input::CursorMovedEvent>
 > {
 public:
@@ -108,8 +109,7 @@ public:
 
     static Entities create_entities(ecs::registry &reg);
 
-    // `sun`, `ambient`: the lights day/night changes.
-    TerminalSystem(Entities entities, ecs::entity player, ecs::entity sun, ecs::entity ambient);
+    TerminalSystem(Entities entities, ecs::entity player);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
@@ -119,8 +119,6 @@ private:
 
     Entities _entities;
     ecs::entity _player;
-    ecs::entity _sun;
-    ecs::entity _ambient;
     glm::vec2 _cursor{ 0.0f };
     bool _using = false;
     bool _was_clicking = false;

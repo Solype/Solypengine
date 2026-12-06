@@ -15,7 +15,9 @@ class Core
         // headless: run without a renderer (see EngineState::headless).
         // renderer/game: plugins to load without prompting, by file name
         // ("libgraphics.dll") or bare name ("graphics"); "" to prompt.
-        explicit Core(bool headless = false, std::string renderer = "", std::string game = "");
+        // arguments: the command line (EngineState::arguments).
+        explicit Core(bool headless = false, std::string renderer = "", std::string game = "",
+            std::vector<std::string> arguments = {});
         void register_native_systems();
         void register_native_components();
         void register_native_resources();
@@ -145,4 +147,5 @@ class Core
 
         size_t _my_online_id;
         bool _headless = false;
+        std::vector<std::string> _arguments;
 };

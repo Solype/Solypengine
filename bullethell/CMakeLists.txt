@@ -34,6 +34,7 @@ target_link_libraries(bullethell
         game_headers
         glm
         physics
+        network
 )
 
 # Ship assets alongside the game's own .so, not the source tree — a real

@@ -53,6 +53,10 @@ fenêtre fait tourner bullethell avec un bot qui envoie des inputs aléatoires.
 
 ## Étape 1 : le transport (le plugin)
 
+✅ *(fait : `plugins/network`, options `--server` / `--connect` / `--net-*`, tests
+`network_tests` — voir le README, « Networking ». Restent pour l'étape 6 : jeton
+de poignée de main contre l'usurpation d'adresse, limites de débit.)*
+
 - **Threads.** Asio tourne sur son propre thread, séparé de la thread pool. Il
   dépose les paquets reçus dans une file, et le thread principal la vide au
   début du tick. L'ECS ne voit donc jamais de verrou réseau.
@@ -83,6 +87,10 @@ headless du transport en mémoire sous ASan.
 
 ## Étape 2 : réplication minimale
 
+✅ *(fait : `net::Replication`, `net::Replicated` / `Owner` / `LocalAvatar`, inputs
+envoyés au serveur ; dans bullethell, joueurs seulement — `NetPlayers.hpp`.
+Voir le README, « Replication ».)*
+
 - **Un composant `NetworkId`**, attribué par le serveur, avec une table de
   correspondance vers l'entité locale de chaque côté. Un `ecs::entity` ne peut
   pas servir d'identifiant : il est réutilisé après suppression et diffère
@@ -101,6 +109,13 @@ headless du transport en mémoire sous ASan.
   sans robots.
 
 ## Étape 3 : le jeu complet
+
+🟡 *(en partie : le serveur simule tout le jeu en coop — robots, tirs de tous
+les joueurs, impacts, caisses, soins et robots demandés au terminal — et
+réplique robots (animation et mort comprises), balles, caisses, santé, scores
+et nuit, en snapshots complets ; un joueur mort réapparaît, les autres
+continuent. Voir `NetWorld.hpp` et le README. Restent l'interpolation et les
+balles envoyées une seule fois.)*
 
 - **Interpolation.** Le client affiche le monde avec environ 100 ms de retard,
   en interpolant entre deux snapshots. C'est ce qui rend le mouvement fluide.
@@ -170,6 +185,9 @@ moindre ligne réseau, chaque refactor se valide en solo. Ensuite, chaque étape
 produit quelque chose de jouable et de mesurable.
 
 ## Questions à trancher
+
+*Tranché le 6 décembre 2026 : coop contre les robots, 2 à 4 joueurs, serveur
+dédié et hébergement par un joueur, LAN sans prédiction pour la démo.*
 
 1. **Mode de jeu :** coop contre les robots (le plus naturel avec bullethell)
    ou joueurs contre joueurs ? En PvP, il faut compenser la latence pour les

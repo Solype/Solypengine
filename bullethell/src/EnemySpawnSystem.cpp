@@ -2,12 +2,14 @@
 #include "DiegeticSystem.hpp"
 #include "Collision.hpp"
 #include "Enemy.hpp"
+#include "NetPlayers.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
 #include "graphics/components3d.hpp"
 #include <cmath>
 #include <numbers>
+#include <vector>
 
 namespace {
 // Altitude enemies are dropped from: high enough to start above the
@@ -20,15 +22,21 @@ constexpr float kMinSpawnRadius = 120.0f;
 constexpr float kMaxSpawnRadius = 380.0f;
 }
 
-EnemySpawnSystem::EnemySpawnSystem(ecs::entity player, renderer::AssetId robot_model)
-    : _player(player), _robot_model(robot_model)
+EnemySpawnSystem::EnemySpawnSystem(renderer::AssetId robot_model)
+    : _robot_model(robot_model)
 {
 }
 
 void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
     auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
+    if (!flow.is_valid() || !flow->world_running())
+        return;
+
+    // Around one of the players, picked at random. Nobody there: nothing
+    // drops (a request waits).
+    std::vector<Vec3> const players = bullethell::live_player_positions(sys_con);
+    if (players.empty())
         return;
 
     // One asked for from the terminal drops right away; otherwise, on the
@@ -47,15 +55,12 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
             return;
     }
 
-    auto &player_transform = sys_con.get<ecs::Transform>(_player);
-    if (!player_transform)
-        return;
-    Vec3 player_pos = player_transform->get_local_position();
-
     std::uniform_real_distribution<float> interval_dist(1.0f, 1.6f);
     std::uniform_real_distribution<float> angle_dist(0.0f, 2.0f * std::numbers::pi_v<float>);
     std::uniform_real_distribution<float> radius_dist(kMinSpawnRadius, kMaxSpawnRadius);
     _spawn_timer = interval_dist(_rng);
+    std::uniform_int_distribution<std::size_t> player_dist(0, players.size() - 1);
+    Vec3 const player_pos = players[player_dist(_rng)];
 
     float const angle = angle_dist(_rng);
     float const radius = radius_dist(_rng);

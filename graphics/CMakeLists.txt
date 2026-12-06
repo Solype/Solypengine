@@ -10,6 +10,10 @@ set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(raylib)
 
+# Third-party code: its warnings (jar_mod.h's stringop-overflow, in the
+# MOD audio loader) aren't ours to fix, and would drown out ours.
+target_compile_options(raylib PRIVATE -w)
+
 file(GLOB_RECURSE GRAPHICS_SOURCES
     CONFIGURE_DEPENDS
     src/*.cpp

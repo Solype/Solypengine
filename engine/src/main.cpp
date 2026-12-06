@@ -29,8 +29,11 @@ int main(int ac, char **av, char **env)
     // EngineState::fixed_delta_time (a dedicated server).
     // --renderer=<name> / --game=<name>: pick a plugin without the prompt
     // (needed when stdin is not a console), e.g. --renderer=graphics.
+    // The whole command line also goes to the plugins (EngineState::
+    // arguments): --server, --connect=host and the network plugin's others.
     Core app(params.has_flag("--headless"),
         params.get_option("--renderer"),
-        params.get_option("--game"));
+        params.get_option("--game"),
+        params.arguments());
     app.run();
 }
