@@ -7,6 +7,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 include(FetchContent)
+# glm and raylib still ask for CMake < 3.10, which CMake 4 warns about at
+# every configure: they are read as asking for 3.10 (their behavior is the
+# same there). Ours asks for more, so this only touches them.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
 FetchContent_Declare(
     glm
