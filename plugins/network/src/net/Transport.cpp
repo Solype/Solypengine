@@ -45,6 +45,12 @@ LinkSimulator::LinkSimulator(std::unique_ptr<ITransport> inner, LinkConditions c
 {
 }
 
+LinkSimulator::~LinkSimulator()
+{
+    for (auto const& d : _outgoing)
+        _inner->send(d.address, d.data);
+}
+
 int LinkSimulator::copies()
 {
     std::uniform_real_distribution<double> chance(0.0, 1.0);

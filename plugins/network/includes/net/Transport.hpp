@@ -90,6 +90,9 @@ public:
     // one); `seed` makes the drops repeatable.
     LinkSimulator(std::unique_ptr<ITransport> inner, LinkConditions conditions,
         std::function<double()> clock, std::uint32_t seed = 1);
+    // Sends what it still holds right away, delay or not: a Disconnect
+    // queued at shutdown must still leave.
+    ~LinkSimulator() override;
 
     void send(std::string const& to, std::span<std::uint8_t const> data) override;
     void receive(std::vector<Datagram>& out) override;
