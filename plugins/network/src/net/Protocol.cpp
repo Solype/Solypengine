@@ -1,4 +1,5 @@
 #include "net/Protocol.hpp"
+#include <bit>
 
 namespace net {
 
@@ -30,6 +31,11 @@ void ByteWriter::u32(std::uint32_t value)
 {
     for (int shift = 0; shift < 32; shift += 8)
         _out.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+
+void ByteWriter::f32(float value)
+{
+    u32(std::bit_cast<std::uint32_t>(value));
 }
 
 void ByteWriter::bytes(std::span<std::uint8_t const> data)
@@ -71,6 +77,11 @@ std::uint32_t ByteReader::u32()
         value |= static_cast<std::uint32_t>(_data[_pos + i]) << (8 * i);
     _pos += 4;
     return value;
+}
+
+float ByteReader::f32()
+{
+    return std::bit_cast<float>(u32());
 }
 
 std::span<std::uint8_t const> ByteReader::bytes(std::size_t count)

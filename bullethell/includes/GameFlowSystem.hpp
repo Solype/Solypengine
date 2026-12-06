@@ -39,7 +39,10 @@ class GameFlowSystem : public ecs::BaseSystem<
     >
 > {
 public:
-    explicit GameFlowSystem(ecs::entity player);
+    // online: playing over the network (net::Network not offline). The
+    // menus are then local: they never stop time, the server keeps
+    // simulating for everyone else.
+    explicit GameFlowSystem(ecs::entity player, bool online = false);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
@@ -50,4 +53,5 @@ private:
     void reset_run(Accessor &sys_con, ecs::Command &command);
 
     ecs::entity _player;
+    bool _online = false;
 };

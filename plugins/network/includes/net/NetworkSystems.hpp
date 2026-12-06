@@ -1,28 +1,62 @@
 #pragma once
 
 #include "ecs/BaseSystem.hpp"
+#include "ecs/EngineState.hpp"
+#include "ecs/Registry.hpp"
+#include "input/PlayerInput.hpp"
 #include "net/Network.hpp"
+#include "net/Replication.hpp"
+#include <cstdint>
+#include <unordered_map>
 
 // The network plugin's systems. Game systems that read net::Message or
-// net::PeerEvent should depend on NetworkReceiveSystem
-// (find_system<net::NetworkReceiveSystem>()), and nothing needs to run
-// before NetworkSendSystem: it is an Update system, after every tick.
+// net::PeerEvent, or the input::PlayerInput of entities clients own,
+// should depend on NetworkReceiveSystem
+// (find_system<net::NetworkReceiveSystem>()). The Update ones run in
+// registration order: replication, then sending.
 namespace net {
 
-// Game, every tick, first thing: drains what the transport received
-// (its thread queued it meanwhile), runs the handshakes and timeouts, and
-// publishes this tick's net::PeerEvent and net::Message events. Logs
-// connections and disconnections on stdout.
+// Game, every tick: drains what the transport received (its thread queued
+// it meanwhile), runs the handshakes and timeouts, and sorts the messages:
+//   - snapshots (client) go to the net::Replication resource,
+//   - inputs (server) are written into the input::PlayerInput of the
+//     entity whose net::Owner sent them (the newest one wins),
+//   - the game's own (kind >= kFirstGameMessage) become net::Message
+//     events, next to the tick's net::PeerEvent events.
+// Logs connections and disconnections on stdout.
 class NetworkReceiveSystem : public ecs::BaseSystem<
-    ecs::Components<>,
-    ecs::Resources<Network>,
+    ecs::Components<input::PlayerInput, Owner>,
+    ecs::Resources<Network, Replication>,
     ecs::Events<PeerEvent, Message>
 > {
 public:
     void execute(float dt, Accessor sys, ecs::Command& command) override;
+
+private:
+    std::unordered_map<ClientId, std::uint32_t> _last_input_tick;
 };
 
-// Update, once per frame after the ticks: sends what the game queued this
+// Update, once per frame, only when a tick ran since the last time:
+//   - server: snapshot of every net::Replicated entity, to every client;
+//   - client: applies the newest complete snapshot, then sends the
+//     PlayerInput of its net::LocalAvatar.
+// Does nothing without a net::Replication resource (the game emplaces
+// it). Works on the registry directly, for the component types the game
+// registered at run time: safe because Update systems run one at a time,
+// on the main thread.
+class ReplicationSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<Network, Replication, ecs::EngineState>> {
+public:
+    explicit ReplicationSystem(ecs::registry& reg) : _reg(reg) {}
+    ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
+    void execute(float dt, Accessor sys, ecs::Command& command) override;
+
+private:
+    ecs::registry& _reg;
+    std::uint64_t _last_tick = 0;
+    bool _logged_first_snapshot = false;
+};
+
+// Update, once per frame after the ticks: sends what was queued this
 // frame, plus heartbeats and reliable resends.
 class NetworkSendSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<Network>> {
 public:

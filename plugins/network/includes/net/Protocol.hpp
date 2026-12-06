@@ -79,6 +79,7 @@ public:
     void u8(std::uint8_t value);
     void u16(std::uint16_t value);
     void u32(std::uint32_t value);
+    void f32(float value); // IEEE 754 bits, as u32
     void bytes(std::span<std::uint8_t const> data);
 
     std::size_t size() const { return _out.size(); }
@@ -98,6 +99,7 @@ public:
     std::uint8_t u8();
     std::uint16_t u16();
     std::uint32_t u32();
+    float f32();
     // `count` bytes as a sub-span of the input, empty (and !ok()) if fewer
     // remain.
     std::span<std::uint8_t const> bytes(std::size_t count);

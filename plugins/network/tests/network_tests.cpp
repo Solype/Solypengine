@@ -4,18 +4,22 @@
 // garbage. Everything runs over the in-memory transport on a fake clock,
 // behind the bad-network simulator where it matters, so results are the
 // same on every run; one last test goes through real UDP sockets on
-// loopback. No window, no ECS.
+// loopback, and replication between two registries. No window.
 // Run with `./build.sh test`, `ctest --test-dir build` or
 // ./build/plugins/network/network_tests.
+#include "components/Transform.hpp"
+#include "ecs/Registry.hpp"
 #include "net/Connection.hpp"
 #include "net/Network.hpp"
 #include "net/Protocol.hpp"
+#include "net/Replication.hpp"
 #include "net/Session.hpp"
 #include "net/Transport.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <random>
 #include <set>
@@ -736,6 +740,219 @@ void test_network_resource()
         "shutdown didn't say goodbye");
 }
 
+// --- Replication --- //
+
+struct Team {
+    std::uint8_t number = 0;
+};
+
+net::Replication make_replication()
+{
+    net::Replication replication;
+    replication.add<ecs::Transform>(1, net::write_transform, net::read_transform);
+    replication.add<Team>(2,
+        [](Team const& team, net::ByteWriter& out) { out.u8(team.number); },
+        [](net::ByteReader& in, Team& team) {
+            team.number = in.u8();
+            return in.ok() && in.remaining() == 0;
+        });
+    return replication;
+}
+
+void setup_registry(ecs::registry& reg)
+{
+    reg.register_component<ecs::Transform>();
+    reg.register_component<Team>();
+    reg.register_component<input::PlayerInput>();
+    reg.register_component<net::Replicated>();
+    reg.register_component<net::Owner>();
+    reg.register_component<net::LocalAvatar>();
+}
+
+ecs::Transform at(float x, float y, float z)
+{
+    ecs::Transform transform;
+    transform.set_local_position({ x, y, z });
+    return transform;
+}
+
+bool transfer(net::Replication& from, ecs::registry& server, net::Replication& to, ecs::registry& client,
+    std::uint32_t tick, net::ClientId me)
+{
+    for (auto const& message : from.write_snapshot(server, tick))
+        to.receive_snapshot(message);
+    return to.apply(client, me);
+}
+
+std::size_t copies(ecs::registry& reg)
+{
+    return reg.get_components<net::Replicated>().used_indices().size();
+}
+
+void test_replication()
+{
+    ecs::registry server;
+    ecs::registry client;
+    setup_registry(server);
+    setup_registry(client);
+    net::Replication sent = make_replication();
+    net::Replication received = make_replication();
+
+    ecs::entity const crate = server.create_entity(at(1.f, 2.f, 3.f), net::Replicated {}, Team { 7 });
+    ecs::entity const player = server.create_entity(at(10.f, 0.f, 0.f), net::Replicated {}, net::Owner { 2 });
+    server.create_entity(at(5.f, 5.f, 5.f)); // not replicated
+
+    ecs::entity const avatar = client.create_entity(at(0.f, 0.f, 0.f), net::LocalAvatar {}, input::PlayerInput {});
+
+    CHECK(transfer(sent, server, received, client, 1, 2), "first snapshot not applied");
+    CHECK(sent.entity_count() == 2, "server replicated %zu entities", sent.entity_count());
+    CHECK(client.alive_entity_count() == 2, "client has %zu entities (copy + avatar)", client.alive_entity_count());
+    CHECK(copies(client) == 2, "%zu replicated entities on the client", copies(client));
+
+    std::uint32_t const crate_id = server.get_components<net::Replicated>()[crate]->id;
+    std::uint32_t const player_id = server.get_components<net::Replicated>()[player]->id;
+    CHECK(crate_id != 0 && player_id != 0 && crate_id != player_id, "ids %u, %u", crate_id, player_id);
+
+    auto copy = received.find(crate_id);
+    CHECK(copy && client.get_components<ecs::Transform>()[*copy]->get_local_position() == Vec3(1.f, 2.f, 3.f),
+        "crate's copy not where the crate is");
+    CHECK(copy && client.get_components<Team>().contains(*copy) && client.get_components<Team>()[*copy]->number == 7,
+        "crate's Team not replicated");
+    CHECK(received.find(player_id) == avatar, "our player wasn't bound to the LocalAvatar");
+    CHECK(client.get_components<ecs::Transform>()[avatar]->get_local_position() == Vec3(10.f, 0.f, 0.f),
+        "avatar not moved to our player");
+    CHECK(client.get_components<net::Owner>()[avatar]->client == 2, "avatar's owner");
+
+    // The crate moves and loses its team.
+    server.get_components<ecs::Transform>()[crate]->set_local_position({ 4.f, 4.f, 4.f });
+    server.remove_component<Team>(crate);
+    CHECK(transfer(sent, server, received, client, 2, 2), "second snapshot not applied");
+    CHECK(client.get_components<ecs::Transform>()[*copy]->get_local_position() == Vec3(4.f, 4.f, 4.f), "move not applied");
+    CHECK(!client.get_components<Team>().contains(*copy), "removed component still on the copy");
+
+    // An older snapshot arriving late changes nothing.
+    server.get_components<ecs::Transform>()[crate]->set_local_position({ 9.f, 9.f, 9.f });
+    CHECK(!transfer(sent, server, received, client, 1, 2), "older snapshot applied");
+    CHECK(client.get_components<ecs::Transform>()[*copy]->get_local_position() == Vec3(4.f, 4.f, 4.f), "older snapshot moved it");
+
+    // Deleted on the server: deleted here, but the avatar stays.
+    server.delete_entity(crate);
+    server.delete_entity(player);
+    CHECK(transfer(sent, server, received, client, 3, 2), "third snapshot not applied");
+    CHECK(client.alive_entity_count() == 1 && client.is_entity_valid(avatar), "%zu entities left", client.alive_entity_count());
+    CHECK(!client.get_components<net::Replicated>().contains(avatar), "avatar still bound to a deleted entity");
+    CHECK(!received.find(crate_id) && !received.find(player_id), "deleted ids still known");
+
+    // Another client doesn't take our player for itself.
+    ecs::registry other;
+    setup_registry(other);
+    net::Replication other_received = make_replication();
+    ecs::entity const other_avatar = other.create_entity(at(0.f, 0.f, 0.f), net::LocalAvatar {});
+    server.create_entity(at(1.f, 1.f, 1.f), net::Replicated {}, net::Owner { 2 });
+    CHECK(transfer(sent, server, other_received, other, 4, 3), "snapshot for client 3");
+    CHECK(other.alive_entity_count() == 2 && !other.get_components<net::Replicated>().contains(other_avatar),
+        "client 3 bound client 2's player to its avatar");
+}
+
+void test_snapshot_parts()
+{
+    ecs::registry server;
+    ecs::registry client;
+    setup_registry(server);
+    setup_registry(client);
+    net::Replication sent = make_replication();
+    net::Replication received = make_replication();
+
+    for (int i = 0; i < 150; ++i)
+        server.create_entity(at(float(i), 0.f, 0.f), net::Replicated {}, Team { std::uint8_t(i) });
+    auto messages = sent.write_snapshot(server, 10);
+    CHECK(messages.size() >= 5, "150 entities in %zu messages", messages.size());
+    for (auto const& message : messages)
+        CHECK(message.size() <= net::Connection::kMaxMessageSize, "snapshot part of %zu bytes", message.size());
+
+    // Every part but the first, in reverse order: not applied yet.
+    for (std::size_t i = messages.size(); i-- > 1;)
+        received.receive_snapshot(messages[i]);
+    CHECK(!received.apply(client, 0), "applied without all its parts");
+    received.receive_snapshot(messages[1]); // a duplicate changes nothing
+    received.receive_snapshot(messages[0]);
+    CHECK(received.apply(client, 0), "complete snapshot not applied");
+    CHECK(copies(client) == 150, "%zu copies of 150", copies(client));
+    CHECK(received.applied_tick() == 10, "applied tick %u", received.applied_tick());
+
+    // An empty world empties the client.
+    server.delete_all_entities();
+    CHECK(transfer(sent, server, received, client, 11, 0), "empty snapshot not applied");
+    CHECK(client.alive_entity_count() == 0, "%zu entities left", client.alive_entity_count());
+}
+
+void test_snapshot_garbage()
+{
+    ecs::registry server;
+    ecs::registry client;
+    setup_registry(server);
+    setup_registry(client);
+    net::Replication sent = make_replication();
+    net::Replication received = make_replication();
+    for (int i = 0; i < 5; ++i)
+        server.create_entity(at(float(i), 0.f, 0.f), net::Replicated {}, Team { 1 });
+    Bytes const valid = sent.write_snapshot(server, 1).front();
+
+    std::mt19937 random(99);
+    for (std::uint32_t i = 0; i < 5000; ++i) {
+        Bytes data = valid;
+        // Keep it a snapshot of a new tick, damage the rest.
+        data[1] = static_cast<std::uint8_t>(i + 2);
+        data[2] = static_cast<std::uint8_t>((i + 2) >> 8);
+        for (int flips = 1 + random() % 6; flips > 0; --flips)
+            data[5 + random() % (data.size() - 5)] = static_cast<std::uint8_t>(random());
+        data.resize(5 + random() % (data.size() - 4));
+        received.receive_snapshot(data);
+        received.apply(client, 1);
+    }
+    for (int i = 0; i < 2000; ++i) {
+        Bytes noise(random() % 40);
+        for (auto& b : noise)
+            b = static_cast<std::uint8_t>(random());
+        received.receive_snapshot(noise);
+        received.apply(client, 1);
+    }
+    CHECK(client.alive_entity_count() <= 5 + 1, "garbage created %zu entities", client.alive_entity_count());
+
+    // Non-finite transforms are refused.
+    Bytes bad;
+    net::ByteWriter out(bad);
+    for (int i = 0; i < 10; ++i)
+        out.f32(i == 3 ? std::numeric_limits<float>::quiet_NaN() : 1.f);
+    net::ByteReader in(bad);
+    ecs::Transform transform;
+    CHECK(!net::read_transform(in, transform), "NaN rotation accepted");
+}
+
+void test_input_messages()
+{
+    input::PlayerInput input;
+    input.buttons = 0b101101;
+    input.axes = { 1.5f, -2.f, 0.f, 3.25f };
+    Bytes const message = net::write_input(input, 1234);
+    CHECK(message.front() == net::kInputMessage, "kind %u", unsigned(message.front()));
+
+    input::PlayerInput read;
+    std::uint32_t tick = 0;
+    CHECK(net::read_input(message, read, tick), "input not read back");
+    CHECK(tick == 1234 && read.buttons == input.buttons && read.axes == input.axes, "input changed on the way");
+
+    for (std::size_t length = 0; length < message.size(); ++length)
+        CHECK(!net::read_input(std::span(message.data(), length), read, tick), "truncated input (%zu) accepted", length);
+    Bytes longer = message;
+    longer.push_back(0);
+    CHECK(!net::read_input(longer, read, tick), "input with trailing bytes accepted");
+    Bytes nan = net::write_input(input, 1);
+    for (int i = 0; i < 4; ++i)
+        nan[10 + i] = 0xFF;
+    CHECK(!net::read_input(nan, read, tick), "NaN axis accepted");
+}
+
 // --- Real sockets --- //
 
 void test_udp_loopback()
@@ -819,6 +1036,10 @@ int main()
         { "fuzz", test_fuzz },
         { "options", test_options },
         { "network resource", test_network_resource },
+        { "replication", test_replication },
+        { "snapshot parts", test_snapshot_parts },
+        { "snapshot garbage", test_snapshot_garbage },
+        { "input messages", test_input_messages },
         { "UDP loopback", test_udp_loopback },
     };
     for (auto const& test : tests) {

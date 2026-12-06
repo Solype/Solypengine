@@ -15,11 +15,13 @@
 #include "GameFlowSystem.hpp"
 #include "Health.hpp"
 #include "HudSystem.hpp"
+#include "NetPlayers.hpp"
 #include "PlayerBulletHitSystem.hpp"
 #include "PlayerControlSystem.hpp"
 #include "PlayerHitSystem.hpp"
 #include "Prop.hpp"
 #include "Stats.hpp"
+#include "ecs/EngineState.hpp"
 #include "ecs/Entity.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
@@ -28,6 +30,9 @@
 #include "graphics/components3d.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
+#include "net/Network.hpp"
+#include "net/NetworkSystems.hpp"
+#include "net/Replication.hpp"
 #include "systems/PhysicsSystem3D.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
@@ -148,7 +153,29 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.register_component<bullethell::Health>();
     reg.register_component<bullethell::Prop>();
     reg.emplace_resource<bullethell::Stats>();
-    reg.emplace_resource<bullethell::GameFlow>();
+    auto &flow = reg.emplace_resource<bullethell::GameFlow>();
+
+    // Online (--server / --connect, see NetPlayers.hpp): the players are
+    // replicated, the server drives the clients' ones from their inputs.
+    reg.register_component<bullethell::PlayerAvatar>();
+    reg.register_component<bullethell::AvatarDressed>();
+    reg.register_component<bullethell::AvatarPart>();
+    net::Mode mode = net::Mode::Offline;
+    if (auto network = reg.resource<net::Network>(); network.is_valid())
+        mode = network->mode();
+    bool headless = false;
+    if (auto state = reg.resource<ecs::EngineState>(); state.is_valid())
+        headless = state->headless;
+    bool const online = mode != net::Mode::Offline;
+    if (online)
+        bullethell::register_replication(reg.emplace_resource<net::Replication>());
+    // A dedicated server has nobody to press "Jouer": it plays at once.
+    if (mode == net::Mode::Server && headless)
+        flow.phase = bullethell::Phase::Playing;
+    // This machine's player has a body only where it is simulated: solo
+    // and on a windowed server (the host). A client's follows the server;
+    // a dedicated server's would be an invisible obstacle for the others.
+    bool const local_body = mode == net::Mode::Offline || (mode == net::Mode::Server && !headless);
 
     float screen_width = 1280.0f;
     float screen_height = 720.0f;
@@ -169,15 +196,28 @@ void BulletHellGame::on_init(ecs::registry& reg)
     // hence the offset): heavier than a crate so it can shove them,
     // upright for good (the mouse turns it), frictionless so it doesn't
     // catch on what it brushes past.
-    auto &player_collider = reg.emplace_component<physics::Collider3D>(player, physics::Collider3D::box({ 8.f, 8.f, 8.f }));
-    player_collider.offset = { 0.f, 0.f, 8.f };
-    player_collider.friction = 0.f;
-    player_collider.channels = bullethell::channel::kSolid | bullethell::channel::kEnemyShots;
-    auto &player_body = reg.emplace_component<physics::RigidBody3D>(player);
-    player_body.mass = 3.f;
-    player_body.lock_rotation = true;
-    player_body.can_sleep = false;
+    if (local_body) {
+        auto &player_collider = reg.emplace_component<physics::Collider3D>(player, physics::Collider3D::box({ 8.f, 8.f, 8.f }));
+        player_collider.offset = { 0.f, 0.f, 8.f };
+        player_collider.friction = 0.f;
+        player_collider.channels = bullethell::channel::kSolid | bullethell::channel::kEnemyShots;
+        auto &player_body = reg.emplace_component<physics::RigidBody3D>(player);
+        player_body.mass = 3.f;
+        player_body.lock_rotation = true;
+        player_body.can_sleep = false;
+    }
     reg.emplace_component<bullethell::Health>(player);
+    // A player like the remote ones, with its barrel already (below).
+    reg.emplace_component<bullethell::PlayerAvatar>(player);
+    reg.emplace_component<bullethell::AvatarDressed>(player);
+    if (mode == net::Mode::Server && !headless) {
+        // The host plays too: everyone sees it.
+        reg.emplace_component<net::Owner>(player);
+        reg.emplace_component<net::Replicated>(player);
+    } else if (mode == net::Mode::Client) {
+        // Stands for the player the server gives us, and sends its input.
+        reg.emplace_component<net::LocalAvatar>(player);
+    }
     // What the player asks for each tick, read by PlayerControlSystem;
     // the bindings make the engine fill it from this machine's keyboard
     // and mouse.
@@ -302,7 +342,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     HudSystem::Entities const hud = HudSystem::create_entities(reg, screen_width, screen_height);
     ecs::entity const debug_text = DebugOverlaySystem::create_entity(reg, screen_width);
 
-    reg.systems().add_system(std::make_unique<GameFlowSystem>(player));
+    reg.systems().add_system(std::make_unique<GameFlowSystem>(player, online));
     reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
     reg.systems().add_system(std::make_unique<EnemySpawnSystem>(player, robot_model));
     auto landing_id = reg.systems().add_system(std::make_unique<EnemyLandingSystem>());
@@ -312,6 +352,9 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.systems().add_system(std::make_unique<CameraFollowSystem>(player, camera));
     reg.systems().add_system(std::make_unique<HudSystem>(player, hud));
     reg.systems().add_system(std::make_unique<DebugOverlaySystem>(debug_text));
+    auto net_spawn_id = reg.systems().add_system(std::make_unique<bullethell::NetPlayerSpawnSystem>());
+    auto remote_control_id = reg.systems().add_system(std::make_unique<bullethell::RemotePlayerControlSystem>());
+    reg.systems().add_system(std::make_unique<bullethell::AvatarVisualSystem>());
     reg.systems().add_system(std::make_unique<DiegeticSystem>(diegetic));
     reg.systems().add_system(std::make_unique<TerminalSystem>(terminal, player, sun, ambient));
     auto bullet_hit_id = reg.systems().add_system(std::make_unique<PlayerBulletHitSystem>());
@@ -321,6 +364,12 @@ void BulletHellGame::on_init(ecs::registry& reg)
     // LandedEvent) — events don't feed the scheduler's component-conflict
     // layering, so without this they could run before it and always see
     // a stale/empty queue.
+    // The connections and inputs of this tick, read by NetworkReceiveSystem.
+    if (auto receive_id = reg.systems().find_system<net::NetworkReceiveSystem>()) {
+        net_spawn_id.depends_on(*receive_id);
+        remote_control_id.depends_on(*receive_id);
+    }
+
     if (auto physics_id = reg.systems().find_system<PhysicsSystem3D>()) {
         bullet_hit_id.depends_on(*physics_id);
         player_hit_id.depends_on(*physics_id);

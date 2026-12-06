@@ -8,6 +8,7 @@
 #include "input/InputEvents.hpp"
 #include "physics/PhysicsWorld3D.hpp"
 #include "net/Network.hpp"
+#include "net/Replication.hpp"
 
 // F3 toggles a live engine readout in the top-right corner: FPS and real
 // frame time (averaged over a short window, from EngineState's unscaled
@@ -19,7 +20,7 @@
 // (Update), so it counts frames, not simulation ticks.
 class DebugOverlaySystem : public ecs::BaseSystem<
     ecs::Components<components2d::Text, components2d::Visibility>,
-    ecs::Resources<ecs::EngineState, physics::PhysicsWorld3D, net::Network>,
+    ecs::Resources<ecs::EngineState, physics::PhysicsWorld3D, net::Network, net::Replication>,
     ecs::Events<input::KeyEvent>
 > {
 public:
