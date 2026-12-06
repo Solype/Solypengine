@@ -1,4 +1,5 @@
 #include "EnemySpawnSystem.hpp"
+#include "DiegeticSystem.hpp"
 #include "Collision.hpp"
 #include "Enemy.hpp"
 #include "ecs/Command.hpp"
@@ -30,9 +31,21 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
         return;
 
-    _spawn_timer -= dt;
-    if (_spawn_timer > 0.0f)
-        return;
+    // One asked for from the terminal drops right away; otherwise, on the
+    // timer, if robots drop in on their own.
+    auto controls = sys_con.resource<bullethell::ArenaControls>();
+    bool requested = false;
+    if (controls.is_valid() && controls->spawn_requests > 0) {
+        controls->spawn_requests -= 1;
+        requested = true;
+    }
+    if (!requested) {
+        if (controls.is_valid() && !controls->auto_spawn)
+            return;
+        _spawn_timer -= dt;
+        if (_spawn_timer > 0.0f)
+            return;
+    }
 
     auto &player_transform = sys_con.get<ecs::Transform>(_player);
     if (!player_transform)
@@ -85,6 +98,9 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
         collider,
         body,
         mesh,
-        anim
+        anim,
+        // A marker over its head on the HUD, see DiegeticSystem.
+        bullethell::enemy_marker_text(),
+        bullethell::enemy_marker_anchor()
     );
 }
