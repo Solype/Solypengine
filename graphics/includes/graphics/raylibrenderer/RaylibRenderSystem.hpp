@@ -7,6 +7,7 @@
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
 #include "graphics/CameraView.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include <optional>
@@ -34,9 +35,10 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::Plane,
         components3d::Material,
         components3d::Billboard,
-        components3d::Text3D
+        components3d::Text3D,
+        components3d::NotOccluding
     >,
-    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView>
+    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders>
 > {
 
 public:
@@ -50,5 +52,7 @@ private:
     // only gets re-applied when a system changes it (empty until the
     // first frame applies the initial one).
     std::optional<WindowInfo::CursorMode> _applied_cursor_mode;
+    // This frame's, kept from one to the next for its storage.
+    SceneOccluders _occluders;
 };
 }

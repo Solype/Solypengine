@@ -7,6 +7,7 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "graphics/CameraView.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
@@ -45,9 +46,10 @@ class AsciiRenderSystem : public ecs::BaseSystem<
         components3d::Light,
         components3d::Plane,
         components3d::Billboard,
-        components3d::Text3D
+        components3d::Text3D,
+        components3d::NotOccluding
     >,
-    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView>
+    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders>
 > {
 public:
     AsciiRenderSystem(Terminal& terminal, ModelLibrary const& models);
@@ -88,6 +90,8 @@ private:
     std::vector<glm::vec3> _positions;
     std::vector<glm::vec3> _normals;
     Clock::time_point _next_frame{};
+    // This frame's, kept from one to the next for its storage.
+    SceneOccluders _occluders;
 };
 
 }

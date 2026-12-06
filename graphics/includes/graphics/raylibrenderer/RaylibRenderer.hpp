@@ -69,8 +69,13 @@ public:
     // Half the model's footprint on the ground plane (model space, before
     // any scaling) — 0 if it isn't loaded (yet). For blob shadows.
     float model_radius(AssetId id) const;
+    // The model's bind-pose bounds (model space); false if it isn't loaded
+    // (yet). For renderer::SceneOccluders.
+    bool model_bounds(AssetId id, glm::vec3& low, glm::vec3& high) const;
 
     // GPU-resident unit meshes (a radius-1 sphere; a centered 1x1x1 cube;
+    // its faces textured upright, as seen from outside, the top and bottom
+    // with the image's top toward -z / +z, i.e. away from the front face;
     // a centered 1x1 ground plane lying in XZ, facing +Y) drawn with
     // `transform`/placement. Uploaded once in init_window, instead of
     // raylib's DrawSphere & co. re-tessellating on the CPU every call
@@ -102,6 +107,11 @@ public:
     bool begin_shadow_pass(Vector3 focus, Vector3 light_direction, float area) const;
     // `shadow_light`: index of the casting light in scene.lights.
     void end_shadow_pass(SceneUniforms& scene, int shadow_light) const;
+    // Between the two: for quads pushed through rlgl's batch (billboards),
+    // which then cast where their texture times color has an alpha over
+    // one half. False (draw nothing) if that shader couldn't be built.
+    bool begin_shadow_cutout() const;
+    void end_shadow_cutout() const;
 
     // Recompiles any shader whose files changed on disk (checked at most
     // twice a second) and swaps it in everywhere; on a compile error,
@@ -117,6 +127,8 @@ private:
         int animation_count = 0;
         bool skinned = false;
         float radius = 0.0f;
+        glm::vec3 low{ 0.0f };
+        glm::vec3 high{ 0.0f };
 
         // GPU skinning only — every frame of every clip, posed once at load
         // (bone_count matrices per frame, clips back to back;
@@ -157,6 +169,9 @@ private:
     mutable Mesh _plane_mesh{};
     mutable Material _mesh_material{};
     mutable Shader _default_shader{};
+    // rlgl's default vertex stage, a fragment stage discarding what's
+    // mostly transparent: billboards in the shadow pass.
+    mutable Shader _cutout_shader{};
     mutable bool _meshes_loaded = false;
 
     mutable ShaderLibrary _library;

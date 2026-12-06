@@ -17,6 +17,7 @@
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
 #include "graphics/CameraView.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
@@ -202,6 +203,7 @@ void Core::register_native_components()
     _reg.register_component<components3d::Plane>();
     _reg.register_component<components3d::Material>();
     _reg.register_component<components3d::Billboard>();
+    _reg.register_component<components3d::NotOccluding>();
     _reg.register_component<components3d::Text3D>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::MusicSource>();
@@ -214,6 +216,7 @@ void Core::register_native_resources()
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
     _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<renderer::CameraView>();
+    _reg.emplace_resource<renderer::SceneOccluders>();
     _reg.emplace_resource<ecs::EngineState>().headless = _headless;
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();

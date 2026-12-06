@@ -19,6 +19,85 @@ namespace renderer {
 
 namespace {
 
+// --- Unit cube ---
+// A centered 1x1x1 cube whose every face shows a texture the right way up
+// and not mirrored, as seen from outside: on the sides the image's top is
+// up (+y); on the top face it is toward -z, on the bottom toward +z. A
+// render target on a crate reads like a screen whichever side is seen
+// (raylib's GenMeshCube maps some faces upside down or mirrored).
+Mesh gen_unit_cube()
+{
+    struct Face {
+        Vector3 normal;
+        Vector3 up; // the image's up on that face
+    };
+    Face const faces[6] = {
+        { {  0.0f,  0.0f,  1.0f }, { 0.0f, 1.0f,  0.0f } },
+        { {  0.0f,  0.0f, -1.0f }, { 0.0f, 1.0f,  0.0f } },
+        { {  1.0f,  0.0f,  0.0f }, { 0.0f, 1.0f,  0.0f } },
+        { { -1.0f,  0.0f,  0.0f }, { 0.0f, 1.0f,  0.0f } },
+        { {  0.0f,  1.0f,  0.0f }, { 0.0f, 0.0f, -1.0f } },
+        { {  0.0f, -1.0f,  0.0f }, { 0.0f, 0.0f,  1.0f } },
+    };
+
+    Mesh mesh{};
+    mesh.vertexCount = 24;
+    mesh.triangleCount = 12;
+    mesh.vertices = static_cast<float*>(MemAlloc(24 * 3 * sizeof(float)));
+    mesh.normals = static_cast<float*>(MemAlloc(24 * 3 * sizeof(float)));
+    mesh.texcoords = static_cast<float*>(MemAlloc(24 * 2 * sizeof(float)));
+    mesh.indices = static_cast<unsigned short*>(MemAlloc(36 * sizeof(unsigned short)));
+
+    for (int f = 0; f < 6; ++f) {
+        Vector3 const n = faces[f].normal;
+        Vector3 const up = faces[f].up;
+        // Seen from outside (looking along -n), with `up` up: right.
+        Vector3 const right = Vector3CrossProduct(up, n);
+        // Bottom-left, bottom-right, top-right, top-left: counter-
+        // clockwise from outside, so front faces as raylib culls.
+        float const corners[4][2] = { { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f }, { -0.5f, 0.5f } };
+        for (int c = 0; c < 4; ++c) {
+            int const v = f * 4 + c;
+            Vector3 const p = Vector3Add(Vector3Scale(n, 0.5f),
+                Vector3Add(Vector3Scale(right, corners[c][0]), Vector3Scale(up, corners[c][1])));
+            mesh.vertices[v * 3 + 0] = p.x;
+            mesh.vertices[v * 3 + 1] = p.y;
+            mesh.vertices[v * 3 + 2] = p.z;
+            mesh.normals[v * 3 + 0] = n.x;
+            mesh.normals[v * 3 + 1] = n.y;
+            mesh.normals[v * 3 + 2] = n.z;
+            // Texture coordinates: (0, 0) the image's top-left.
+            mesh.texcoords[v * 2 + 0] = corners[c][0] + 0.5f;
+            mesh.texcoords[v * 2 + 1] = 0.5f - corners[c][1];
+        }
+        unsigned short const base = static_cast<unsigned short>(f * 4);
+        unsigned short const order[6] = { 0, 1, 2, 0, 2, 3 };
+        for (int i = 0; i < 6; ++i)
+            mesh.indices[f * 6 + i] = static_cast<unsigned short>(base + order[i]);
+    }
+    UploadMesh(&mesh, false);
+    return mesh;
+}
+
+// Billboards in the shadow pass: rlgl's default vertex stage (its
+// attribute and uniform names), and a fragment stage that keeps only
+// what's mostly opaque — a sign's letters cast, the clear around them
+// doesn't.
+constexpr char const* kCutoutFragment = R"(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+out vec4 finalColor;
+void main()
+{
+    vec4 color = texture(texture0, fragTexCoord) * fragColor * colDiffuse;
+    if (color.a < 0.5)
+        discard;
+    finalColor = color;
+}
+)";
+
 // --- Mesh merging ---
 // Model files commonly split one object into many meshes (one per glTF
 // node/primitive) even when they share a material — raylib's example
@@ -324,6 +403,8 @@ void RaylibRenderer::load_model(AssetId id, std::string const& path)
 
     BoundingBox box = GetModelBoundingBox(loaded.model);
     loaded.radius = std::max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5f;
+    loaded.low = { box.min.x, box.min.y, box.min.z };
+    loaded.high = { box.max.x, box.max.y, box.max.z };
 
     _models[id] = std::move(loaded);
 }
@@ -332,6 +413,16 @@ float RaylibRenderer::model_radius(AssetId id) const
 {
     auto it = _models.find(id);
     return it != _models.end() ? it->second.radius : 0.0f;
+}
+
+bool RaylibRenderer::model_bounds(AssetId id, glm::vec3& low, glm::vec3& high) const
+{
+    auto it = _models.find(id);
+    if (it == _models.end())
+        return false;
+    low = it->second.low;
+    high = it->second.high;
+    return true;
 }
 
 void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
@@ -571,13 +662,18 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     // seen from a chase camera) — and it's a one-time GPU upload, so
     // tessellation no longer costs anything per frame anyway.
     _sphere_mesh = GenMeshSphere(1.0f, 8, 8);
-    _cube_mesh = GenMeshCube(1.0f, 1.0f, 1.0f);
+    _cube_mesh = gen_unit_cube();
     _plane_mesh = GenMeshPlane(1.0f, 1.0f, 1, 1);
     _mesh_material = LoadMaterialDefault();
     _meshes_loaded = true;
 
     // Keep raylib's own shader around for when the lit one can't be used.
     _default_shader = _mesh_material.shader;
+    _cutout_shader = LoadShaderFromMemory(nullptr, kCutoutFragment);
+    if (_cutout_shader.id == 0 || _cutout_shader.id == rlGetShaderIdDefault()) {
+        TraceLog(LOG_WARNING, "SHADER: no cutout shader — billboards cast no shadow");
+        _cutout_shader = Shader{};
+    }
     if (!_library.init(kShaderDir))
         TraceLog(LOG_WARNING, "SHADER: no lit shader could be compiled — drawing unlit");
 }
@@ -680,6 +776,21 @@ void RaylibRenderer::end_shadow_pass(SceneUniforms& scene, int shadow_light) con
     scene.shadow_texel = 1.0f / static_cast<float>(kShadowMapSize);
 }
 
+bool RaylibRenderer::begin_shadow_cutout() const
+{
+    if (!_depth_pass || _cutout_shader.id == 0)
+        return false;
+    rlDrawRenderBatchActive();
+    BeginShaderMode(_cutout_shader);
+    return true;
+}
+
+void RaylibRenderer::end_shadow_cutout() const
+{
+    rlDrawRenderBatchActive();
+    EndShaderMode();
+}
+
 void RaylibRenderer::set_close_on_escape(bool enabled) const
 {
     SetExitKey(enabled ? KEY_ESCAPE : KEY_NULL);
@@ -725,6 +836,9 @@ void RaylibRenderer::close_window()
         // Not UnloadMaterial: it would also unload the material's shader
         // (a ShaderLibrary one), which the library releases itself — once.
         MemFree(_mesh_material.maps);
+        if (_cutout_shader.id != 0)
+            UnloadShader(_cutout_shader);
+        _cutout_shader = Shader{};
         _meshes_loaded = false;
     }
     if (_shadow_target.id != 0) {

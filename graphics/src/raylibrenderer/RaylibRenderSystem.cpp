@@ -3,6 +3,7 @@
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
 #include "graphics/Picking.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "components/components2d.hpp"
 #include "components/GlobalTransform.hpp"
 #include "raylib.h"
@@ -82,54 +83,17 @@ inline Matrix to_raylib_matrix(glm::mat4 const& g)
     return r;
 }
 
-// An entity's placement in render space: the gameplay-to-render mapping
-// (see the 3D camera below) applied to its whole GlobalTransform —
-// position with z (altitude) becoming render y, rotation re-expressed in
-// render axes, scale with y/z swapped.
-inline glm::mat4 entity_render_matrix(ecs::GlobalTransform const& global)
+// A MeshRenderer and a Cuboid in render space, as raylib wants them (the
+// mapping itself is shared with the ASCII renderer and SceneOccluders, see
+// graphics/SceneOccluders.hpp).
+inline Matrix raylib_mesh_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
 {
-    Vec3 const scale = global.get_scale();
-    Vec3 const safe_scale = glm::max(scale, Vec3{1e-6f});
-    glm::mat3 const rotation(
-        glm::vec3(global.matrix[0]) / safe_scale.x,
-        glm::vec3(global.matrix[1]) / safe_scale.y,
-        glm::vec3(global.matrix[2]) / safe_scale.z);
-
-    // Swaps y and z: gameplay (x, y, z = altitude) <-> render (x, y = up,
-    // z). Its own inverse, so conjugating by it re-expresses a gameplay
-    // rotation in render axes — a yaw around gameplay Z becomes a yaw
-    // around render Y (sign flipped, since the swap flips handedness).
-    glm::mat3 const swap(1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f, 0.0f);
-    glm::mat3 const render_rotation = swap * rotation * swap;
-
-    Vec3 const pos = global.get_position();
-    glm::mat4 entity = glm::translate(glm::mat4(1.0f), glm::vec3(pos.x, pos.z, pos.y));
-    entity *= glm::mat4(render_rotation);
-    return glm::scale(entity, glm::vec3(scale.x, scale.z, scale.y));
+    return to_raylib_matrix(renderer::mesh_render_matrix(global, mesh));
 }
 
-// A MeshRenderer: the entity's placement, times the component's own
-// model-space import fix-up.
-inline Matrix mesh_render_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
+inline Matrix raylib_cuboid_matrix(ecs::GlobalTransform const& global, components3d::Cuboid const& cuboid)
 {
-    glm::mat4 fixup = glm::translate(glm::mat4(1.0f), mesh.offset);
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    fixup = glm::scale(fixup, glm::vec3(mesh.scale));
-
-    return to_raylib_matrix(entity_render_matrix(global) * fixup);
-}
-
-// A Cuboid: the renderer's unit cube (centered on its origin) scaled to
-// size, then lifted by half its height so its bottom face sits on the
-// entity's own position — all before the entity's placement, so the box
-// turns around its base, like a standing object.
-inline Matrix cuboid_render_matrix(ecs::GlobalTransform const& global, components3d::Cuboid const& cuboid)
-{
-    glm::mat4 m = glm::scale(entity_render_matrix(global), cuboid.size);
-    m = glm::translate(m, glm::vec3(0.0f, 0.5f, 0.0f));
-    return to_raylib_matrix(m);
+    return to_raylib_matrix(renderer::cuboid_render_matrix(global, cuboid));
 }
 
 // A flat dark disc on the ground under something in the air, so its
@@ -157,6 +121,22 @@ inline ::Camera3D to_raylib_camera(CameraView const& view)
     camera.fovy = view.fov;
     camera.projection = CAMERA_PERSPECTIVE;
     return camera;
+}
+
+// One quad into rlgl's batch (inside rlBegin(RL_QUADS)): from its top-left
+// corner, `across` to the top-right one, `down` to the bottom-left one,
+// with texture coordinates u0..u1 x v0..v1 (v0 at the top).
+inline void push_quad(glm::vec3 top_left, glm::vec3 across, glm::vec3 down,
+    float u0, float v0, float u1, float v1)
+{
+    glm::vec3 const tl = top_left;
+    glm::vec3 const tr = top_left + across;
+    glm::vec3 const br = top_left + across + down;
+    glm::vec3 const bl = top_left + down;
+    rlTexCoord2f(u0, v0); rlVertex3f(tl.x, tl.y, tl.z);
+    rlTexCoord2f(u0, v1); rlVertex3f(bl.x, bl.y, bl.z);
+    rlTexCoord2f(u1, v1); rlVertex3f(br.x, br.y, br.z);
+    rlTexCoord2f(u1, v0); rlVertex3f(tr.x, tr.y, tr.z);
 }
 
 // Where an entity's 2D component lands on the picture being drawn.
@@ -342,19 +322,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             c.b = static_cast<unsigned char>(c.b + (f.b - c.b) * fog);
             return c;
         };
-        // One quad: `origin` plus right * x + up * y for its corners, with
-        // texture coordinates u0..u1 x v0..v1 (v0 at the top).
-        auto quad = [](glm::vec3 top_left, glm::vec3 across, glm::vec3 down,
-            float u0, float v0, float u1, float v1) {
-            glm::vec3 const tl = top_left;
-            glm::vec3 const tr = top_left + across;
-            glm::vec3 const br = top_left + across + down;
-            glm::vec3 const bl = top_left + down;
-            rlTexCoord2f(u0, v0); rlVertex3f(tl.x, tl.y, tl.z);
-            rlTexCoord2f(u0, v1); rlVertex3f(bl.x, bl.y, bl.z);
-            rlTexCoord2f(u1, v1); rlVertex3f(br.x, br.y, br.z);
-            rlTexCoord2f(u1, v0); rlVertex3f(tr.x, tr.y, tr.z);
-        };
+        auto quad = push_quad;
 
         // Visible from both sides (a Fixed panel seen from behind).
         rlDrawRenderBatchActive();
@@ -492,7 +460,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         };
         auto draw_cuboid = [&](components3d::Cuboid const& cuboid, ecs::GlobalTransform const& global,
             components3d::Material const* material) {
-            _renderer.draw_cube(cuboid_render_matrix(global, cuboid), to_raylib_color(cuboid.color), cuboid.specular, material);
+            _renderer.draw_cube(raylib_cuboid_matrix(global, cuboid), to_raylib_color(cuboid.color), cuboid.specular, material);
         };
         auto sphere_radius = [](components3d::Sphere3D const& sphere, ecs::GlobalTransform const& global) {
             Vec3 const scale = global.get_scale();
@@ -518,7 +486,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 time = anim->time;
                 looping = anim->looping;
             }
-            _renderer.draw_model(mesh.model, mesh_render_matrix(global, mesh),
+            _renderer.draw_model(mesh.model, raylib_mesh_matrix(global, mesh),
                 to_raylib_color(mesh.tint), clip, time, looping, mesh.specular, material);
         };
 
@@ -573,11 +541,49 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             }
         };
 
+        // Billboards into the shadow map, turned as `view` sees them (so a
+        // shadow matches the panel seen), cut out where they're mostly
+        // transparent.
+        auto cast_billboard_shadows = [&]() {
+            if (!_renderer.begin_shadow_cutout())
+                return;
+            float const shadow_reach = environment.shadow_area * 0.75f;
+            rlDisableBackfaceCulling();
+            for (auto [entity, billboard] : sys_con.query<components3d::Billboard>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!billboard.cast_shadows || !is_visible(entity) || !global || billboard.tint.a() < 0.5f)
+                    continue;
+                Vec3 const pos = global->get_position();
+                float const dx = pos.x - camera_look_at.x;
+                float const dz = pos.y - camera_look_at.z;
+                if (dx * dx + dz * dz > shadow_reach * shadow_reach)
+                    continue;
+                unsigned int texture_id = rlGetTextureIdDefault();
+                if (billboard.texture.value() != 0) {
+                    Texture2D const* texture = _renderer.get_texture(billboard.texture);
+                    if (texture == nullptr || billboard.texture.value() == target_id)
+                        continue;
+                    texture_id = texture->id;
+                }
+                Panel const panel = billboard_panel(billboard, *global, view);
+                ::Color const c = to_raylib_color(billboard.tint);
+                rlSetTexture(texture_id);
+                rlBegin(RL_QUADS);
+                rlColor4ub(c.r, c.g, c.b, c.a);
+                push_quad(panel.top_left, panel.across, panel.down, 0.0f, 0.0f, 1.0f, 1.0f);
+                rlEnd();
+                rlSetTexture(0);
+            }
+            _renderer.end_shadow_cutout();
+            rlEnableBackfaceCulling();
+        };
+
         bool real_shadows = false;
         if (environment.shadows && shadow_light >= 0
             && _renderer.begin_shadow_pass(camera_look_at, scene.lights[static_cast<std::size_t>(shadow_light)].direction,
                 environment.shadow_area)) {
             draw_world(true);
+            cast_billboard_shadows();
             _renderer.end_shadow_pass(scene, shadow_light);
             real_shadows = true;
         }
@@ -671,8 +677,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Vector2 const scale = to_raylib_scale2d(global);
             auto &anchor = sys_con.get<components2d::WorldAnchor>(entity);
             if (anchor && view != nullptr && view->active) {
-                std::optional<ScreenPoint> const point = view->world_to_screen(global.get_position() + anchor->world_offset);
+                glm::vec3 const world_point = global.get_position() + anchor->world_offset;
+                std::optional<ScreenPoint> const point = view->world_to_screen(world_point);
                 if (!point || (anchor->max_distance > 0.0f && point->distance > anchor->max_distance))
+                    return std::nullopt;
+                if (anchor->occluded && !_occluders.in_sight(view->eye_position(), world_point, { static_cast<std::size_t>(entity) }))
                     return std::nullopt;
                 float factor = 1.0f;
                 if (anchor->reference_distance > 0.0f)
@@ -813,6 +822,14 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             EndMode2D();
         }
     };
+
+    // --- What hides what --- (WorldAnchors below, and game systems
+    // through the resource: picking)
+    collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
+        return _renderer.model_bounds(model, low, high);
+    });
+    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
+        *occluders.operator->().operator->() = _occluders;
 
     // --- Render targets --- (before the screen, so what's shown of them
     // there is this frame's)
