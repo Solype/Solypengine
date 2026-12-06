@@ -87,6 +87,10 @@ headless du transport en mémoire sous ASan.
 
 ## Étape 2 : réplication minimale
 
+✅ *(fait : `net::Replication`, `net::Replicated` / `Owner` / `LocalAvatar`, inputs
+envoyés au serveur ; dans bullethell, joueurs seulement — `NetPlayers.hpp`.
+Voir le README, « Replication ».)*
+
 - **Un composant `NetworkId`**, attribué par le serveur, avec une table de
   correspondance vers l'entité locale de chaque côté. Un `ecs::entity` ne peut
   pas servir d'identifiant : il est réutilisé après suppression et diffère

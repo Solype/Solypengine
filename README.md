@@ -56,8 +56,9 @@ rigid-body physics.
 - **Networking** (`plugins/network`, first stage): UDP transport on
   standalone Asio, acks, an unreliable and a reliable ordered channel,
   sessions (handshake with version check, heartbeats, timeouts), RTT and
-  loss measurement, and a bad-network simulator. `--server` / `--connect`.
-  No replication yet. See "Networking" below.
+  loss measurement, a bad-network simulator, and replication by full
+  snapshots, with inputs sent to an authoritative server. `--server` /
+  `--connect`. bullethell replicates its players. See "Networking" below.
 
 ## Building
 
@@ -133,9 +134,13 @@ The suites run with no window and no plugin loading:
   wire format, acks, both channels under 30 % loss with jitter and
   duplicates, the handshake and its refusals, heartbeats, timeouts,
   disconnection, RTT and loss measurement, launch options, and 20,000
-  random or damaged datagrams. All of it runs on the in-memory transport
-  and a fake clock, so the results are the same on every run, plus one
-  round trip through real UDP sockets on loopback. No ECS.
+  random or damaged datagrams.
+  Replication between two registries is covered too: copies, updates,
+  deletion, binding to the LocalAvatar, snapshots split into parts and
+  arriving out of order, and damaged snapshots. All of it runs on the
+  in-memory transport and a fake clock, so the results are the same on
+  every run, plus one round trip through real UDP sockets on loopback.
+  Built with the ECS core sources.
 
 ### Profiling systems (Debug only)
 
@@ -185,7 +190,7 @@ bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
-  network/      UDP transport, acks, channels, sessions, net::Network resource, tests/
+  network/      UDP transport, acks, channels, sessions, net::Network resource, replication, tests/
   stats/, stats_report/  examples (one plugin depending on another)
 unused/       (git-ignored) old 2D demo game, sprite packs, unreferenced assets
 TODO.md       (git-ignored) personal roadmap, in French
@@ -587,10 +592,9 @@ mapped: its code isn't replaced). Not undone: assets registered in the
 
 ### Networking (`plugins/network`)
 
-Stage 1 of `NetworkPlan.md`: the **transport and sessions**, with no
-replication yet (no entity is synchronized: each process runs its own
-world). The authoritative server, snapshots and interpolation come next
-(stages 2 and 3).
+Stages 1 and 2 of `NetworkPlan.md`: the **transport and sessions**, and
+**replication** with full snapshots. In bullethell, only the players are
+replicated so far. Interpolation, the robots and the bullets are stage 3.
 
 ```bash
 ./solypengine --headless --game=bullethell --server        # dedicated server, UDP 27015
@@ -659,7 +663,8 @@ The plugin's systems (`NetworkSystems.hpp`):
 
 | System | Category | What it does |
 |---|---|---|
-| `NetworkReceiveSystem` | Game, every tick | `update`, then publishes the tick's `net::PeerEvent` and `net::Message` events |
+| `NetworkReceiveSystem` | Game, every tick | `update`; snapshots to `net::Replication`, inputs into the senders' `PlayerInput`, then the tick's `net::PeerEvent` and `net::Message` events |
+| `ReplicationSystem` | Update, every frame a tick ran | server: snapshot to every client; client: apply the newest, send the `LocalAvatar`'s input |
 | `NetworkSendSystem` | Update, every frame | `flush` |
 | `NetworkShutdownSystem` | Shutdown | disconnects everyone, or leaves |
 
@@ -670,10 +675,70 @@ events. A Game system reading them should
 against `network` and list it in `GameInterface::plugins`, as bullethell
 does (for its F3 line so far).
 
-Not done yet (see the later stages of the plan): handshake tokens
-against spoofed addresses, per-client rate limits, a client sharing its
-process with the server (hosting currently means a windowed
-`--server`), and reconnecting after a disconnection.
+#### Replication (`net/Replication.hpp`)
+
+Stage 2: the server is authoritative over the entities it replicates,
+and the clients mirror them.
+
+- **What is replicated** is up to the game. It emplaces the
+  `net::Replication` resource (on both sides, owned by the game) and
+  registers each component type with an **explicit id** and its
+  (de)serialization: `replication.add<ecs::Transform>(1,
+  net::write_transform, net::read_transform)`. `TypeId`s can't be used:
+  they depend on registration order, so they may differ between
+  processes. `net::write_nothing`/`read_nothing` handle marker components.
+- **Server**: an entity with `net::Replicated` is sent (its `id` is given
+  by the resource), with its `net::Owner` (the client whose inputs drive
+  it, 0 for nobody or the host) and the registered components it has.
+- **Full snapshots** on the unreliable channel, every tick that has
+  clients, split into parts under the message size limit (at most 255).
+  A client applies the newest snapshot whose parts have all arrived:
+  - an entity that appears is created;
+  - one that disappears is deleted;
+  - a registered component missing from it is removed;
+  - an older snapshot arriving late is dropped.
+  This is robust to losses, unlike separate spawn and despawn events. The
+  delta against the last acknowledged snapshot is stage 4.
+- **The local player**: a client entity with `net::LocalAvatar` takes the
+  state of the replicated entity the server gives *this* client, instead
+  of a copy being created. Its `input::PlayerInput` is sent to the
+  server every tick (unreliable). The server writes it into the
+  `PlayerInput` of the entity whose `Owner` sent it. The newest input
+  wins, and reordered ones are dropped.
+- **Messages**: the first byte of a message is its kind. Below
+  `net::kFirstGameMessage` (16) they belong to the engine (1: snapshot,
+  2: input) and are consumed by the plugin. The others reach the game as
+  `net::Message`.
+- `ReplicationSystem` (Update, once per frame when a tick ran) does both
+  sides. It works on the registry directly, for types only known at run
+  time. Update systems run one at a time on the main thread, so this is
+  safe.
+
+**In bullethell** (`bullethell/includes/NetPlayers.hpp`), players only:
+
+- **Server**: one player body per connected client, on a circle around
+  the start, driven by that client's inputs (`RemotePlayerControlSystem`,
+  sharing `drive_player` with the local player). Remote players can't
+  fire yet.
+- **Host**: a windowed `--server` also plays, and everyone sees it. A
+  dedicated server (`--headless`) starts in Playing, and its own player
+  has no body.
+- **Client**: its player has no local physics and follows the server one
+  round trip late (no prediction or interpolation yet). The others are
+  drawn as cubes in their client's color, with a barrel
+  (`AvatarVisualSystem`).
+- **Menus**: online, the menus and pause never stop time.
+- Robots, bullets, crates and the terminal stay local to each process.
+- F3 shows how many entities are replicated.
+
+Not done yet (see the later stages of the plan):
+
+- interpolation and prediction;
+- delta snapshots and quantization;
+- handshake tokens against spoofed addresses, and per-client rate limits;
+- a client sharing its process with the server (hosting currently means
+  a windowed `--server`);
+- reconnecting after a disconnection.
 
 ## Performance notes
 
@@ -695,8 +760,10 @@ next lever.
 
 Highlights (details in `TODO.md`): finishing 3D (instancing, cascaded
 shadows, more lights, capsules/CCD), polishing the bullethell showcase
-(particles, sound, waves), then networking: the transport is in (`plugins/network`); replication,
-interpolation and prediction follow `NetworkPlan.md`.
+(particles, sound, waves), then networking: the transport and replication are in
+(`plugins/network`), and the players are replicated in bullethell;
+interpolation, robots and bullets, delta snapshots and prediction follow
+`NetworkPlan.md`.
 
 ## License
 

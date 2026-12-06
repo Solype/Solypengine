@@ -65,6 +65,9 @@ void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
         physics_stats.candidate_pairs, physics_stats.contact_pairs);
 
     if (auto network = sys_con.resource<net::Network>(); network.is_valid() && network->mode() != net::Mode::Offline) {
+        std::size_t replicated = 0;
+        if (auto replication = sys_con.resource<net::Replication>(); replication.is_valid())
+            replicated = replication->entity_count();
         net::NetworkSummary const summary = network->summary();
         std::size_t const used = std::strlen(buffer);
         if (summary.mode == net::Mode::Server)
@@ -78,6 +81,10 @@ void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
         else
             std::snprintf(buffer + used, sizeof(buffer) - used, "\nRéseau : %s (%s)",
                 summary.state == "connecting" ? "connexion" : "déconnecté", summary.address.c_str());
+        if (summary.mode == net::Mode::Server || summary.state == "connected") {
+            std::size_t const end = std::strlen(buffer);
+            std::snprintf(buffer + end, sizeof(buffer) - end, "\n%zu entités répliquées", replicated);
+        }
     }
 
     if (auto &text = sys_con.get<components2d::Text>(_text))

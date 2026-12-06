@@ -2,8 +2,9 @@
 #include "Controls.hpp"
 #include "ecs/Command.hpp"
 
-GameFlowSystem::GameFlowSystem(ecs::entity player)
+GameFlowSystem::GameFlowSystem(ecs::entity player, bool online)
     : _player(player)
+    , _online(online)
 {
 }
 
@@ -116,7 +117,7 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
     bool const playing = flow->phase == bullethell::Phase::Playing;
 
     if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid())
-        state->time_scale = playing ? 1.0f : 0.0f;
+        state->time_scale = playing || _online ? 1.0f : 0.0f;
 
     if (auto &bindings = sys_con.get<input::InputBindings>(_player))
         bindings->enabled = playing;
