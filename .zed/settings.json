@@ -1,0 +1,16 @@
+// Zed, this project only.
+{
+  "lsp": {
+    "clangd": {
+      "binary": {
+        // The build uses MinGW-w64 (g++): clangd asks it for its own
+        // headers and target instead of guessing MSVC's.
+        "arguments": [
+          "--query-driver=C:/Users/*/AppData/Local/Microsoft/WinGet/Packages/**/mingw64/bin/*.exe,C:/msys64/**/bin/*.exe",
+          "--background-index",
+          "--header-insertion=never"
+        ]
+      }
+    }
+  }
+}
