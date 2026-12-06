@@ -249,6 +249,13 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
             {
                 load_model(id, asset.get_path());
             }
+            else if constexpr (std::is_same_v<T, assets::RenderTargetAsset>)
+            {
+                RenderTexture2D target = LoadRenderTexture(std::max(asset.get_width(), 1), std::max(asset.get_height(), 1));
+                // Shown on surfaces at every angle and distance: smooth it.
+                SetTextureFilter(target.texture, TEXTURE_FILTER_BILINEAR);
+                _targets.emplace(id, target);
+            }
         }, variant);
     }
 }
@@ -395,7 +402,20 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
         for (int i = 0; i < model.materialCount; ++i)
             model.materials[i].shader = program->shader;
     }
+    // Same for a Material's texture: swapped in, then each material's own
+    // put back (the materials are shared by every entity of this model).
+    Texture2D const* texture = material_texture(material);
+    std::vector<Texture2D> own_textures;
+    if (texture != nullptr) {
+        own_textures.reserve(static_cast<std::size_t>(model.materialCount));
+        for (int i = 0; i < model.materialCount; ++i) {
+            own_textures.push_back(model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture);
+            model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = *texture;
+        }
+    }
     DrawModel(model, { 0.0f, 0.0f, 0.0f }, 1.0f, tint);
+    for (std::size_t i = 0; i < own_textures.size(); ++i)
+        model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = own_textures[i];
     if (swap) {
         for (int i = 0; i < model.materialCount; ++i)
             model.materials[i].shader = lit;
@@ -433,7 +453,15 @@ void RaylibRenderer::draw_primitive(Mesh const& mesh, Matrix const& transform, :
         return;
     _mesh_material.shader = program->shader;
     _library.prepare(*program, false, tile_size, checker_color, specular, material);
+    Texture2D const* texture = material_texture(material);
+    if (texture == nullptr) {
+        DrawMesh(mesh, _mesh_material, transform);
+        return;
+    }
+    Texture2D const plain = _mesh_material.maps[MATERIAL_MAP_DIFFUSE].texture;
+    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].texture = *texture;
     DrawMesh(mesh, _mesh_material, transform);
+    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].texture = plain;
 }
 
 std::unique_ptr<ecs::ISystem> RaylibRenderer::get_init_window_system() const
@@ -468,8 +496,25 @@ std::unique_ptr<ecs::ISystem> RaylibRenderer::get_load_assets_system()
 
 const Texture2D* RaylibRenderer::get_texture(AssetId id) const
 {
-    auto it = _textures.find(id);
-    return it != _textures.end() ? &it->second : nullptr;
+    if (auto it = _textures.find(id); it != _textures.end())
+        return &it->second;
+    if (auto it = _targets.find(id); it != _targets.end())
+        return &it->second.texture;
+    return nullptr;
+}
+
+RenderTexture2D const* RaylibRenderer::get_target(AssetId id) const
+{
+    auto it = _targets.find(id);
+    return it != _targets.end() ? &it->second : nullptr;
+}
+
+Texture2D const* RaylibRenderer::material_texture(components3d::Material const* material) const
+{
+    if (material == nullptr || material->texture.value() == 0 || _depth_pass
+        || material->texture.value() == _current_target)
+        return nullptr;
+    return get_texture(material->texture);
 }
 
 const Font* RaylibRenderer::get_font(AssetId id) const
@@ -493,6 +538,8 @@ const Music* RaylibRenderer::get_music(AssetId id) const
 void RaylibRenderer::unload_all()
 {
     for (auto& [id, tex] : _textures) UnloadTexture(tex);
+    for (auto& [id, target] : _targets) UnloadRenderTexture(target);
+    _targets.clear();
     for (auto& [id, font] : _fonts) UnloadFont(font);
     for (auto& [id, sound] : _sounds) UnloadSound(sound);
     for (auto& [id, music] : _musics) UnloadMusicStream(music);

@@ -6,6 +6,7 @@
 #include "components/GlobalTransform.hpp"
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
+#include "graphics/CameraView.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include <optional>
@@ -22,6 +23,8 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::Text,
         components2d::Visibility,
         components2d::Camera2D,
+        components2d::WorldAnchor,
+        components2d::CanvasTarget,
         components3d::Cuboid,
         components3d::Sphere3D,
         components3d::Camera,
@@ -29,9 +32,11 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::SkeletalAnimation,
         components3d::Light,
         components3d::Plane,
-        components3d::Material
+        components3d::Material,
+        components3d::Billboard,
+        components3d::Text3D
     >,
-    ecs::Resources<ecs::EngineState, WindowInfo, Environment>
+    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView>
 > {
 
 public:

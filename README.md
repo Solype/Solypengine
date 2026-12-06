@@ -32,6 +32,10 @@ rigid-body physics.
 - **2D rendering**: sprites, sprite animations, text, rects, circles. With a
   3D camera active, every 2D component becomes a screen-space overlay
   (HUD and menus).
+- **Diegetic UI**: 2D pinned to 3D points, billboards and 3D text,
+  render targets (cameras and 2D canvases drawn into textures shown on
+  in-world screens), and mouse picking on those screens. See "Diegetic UI"
+  below.
 - **Terminal rendering** (second renderer plugin, ncurses or the Windows
   console, no raylib): the 3D world, animated glTF models included,
   rendered on the CPU at 2 x 4
@@ -142,6 +146,7 @@ systems: read them as relative weights and spikes, then confirm in Release.
 | ZQSD on AZERTY (WASD on QWERTY, physical keys) | Move relative to the camera |
 | Space | Jump (only when grounded) |
 | Left mouse button (hold) | Fire |
+| Right mouse button (hold) | Use the in-world terminal (free cursor, left-click an entry) |
 | Escape | Pause / resume |
 | Arrows + Enter | Navigate menus |
 | F3 | Debug overlay (FPS, ms/frame, entities, physics stats) |
@@ -349,6 +354,54 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 - Game shaders: `components3d::Material{shader, params}` with an
   `assets::ShaderAsset`. They can `#include "lighting.glsl"` (`solyShade`,
   `solyFog`, `solyShadow`) and engine uniforms are bound automatically.
+
+### Diegetic UI
+
+UI that lives in the game world rather than on a flat HUD, at four levels:
+
+1. **Plain geometry**: any `Cuboid`, `Sphere3D` or model *is* UI if the game
+   says so (a door's color, a pickup's glow).
+2. **2D pinned to the world**, `components2d::WorldAnchor`: the entity's 2D
+   components (Sprite, Rect, Circle, Text) are drawn on the HUD where its
+   world position appears through the 3D camera (`world_offset`,
+   `screen_offset`, optional distance scaling and cut-off). Health bars,
+   name tags, objective markers. They stay the same pixel size and are not
+   hidden behind walls.
+3. **In the 3D pass**, `components3d::Billboard` (a textured or plain
+   rectangle) and `components3d::Text3D`: depth-tested, fogged, unlit,
+   sorted back to front. `Facing::Camera` (square to the screen),
+   `Upright` (turns around the vertical only) or `Fixed` (the entity's own
+   orientation: a sign, a screen on a wall).
+4. **Render targets**, `assets::RenderTargetAsset(name, width, height)`:
+   a texture the renderer draws into each frame. A `components3d::Camera`
+   with `target` set renders the world into it (`distance = 0` makes it
+   first-person: a security camera, a mirror); 2D components with a
+   `components2d::CanvasTarget` are drawn into it in its own pixels (a
+   menu, a scoreboard), over the camera's picture if there is one. Its id
+   works anywhere a texture id does: a `Sprite`, a `Billboard`, or
+   `components3d::Material::texture` on any surface (no custom shader
+   needed).
+
+**Interaction**: `renderer::CameraView` (a resource, the screen camera of
+the last frame) gives `world_to_screen` and `screen_to_direction`;
+`graphics/Picking.hpp` turns the mouse into a canvas pixel on a billboard
+(`pick_billboard`, `raycast_panel`, hit `uv` in [0, 1]). Both renderers
+build billboards with the same `billboard_panel`, so what is clicked is
+exactly what is drawn. Picking ignores whatever stands in front of the
+panel: check `distance` if it matters.
+
+The ASCII renderer has no render targets (target cameras and canvases are
+skipped, textured billboards show their tint); WorldAnchor, Billboard and
+Text3D work there too.
+
+In bullethell (`DiegeticSystem`, `TerminalSystem`): a panning security
+camera whose feed, with a REC/kill-count overlay, plays on a monitor and
+on the top crate of the pyramid; floating signs; a marker over each
+robot; and a terminal left of the start. Hold the right mouse button to
+use it (the cursor is freed and the player stops), then left-click an
+entry: day/night, the camera's pan, a heal on a cooldown, or dropping a
+robot. For now robots only come from that button
+(`ArenaControls::auto_spawn`, off).
 
 ### The ASCII renderer (`ascii/`)
 
