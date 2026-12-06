@@ -8,6 +8,7 @@
 #include "ecs/Registry.hpp"
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
+#include "net/Network.hpp"
 #include <array>
 
 // Everything drawn on screen that isn't the 3D world: the in-game HUD
@@ -21,7 +22,7 @@
 // for the current GameFlow phase.
 class HudSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, components2d::Text, components2d::Rect, components2d::Visibility, bullethell::Health>,
-    ecs::Resources<bullethell::GameFlow, bullethell::Stats>
+    ecs::Resources<bullethell::GameFlow, bullethell::Stats, net::Network>
 > {
 public:
     struct Entities {

@@ -163,6 +163,20 @@ void Network::shutdown()
         _client->disconnect();
 }
 
+void Network::restart(Options const& options, double now)
+{
+    shutdown();
+    flush(now);
+    std::string status = std::move(_status);
+    *this = Network();
+    _status = std::move(status);
+    if (options.mode != Mode::Offline) {
+        Network started(options, now);
+        started._status = std::move(_status);
+        *this = std::move(started);
+    }
+}
+
 bool Network::send(Channel channel, std::span<std::uint8_t const> data)
 {
     if (_server)
