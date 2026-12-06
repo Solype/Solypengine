@@ -90,10 +90,11 @@ bool contains(std::vector<std::string> const& names, std::string const& name)
 
 }
 
-Core::Core(bool headless, std::string renderer, std::string game)
+Core::Core(bool headless, std::string renderer, std::string game, std::vector<std::string> arguments)
     : _requested_renderer(std::move(renderer))
     , _requested_game(std::move(game))
     , _headless(headless)
+    , _arguments(std::move(arguments))
 {
     _available_library = scan_for_libraries("./games");
     if (!_headless)
@@ -217,7 +218,9 @@ void Core::register_native_resources()
     _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<renderer::CameraView>();
     _reg.emplace_resource<renderer::SceneOccluders>();
-    _reg.emplace_resource<ecs::EngineState>().headless = _headless;
+    auto &state = _reg.emplace_resource<ecs::EngineState>();
+    state.headless = _headless;
+    state.arguments = _arguments;
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
     _reg.emplace_resource<assets::AssetStore>();

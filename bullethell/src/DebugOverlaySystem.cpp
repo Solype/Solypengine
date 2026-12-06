@@ -4,6 +4,7 @@
 #include "components/Transform.hpp"
 #include "graphics/Color.hpp"
 #include <cstdio>
+#include <cstring>
 
 namespace {
 // Frame times are averaged over this long before the readout refreshes:
@@ -56,12 +57,28 @@ void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
     if (auto world = sys_con.resource<physics::PhysicsWorld3D>(); world.is_valid())
         physics_stats = world->stats;
 
-    char buffer[256];
+    char buffer[384];
     std::snprintf(buffer, sizeof(buffer),
         "%.0f FPS  (%.2f ms)\nEntités : %zu\nPhysique : %zu corps (%zu éveillés), %.2f ms\n%zu paires testées / %zu contacts",
         _avg_frame_ms > 0.0f ? 1000.0f / _avg_frame_ms : 0.0f, _avg_frame_ms,
         sys_con.entity_count(), physics_stats.bodies, physics_stats.awake, physics_stats.step_ms,
         physics_stats.candidate_pairs, physics_stats.contact_pairs);
+
+    if (auto network = sys_con.resource<net::Network>(); network.is_valid() && network->mode() != net::Mode::Offline) {
+        net::NetworkSummary const summary = network->summary();
+        std::size_t const used = std::strlen(buffer);
+        if (summary.mode == net::Mode::Server)
+            std::snprintf(buffer + used, sizeof(buffer) - used,
+                "\nRéseau : serveur %s, %zu client(s), RTT max %.0f ms, pertes %.0f %%",
+                summary.address.c_str(), summary.peers, summary.rtt_ms, summary.loss * 100.0f);
+        else if (summary.state == "connected")
+            std::snprintf(buffer + used, sizeof(buffer) - used,
+                "\nRéseau : client %u sur %s, RTT %.0f ms, pertes %.0f %%",
+                unsigned(summary.local_id), summary.address.c_str(), summary.rtt_ms, summary.loss * 100.0f);
+        else
+            std::snprintf(buffer + used, sizeof(buffer) - used, "\nRéseau : %s (%s)",
+                summary.state == "connecting" ? "connexion" : "déconnecté", summary.address.c_str());
+    }
 
     if (auto &text = sys_con.get<components2d::Text>(_text))
         text->content = buffer;

@@ -1,0 +1,814 @@
+// Headless tests of the network layer: byte reading and the packet header,
+// acks, both channels, sessions (handshake, refusals, heartbeats, timeouts,
+// disconnection), RTT and loss measurement, launch options, and parsing
+// garbage. Everything runs over the in-memory transport on a fake clock,
+// behind the bad-network simulator where it matters, so results are the
+// same on every run; one last test goes through real UDP sockets on
+// loopback. No window, no ECS.
+// Run with `./build.sh test`, `ctest --test-dir build` or
+// ./build/plugins/network/network_tests.
+#include "net/Connection.hpp"
+#include "net/Network.hpp"
+#include "net/Protocol.hpp"
+#include "net/Session.hpp"
+#include "net/Transport.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <exception>
+#include <memory>
+#include <random>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(condition, ...)                                                   \
+    do {                                                                        \
+        ++g_checks;                                                             \
+        if (!(condition)) {                                                     \
+            ++g_failures;                                                       \
+            std::printf("  FAILED %s:%d: %s\n    ", __FILE__, __LINE__, #condition); \
+            std::printf(__VA_ARGS__);                                           \
+            std::printf("\n");                                                  \
+        }                                                                       \
+    } while (0)
+
+using net::Bytes;
+using net::Channel;
+using net::PeerEvent;
+
+Bytes u32_bytes(std::uint32_t value)
+{
+    Bytes out;
+    net::ByteWriter(out).u32(value);
+    return out;
+}
+
+std::uint32_t read_u32(Bytes const& data)
+{
+    net::ByteReader in(data);
+    return in.u32();
+}
+
+// A server and its clients on one in-memory network and one fake clock.
+struct World {
+    std::shared_ptr<net::MemoryNetwork> network = std::make_shared<net::MemoryNetwork>();
+    double now = 0.0;
+    std::unique_ptr<net::Server> server;
+    std::vector<std::unique_ptr<net::Client>> clients;
+
+    explicit World(net::ServerConfig const& config = {})
+    {
+        server = std::make_unique<net::Server>(std::make_unique<net::MemoryTransport>(network, "server"), config);
+    }
+
+    // A client at `address`, its link to everything (both ways) going
+    // through `conditions`. Starts connecting.
+    net::Client& add_client(std::string const& address, net::LinkConditions conditions = {},
+        net::ConnectionConfig const& config = {}, std::uint32_t seed = 7)
+    {
+        std::unique_ptr<net::ITransport> transport = std::make_unique<net::MemoryTransport>(network, address);
+        if (conditions.active())
+            transport = std::make_unique<net::LinkSimulator>(std::move(transport), conditions,
+                [this] { return now; }, seed);
+        clients.push_back(std::make_unique<net::Client>(std::move(transport), "server", config));
+        clients.back()->connect(now);
+        return *clients.back();
+    }
+
+    void step(double dt = 1.0 / 60.0, bool run_server = true, bool run_clients = true)
+    {
+        now += dt;
+        if (run_server)
+            server->update(now);
+        if (run_clients)
+            for (auto& client : clients)
+                client->update(now);
+        if (run_server)
+            server->flush(now);
+        if (run_clients)
+            for (auto& client : clients)
+                client->flush(now);
+    }
+
+    // Steps until every client is connected, or `limit` seconds passed.
+    bool connect_all(double limit = 5.0)
+    {
+        double const end = now + limit;
+        while (now < end) {
+            step();
+            if (std::all_of(clients.begin(), clients.end(),
+                    [](auto const& c) { return c->state() == net::Client::State::Connected; }))
+                return true;
+        }
+        return false;
+    }
+};
+
+bool has_event(std::vector<PeerEvent> const& events, PeerEvent::Kind kind, net::DisconnectReason reason)
+{
+    return std::any_of(events.begin(), events.end(),
+        [&](PeerEvent const& e) { return e.kind == kind && e.reason == reason; });
+}
+
+// --- Wire format --- //
+
+void test_bytes()
+{
+    Bytes data;
+    net::ByteWriter out(data);
+    out.u8(0xAB);
+    out.u16(0x1234);
+    out.u32(0xDEADBEEF);
+    Bytes const payload { 1, 2, 3 };
+    out.bytes(payload);
+    CHECK(data.size() == 10, "wrote %zu bytes", data.size());
+    CHECK(data[1] == 0x34 && data[2] == 0x12, "u16 not little-endian");
+
+    net::ByteReader in(data);
+    CHECK(in.u8() == 0xAB, "u8");
+    CHECK(in.u16() == 0x1234, "u16");
+    CHECK(in.u32() == 0xDEADBEEF, "u32");
+    auto bytes = in.bytes(3);
+    CHECK(bytes.size() == 3 && bytes[2] == 3, "bytes");
+    CHECK(in.ok() && in.remaining() == 0, "reader not at the end");
+
+    CHECK(in.u8() == 0 && !in.ok(), "read past the end succeeded");
+    CHECK(in.remaining() == 0, "remaining after failure");
+
+    net::ByteReader short_reader(std::span<std::uint8_t const>(data.data(), 3));
+    short_reader.u32();
+    CHECK(!short_reader.ok(), "u32 from 3 bytes");
+    CHECK(short_reader.u8() == 0 && !short_reader.ok(), "reader recovered after a failure");
+
+    net::ByteReader huge(data);
+    CHECK(huge.bytes(1000).empty() && !huge.ok(), "oversized bytes() succeeded");
+}
+
+void test_header()
+{
+    net::PacketHeader header;
+    header.type = net::PacketType::Payload;
+    header.flags = net::PacketHeader::kHasAck;
+    header.sequence = 65535;
+    header.ack = 42;
+    header.ack_bits = 0x80000001u;
+    header.ack_delay = 1234;
+    Bytes data;
+    net::ByteWriter out(data);
+    net::write_header(out, header);
+    CHECK(data.size() == net::kHeaderSize, "header is %zu bytes", data.size());
+    CHECK(data[0] == 'S' && data[1] == 'O' && data[2] == 'L' && data[3] == 'Y', "protocol id bytes");
+
+    net::ByteReader in(data);
+    net::PacketHeader read;
+    CHECK(net::read_header(in, read), "valid header refused");
+    CHECK(read.version == net::kProtocolVersion && read.type == net::PacketType::Payload
+            && read.flags == net::PacketHeader::kHasAck && read.sequence == 65535 && read.ack == 42
+            && read.ack_bits == 0x80000001u && read.ack_delay == 1234,
+        "header fields changed on the way");
+
+    for (std::size_t length = 0; length < net::kHeaderSize; ++length) {
+        net::ByteReader cut(std::span<std::uint8_t const>(data.data(), length));
+        net::PacketHeader ignored;
+        CHECK(!net::read_header(cut, ignored), "truncated header (%zu bytes) accepted", length);
+    }
+
+    Bytes wrong_id = data;
+    wrong_id[0] = 'X';
+    net::ByteReader wrong_in(wrong_id);
+    CHECK(!net::read_header(wrong_in, read), "other protocol id accepted");
+
+    for (std::uint8_t type : { std::uint8_t(0), std::uint8_t(6), std::uint8_t(255) }) {
+        Bytes bad_type = data;
+        bad_type[6] = type;
+        net::ByteReader bad_in(bad_type);
+        CHECK(!net::read_header(bad_in, read), "packet type %u accepted", unsigned(type));
+    }
+
+    // Another version still parses: the server has to answer it.
+    Bytes other_version = data;
+    other_version[4] = 99;
+    net::ByteReader other_in(other_version);
+    CHECK(net::read_header(other_in, read) && read.version == 99, "other version not readable");
+}
+
+void test_sequence_order()
+{
+    CHECK(net::sequence_greater(1, 0), "1 > 0");
+    CHECK(!net::sequence_greater(0, 1), "0 > 1");
+    CHECK(net::sequence_greater(0, 65535), "wrap: 0 > 65535");
+    CHECK(net::sequence_greater(10, 65000), "wrap: 10 > 65000");
+    CHECK(!net::sequence_greater(65535, 0), "wrap: 65535 > 0");
+    CHECK(!net::sequence_greater(7, 7), "equal is not greater");
+}
+
+// --- Connection --- //
+
+// Feeds packets from one Connection into another.
+std::vector<net::ReceivedMessage> deliver(std::vector<Bytes> const& packets, net::Connection& to, double now)
+{
+    std::vector<net::ReceivedMessage> out;
+    for (auto const& packet : packets) {
+        net::ByteReader in(packet);
+        net::PacketHeader header;
+        if (net::read_header(in, header))
+            to.read_packet(header, in, now, out);
+    }
+    return out;
+}
+
+void test_packet_splitting()
+{
+    net::Connection a(0.0);
+    net::Connection b(0.0);
+
+    Bytes const too_big(net::Connection::kMaxMessageSize + 1, 7);
+    CHECK(!a.send(Channel::Unreliable, too_big), "oversized unreliable message accepted");
+    CHECK(!a.send(Channel::Reliable, too_big), "oversized reliable message accepted");
+    Bytes const largest(net::Connection::kMaxMessageSize, 9);
+    CHECK(a.send(Channel::Reliable, largest), "largest message refused");
+
+    for (std::uint32_t i = 0; i < 10; ++i) {
+        Bytes message(500, static_cast<std::uint8_t>(i));
+        CHECK(a.send(Channel::Unreliable, message), "message %u refused", i);
+    }
+    auto packets = a.write_packets(0.0);
+    CHECK(packets.size() >= 6, "only %zu packets for ~6 KB", packets.size());
+    for (auto const& packet : packets)
+        CHECK(packet.size() <= net::kMaxPacketSize, "packet of %zu bytes", packet.size());
+
+    auto received = deliver(packets, b, 0.01);
+    CHECK(received.size() == 11, "received %zu of 11 messages", received.size());
+    std::size_t unreliable = 0;
+    for (auto const& message : received) {
+        if (message.channel == Channel::Reliable)
+            CHECK(message.data == largest, "largest message changed");
+        else
+            CHECK(message.data.size() == 500, "unreliable message of %zu bytes", message.data.size());
+        unreliable += message.channel == Channel::Unreliable;
+    }
+    CHECK(unreliable == 10, "%zu unreliable", unreliable);
+
+    // Nothing queued and no heartbeat due: no packet.
+    CHECK(a.write_packets(0.01).empty(), "sent with nothing to say");
+    CHECK(a.write_packets(0.2).size() == 1, "no heartbeat after 0.2 s");
+
+    // Same packets again: duplicates, dropped.
+    CHECK(deliver(packets, b, 0.02).empty(), "duplicate packets delivered");
+}
+
+void test_acks()
+{
+    net::Connection a(0.0);
+    net::Connection b(0.0);
+    double now = 0.0;
+
+    // a sends 40 packets, b gets every other one, then answers once: its
+    // ack covers the last 33 sequences.
+    std::vector<Bytes> sent;
+    for (int i = 0; i < 40; ++i) {
+        now += 0.2; // a heartbeat each time
+        auto packets = a.write_packets(now);
+        CHECK(packets.size() == 1, "heartbeat %d gave %zu packets", i, packets.size());
+        sent.push_back(packets.front());
+    }
+    for (std::size_t i = 0; i < sent.size(); i += 2)
+        deliver({ sent[i] }, b, now);
+
+    Bytes const answer = b.write_packets(now).front();
+    net::ByteReader in(answer);
+    net::PacketHeader header;
+    CHECK(net::read_header(in, header), "b's packet");
+    CHECK(header.flags & net::PacketHeader::kHasAck, "no ack flag");
+    CHECK(header.ack == 38, "ack %u, newest received is 38", unsigned(header.ack));
+    // ack - 1 - i received for odd i (36, 34, ...).
+    CHECK(header.ack_bits == 0xAAAAAAAAu, "ack bits %08x", header.ack_bits);
+
+    // A packet older than the 33 tracked can't be told from a duplicate.
+    std::vector<net::ReceivedMessage> out;
+    net::ByteReader old_in(sent[1]);
+    net::PacketHeader old_header;
+    net::read_header(old_in, old_header);
+    CHECK(!b.read_packet(old_header, old_in, now, out), "packet 1 (37 behind) accepted");
+    // One within the window that was missed is still welcome.
+    net::ByteReader late_in(sent[37]);
+    net::PacketHeader late_header;
+    net::read_header(late_in, late_header);
+    CHECK(b.read_packet(late_header, late_in, now, out), "late packet 37 refused");
+
+    // A fresh Connection sends no ack at all.
+    net::Connection fresh(0.0);
+    Bytes const first = fresh.write_packets(1.0).front();
+    net::ByteReader fresh_in(first);
+    net::read_header(fresh_in, header);
+    CHECK(!(header.flags & net::PacketHeader::kHasAck), "ack flag before receiving anything");
+}
+
+void test_truncated_payloads()
+{
+    net::Connection a(0.0);
+    Bytes const m1 { 1, 2, 3, 4 };
+    Bytes const m2(40, 5);
+    Bytes const m3 { 9 };
+    a.send(Channel::Reliable, m1);
+    a.send(Channel::Unreliable, m2);
+    a.send(Channel::Reliable, m3);
+    Bytes const packet = a.write_packets(0.0).front();
+
+    for (std::size_t length = net::kHeaderSize; length < packet.size(); ++length) {
+        net::Connection b(0.0);
+        net::ByteReader in(std::span<std::uint8_t const>(packet.data(), length));
+        net::PacketHeader header;
+        CHECK(net::read_header(in, header), "header of a %zu-byte prefix", length);
+        std::vector<net::ReceivedMessage> out;
+        bool const accepted = b.read_packet(header, in, 0.0, out);
+        if (!accepted)
+            CHECK(out.empty(), "rejected %zu-byte prefix still delivered %zu messages", length, out.size());
+        for (auto const& message : out)
+            CHECK(message.data == m1 || message.data == m2 || message.data == m3,
+                "%zu-byte prefix delivered a damaged message", length);
+    }
+
+    // An unknown channel byte: the whole packet is refused.
+    Bytes bad = packet;
+    bad[net::kHeaderSize] = 7;
+    net::Connection b(0.0);
+    net::ByteReader in(bad);
+    net::PacketHeader header;
+    net::read_header(in, header);
+    std::vector<net::ReceivedMessage> out;
+    CHECK(!b.read_packet(header, in, 0.0, out) && out.empty(), "unknown channel accepted");
+}
+
+// --- Sessions --- //
+
+void test_handshake()
+{
+    World world;
+    auto& a = world.add_client("a");
+    auto& b = world.add_client("b");
+    CHECK(a.state() == net::Client::State::Connecting, "not connecting");
+    CHECK(world.connect_all(1.0), "clients not connected within 1 s");
+    CHECK(a.id() == 1 && b.id() == 2, "ids %u and %u", unsigned(a.id()), unsigned(b.id()));
+
+    auto events = world.server->take_events();
+    CHECK(events.size() == 2, "%zu server events", events.size());
+    CHECK(world.server->clients() == std::vector<net::ClientId>({ 1, 2 }), "server's client list");
+    CHECK(world.server->address(1) && *world.server->address(1) == "a", "client 1's address");
+
+    auto client_events = a.take_events();
+    CHECK(client_events.size() == 1 && client_events[0].kind == PeerEvent::Kind::Connected
+            && client_events[0].client == 1,
+        "client event");
+
+    // Both ways, both channels.
+    Bytes const hello { 'h', 'i' };
+    CHECK(a.send(Channel::Reliable, hello), "client send refused");
+    CHECK(world.server->send(2, Channel::Unreliable, hello), "server send refused");
+    CHECK(!world.server->send(9, Channel::Unreliable, hello), "send to unknown client accepted");
+    world.step();
+    world.step();
+    auto at_server = world.server->take_messages();
+    CHECK(at_server.size() == 1 && at_server[0].client == 1 && at_server[0].channel == Channel::Reliable
+            && at_server[0].data == hello,
+        "server got %zu messages", at_server.size());
+    auto at_b = b.take_messages();
+    CHECK(at_b.size() == 1 && at_b[0].data == hello && at_b[0].channel == Channel::Unreliable,
+        "client b got %zu messages", at_b.size());
+    CHECK(a.take_messages().empty(), "client a got b's message");
+
+    // A late, repeated ConnectRequest from a connected address gets the
+    // same id again, not a second slot.
+    world.network->deliver("server", { "a", net::control_packet(net::PacketType::ConnectRequest, net::kProtocolVersion) });
+    world.step();
+    CHECK(world.server->clients().size() == 2, "repeated request made a new client");
+    CHECK(world.server->take_events().empty(), "repeated request raised an event");
+}
+
+void test_refusals()
+{
+    {
+        World world;
+        net::ConnectionConfig config;
+        config.protocol_version = net::kProtocolVersion + 1;
+        auto& client = world.add_client("future", {}, config);
+        for (int i = 0; i < 10; ++i)
+            world.step();
+        auto events = client.take_events();
+        CHECK(has_event(events, PeerEvent::Kind::Rejected, net::DisconnectReason::VersionMismatch),
+            "other version not refused (state %d)", int(client.state()));
+        CHECK(client.state() == net::Client::State::Disconnected, "still trying after a refusal");
+        CHECK(world.server->clients().empty(), "server kept a client of another version");
+    }
+    {
+        net::ServerConfig config;
+        config.max_clients = 1;
+        World world(config);
+        auto& first = world.add_client("first");
+        auto& second = world.add_client("second");
+        for (int i = 0; i < 10; ++i)
+            world.step();
+        CHECK(first.state() == net::Client::State::Connected, "first client not in");
+        CHECK(has_event(second.take_events(), PeerEvent::Kind::Rejected, net::DisconnectReason::ServerFull),
+            "second client not refused as full");
+        CHECK(world.server->clients().size() == 1, "%zu clients past the limit", world.server->clients().size());
+    }
+    {
+        World world;
+        auto& lonely = world.add_client("lonely");
+        // Nobody answers at "server": the client gives up after the timeout.
+        double const start = world.now;
+        while (lonely.state() != net::Client::State::Disconnected && world.now - start < 10.0)
+            world.step(1.0 / 60.0, false, true);
+        CHECK(has_event(lonely.take_events(), PeerEvent::Kind::Disconnected, net::DisconnectReason::Timeout),
+            "no timeout");
+        CHECK(world.now - start > 4.9 && world.now - start < 5.2, "gave up after %.2f s", world.now - start);
+    }
+}
+
+void test_heartbeat_and_timeout()
+{
+    World world;
+    auto& client = world.add_client("idle");
+    CHECK(world.connect_all(), "not connected");
+    world.server->take_events();
+    client.take_events();
+
+    // Ten silent seconds: heartbeats keep both ends connected.
+    for (int i = 0; i < 600; ++i)
+        world.step();
+    CHECK(client.state() == net::Client::State::Connected, "client dropped while idle");
+    CHECK(world.server->clients().size() == 1, "server dropped an idle client");
+    auto const* stats = client.stats();
+    CHECK(stats && stats->packets_sent >= 70 && stats->packets_sent <= 130,
+        "%llu packets in 10 idle seconds", stats ? (unsigned long long)stats->packets_sent : 0ull);
+
+    // The server freezes: the client times out.
+    for (int i = 0; i < 330; ++i)
+        world.step(1.0 / 60.0, false, true);
+    CHECK(has_event(client.take_events(), PeerEvent::Kind::Disconnected, net::DisconnectReason::Timeout),
+        "client didn't time out");
+    // Then the server comes back: it reads the heartbeats queued until the
+    // client gave up, then hears nothing more and times it out.
+    std::vector<PeerEvent> events;
+    for (int i = 0; i < 400 && events.empty(); ++i) {
+        world.step(1.0 / 60.0, true, false);
+        events = world.server->take_events();
+    }
+    CHECK(has_event(events, PeerEvent::Kind::Disconnected, net::DisconnectReason::Timeout)
+            && events.size() == 1 && events[0].client == 1,
+        "server didn't time the client out");
+    CHECK(world.server->clients().empty(), "timed out client still listed");
+}
+
+void test_disconnect()
+{
+    World world;
+    auto& leaving = world.add_client("leaving");
+    auto& kicked = world.add_client("kicked");
+    CHECK(world.connect_all(), "not connected");
+    world.server->take_events();
+    leaving.take_events();
+    kicked.take_events();
+
+    leaving.disconnect();
+    CHECK(has_event(leaving.take_events(), PeerEvent::Kind::Disconnected, net::DisconnectReason::Local),
+        "no local event on the leaving client");
+    world.step();
+    auto events = world.server->take_events();
+    CHECK(events.size() == 1 && events[0].client == 1 && events[0].reason == net::DisconnectReason::Remote,
+        "server didn't see client 1 leave");
+
+    world.server->disconnect(2);
+    events = world.server->take_events();
+    CHECK(events.size() == 1 && events[0].reason == net::DisconnectReason::Local, "no local event on the server");
+    world.step();
+    CHECK(has_event(kicked.take_events(), PeerEvent::Kind::Disconnected, net::DisconnectReason::Remote),
+        "kicked client wasn't told");
+    CHECK(world.server->clients().empty(), "clients left on the server");
+
+    // A client can connect again (and gets a fresh id).
+    leaving.connect(world.now);
+    for (int i = 0; i < 10; ++i)
+        world.step();
+    CHECK(leaving.state() == net::Client::State::Connected && leaving.id() == 3,
+        "reconnected as %u", unsigned(leaving.id()));
+}
+
+void test_reliability_under_bad_network()
+{
+    World world;
+    net::LinkConditions bad;
+    bad.latency = 0.03;
+    bad.jitter = 0.02;
+    bad.loss = 0.3;
+    bad.duplicate = 0.1;
+    auto& client = world.add_client("far", bad);
+    CHECK(world.connect_all(), "no connection through 30%% loss");
+
+    constexpr std::uint32_t kCount = 300;
+    std::uint32_t sent_up = 0;
+    std::uint32_t sent_down = 0;
+    std::uint32_t unreliable_sent = 0;
+    std::vector<std::uint32_t> got_up, got_down;
+    std::set<std::uint32_t> unreliable_got;
+    bool unreliable_duplicated = false;
+
+    double const end = world.now + 60.0;
+    while (world.now < end && (got_up.size() < kCount || got_down.size() < kCount)) {
+        for (int i = 0; i < 4 && sent_up < kCount; ++i)
+            if (client.send(Channel::Reliable, u32_bytes(sent_up)))
+                ++sent_up;
+        for (int i = 0; i < 4 && sent_down < kCount; ++i)
+            if (world.server->send(1, Channel::Reliable, u32_bytes(sent_down)))
+                ++sent_down;
+        client.send(Channel::Unreliable, u32_bytes(1000000 + unreliable_sent++));
+        world.step();
+        for (auto const& message : world.server->take_messages()) {
+            if (message.channel == Channel::Reliable)
+                got_up.push_back(read_u32(message.data));
+            else if (!unreliable_got.insert(read_u32(message.data)).second)
+                unreliable_duplicated = true;
+        }
+        for (auto const& message : client.take_messages())
+            got_down.push_back(read_u32(message.data));
+    }
+
+    CHECK(got_up.size() == kCount, "server got %zu of %u reliable messages", got_up.size(), kCount);
+    CHECK(got_down.size() == kCount, "client got %zu of %u reliable messages", got_down.size(), kCount);
+    bool in_order = true;
+    for (std::size_t i = 0; i < got_up.size(); ++i)
+        in_order = in_order && got_up[i] == i;
+    for (std::size_t i = 0; i < got_down.size(); ++i)
+        in_order = in_order && got_down[i] == i;
+    CHECK(in_order, "reliable messages out of order or duplicated");
+    CHECK(!unreliable_duplicated, "an unreliable message arrived twice");
+    CHECK(unreliable_got.size() < unreliable_sent && unreliable_got.size() > unreliable_sent / 3,
+        "%zu of %u unreliable messages through 30%% loss", unreliable_got.size(), unreliable_sent);
+    CHECK(client.state() == net::Client::State::Connected, "dropped on a bad link");
+}
+
+void test_rtt_and_loss()
+{
+    {
+        World world;
+        net::LinkConditions slow;
+        slow.latency = 0.05; // 100 ms round trip
+        auto& client = world.add_client("slow", slow);
+        CHECK(world.connect_all(), "not connected");
+        for (int i = 0; i < 3 * 240; ++i)
+            world.step(1.0 / 240.0);
+        float const client_rtt = client.stats()->rtt_ms;
+        float const server_rtt = world.server->stats(1)->rtt_ms;
+        CHECK(client_rtt > 95.0f && client_rtt < 115.0f, "client RTT %.1f ms for 100", client_rtt);
+        CHECK(server_rtt > 95.0f && server_rtt < 115.0f, "server RTT %.1f ms for 100", server_rtt);
+        CHECK(client.stats()->loss < 0.01f, "loss %.3f on a lossless link", client.stats()->loss);
+    }
+    {
+        World world;
+        net::LinkConditions lossy;
+        lossy.loss = 0.2;
+        auto& client = world.add_client("lossy", lossy);
+        CHECK(world.connect_all(), "not connected");
+        Bytes const tick { 0 };
+        for (int i = 0; i < 60 * 30; ++i) {
+            client.send(Channel::Unreliable, tick);
+            world.server->send(1, Channel::Unreliable, tick);
+            world.step();
+        }
+        float const loss = client.stats()->loss;
+        CHECK(loss > 0.08f && loss < 0.35f, "measured %.2f loss for 0.2", loss);
+    }
+}
+
+// Random and damaged datagrams at both ends, from strangers and from
+// addresses they trust. Nothing may crash (ASan watches on Linux), and
+// the server never goes past max_clients.
+void test_fuzz()
+{
+    World world;
+    auto& client = world.add_client("victim");
+    CHECK(world.connect_all(), "not connected");
+
+    net::MemoryTransport stranger(world.network, "stranger");
+    net::MemoryTransport spoof(world.network, "server"); // send only
+
+    std::mt19937 random(1234);
+    auto byte = [&random] { return static_cast<std::uint8_t>(random() & 0xFF); };
+
+    Bytes valid_payload;
+    {
+        net::Connection source(0.0);
+        source.send(Channel::Reliable, Bytes { 1, 2, 3 });
+        source.send(Channel::Unreliable, Bytes(30, 4));
+        valid_payload = source.write_packets(0.0).front();
+    }
+
+    for (int i = 0; i < 20000; ++i) {
+        Bytes data;
+        switch (i % 4) {
+        case 0: // pure noise
+            data.resize(random() % 64);
+            for (auto& b : data)
+                b = byte();
+            break;
+        case 1: // a valid header, random rest
+            data = net::control_packet(static_cast<net::PacketType>(1 + random() % 5), net::kProtocolVersion);
+            data.resize(net::kHeaderSize);
+            for (int extra = random() % 48; extra > 0; --extra)
+                data.push_back(byte());
+            break;
+        default: // a real payload with a few bytes flipped
+            data = valid_payload;
+            for (int flips = 1 + random() % 4; flips > 0; --flips)
+                data[random() % data.size()] = byte();
+            data.resize(random() % (data.size() + 1));
+            break;
+        }
+        if (i % 2 == 0)
+            stranger.send("server", data);
+        else
+            spoof.send("victim", data);
+        if (i % 50 == 0)
+            world.step();
+    }
+    world.step();
+    world.server->take_messages();
+    client.take_messages();
+    CHECK(world.server->clients().size() <= world.server->config().max_clients, "server past max_clients");
+    CHECK(true, "survived the fuzzing");
+}
+
+// --- Options and the resource --- //
+
+void test_options()
+{
+    auto offline = net::parse_options({ "--headless", "--game=bullethell" });
+    CHECK(offline.mode == net::Mode::Offline && offline.error.empty(), "offline by default");
+
+    auto server = net::parse_options({ "--server" });
+    CHECK(server.mode == net::Mode::Server && server.port == net::kDefaultPort, "--server");
+    auto port = net::parse_options({ "--server=4000", "--max-clients=2" });
+    CHECK(port.mode == net::Mode::Server && port.port == 4000 && port.max_clients == 2, "--server=4000");
+
+    auto client = net::parse_options({ "--connect=example.org:5000", "--net-latency=40", "--net-jitter=5", "--net-loss=2.5" });
+    CHECK(client.mode == net::Mode::Client && client.server == "example.org:5000", "--connect");
+    CHECK(client.conditions.latency == 0.04 && client.conditions.jitter == 0.005 && client.conditions.loss == 0.025,
+        "link conditions %f %f %f", client.conditions.latency, client.conditions.jitter, client.conditions.loss);
+
+    for (auto const& bad : std::vector<std::vector<std::string>> {
+             { "--server=0" }, { "--server=70000" }, { "--server=abc" }, { "--connect=" },
+             { "--net-loss=150" }, { "--net-latency=-3" }, { "--max-clients=0" },
+             { "--server", "--connect=host" } }) {
+        auto options = net::parse_options(bad);
+        CHECK(!options.error.empty() && options.mode == net::Mode::Offline, "accepted %s", bad.front().c_str());
+    }
+}
+
+void test_network_resource()
+{
+    auto memory = std::make_shared<net::MemoryNetwork>();
+    net::Network offline;
+    CHECK(offline.mode() == net::Mode::Offline && !offline.send(Channel::Reliable, Bytes { 1 }), "offline sends");
+    offline.update(0.0);
+    offline.flush(0.0);
+    CHECK(offline.take_events().empty() && offline.summary().state.empty(), "offline did something");
+
+    net::Network server(std::make_unique<net::Server>(std::make_unique<net::MemoryTransport>(memory, "server")));
+    net::Network client(std::make_unique<net::Client>(std::make_unique<net::MemoryTransport>(memory, "c"), "server"), 0.0);
+    CHECK(client.summary().state == "connecting", "client state %s", client.summary().state.c_str());
+
+    double now = 0.0;
+    for (int i = 0; i < 10; ++i) {
+        now += 1.0 / 60.0;
+        server.update(now);
+        client.update(now);
+        server.flush(now);
+        client.flush(now);
+    }
+    auto summary = client.summary();
+    CHECK(summary.mode == net::Mode::Client && summary.state == "connected" && summary.local_id == 1
+            && summary.peers == 1 && summary.address == "server",
+        "client summary %s %u", summary.state.c_str(), unsigned(summary.local_id));
+    auto server_summary = server.summary();
+    CHECK(server_summary.mode == net::Mode::Server && server_summary.peers == 1 && server_summary.address == "server",
+        "server summary");
+
+    CHECK(server.send(Channel::Reliable, Bytes { 42 }), "broadcast refused");
+    CHECK(!client.send_to(1, Channel::Reliable, Bytes { 1 }), "send_to on a client");
+    for (int i = 0; i < 3; ++i) {
+        now += 1.0 / 60.0;
+        server.update(now);
+        client.update(now);
+        server.flush(now);
+        client.flush(now);
+    }
+    auto messages = client.take_messages();
+    CHECK(messages.size() == 1 && messages[0].data == Bytes { 42 }, "broadcast not received");
+
+    client.shutdown();
+    server.update(now + 0.01);
+    CHECK(has_event(server.take_events(), PeerEvent::Kind::Disconnected, net::DisconnectReason::Remote),
+        "shutdown didn't say goodbye");
+}
+
+// --- Real sockets --- //
+
+void test_udp_loopback()
+{
+    CHECK(net::UdpTransport::resolve("127.0.0.1:4000") == "127.0.0.1:4000", "resolve numeric");
+    CHECK(net::UdpTransport::resolve("127.0.0.1") == "127.0.0.1:" + std::to_string(net::kDefaultPort),
+        "resolve without port");
+    CHECK(net::UdpTransport::resolve("").empty(), "resolve empty");
+    CHECK(net::UdpTransport::resolve("127.0.0.1:notaport").empty(), "resolve bad port");
+
+    std::unique_ptr<net::UdpTransport> server_socket;
+    std::unique_ptr<net::UdpTransport> client_socket;
+    try {
+        server_socket = std::make_unique<net::UdpTransport>(0);
+        client_socket = std::make_unique<net::UdpTransport>(0);
+    } catch (std::exception const& error) {
+        CHECK(false, "can't open UDP sockets: %s", error.what());
+        return;
+    }
+    std::uint16_t const port = server_socket->port();
+    CHECK(port != 0, "server socket has no port");
+
+    net::Server server(std::move(server_socket));
+    net::Client client(std::move(client_socket), "127.0.0.1:" + std::to_string(port));
+    client.connect(net::clock_seconds());
+
+    bool echoed = false;
+    bool sent = false;
+    double const start = net::clock_seconds();
+    while (!echoed && net::clock_seconds() - start < 3.0) {
+        double const now = net::clock_seconds();
+        server.update(now);
+        client.update(now);
+        if (client.state() == net::Client::State::Connected && !sent)
+            sent = client.send(Channel::Reliable, Bytes { 'p', 'i', 'n', 'g' });
+        for (auto const& message : server.take_messages())
+            server.send(message.client, Channel::Reliable, message.data);
+        for (auto const& message : client.take_messages())
+            echoed = message.data == Bytes { 'p', 'i', 'n', 'g' };
+        server.flush(now);
+        client.flush(now);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(client.state() == net::Client::State::Connected, "no UDP connection on loopback");
+    CHECK(echoed, "no echo over UDP");
+    CHECK(client.stats() && client.stats()->rtt_ms < 100.0f, "loopback RTT %.1f ms",
+        client.stats() ? client.stats()->rtt_ms : -1.0f);
+
+    // Port already bound: a clear error, not a crash.
+    bool threw = false;
+    try {
+        net::UdpTransport clash(port);
+    } catch (std::exception const&) {
+        threw = true;
+    }
+    CHECK(threw, "binding a taken port didn't throw");
+    client.disconnect();
+}
+
+}
+
+int main()
+{
+    struct Test {
+        char const* name;
+        void (*run)();
+    };
+    Test const tests[] = {
+        { "bytes", test_bytes },
+        { "header", test_header },
+        { "sequence order", test_sequence_order },
+        { "packet splitting", test_packet_splitting },
+        { "acks", test_acks },
+        { "truncated payloads", test_truncated_payloads },
+        { "handshake", test_handshake },
+        { "refusals", test_refusals },
+        { "heartbeat and timeout", test_heartbeat_and_timeout },
+        { "disconnect", test_disconnect },
+        { "reliability under a bad network", test_reliability_under_bad_network },
+        { "RTT and loss", test_rtt_and_loss },
+        { "fuzz", test_fuzz },
+        { "options", test_options },
+        { "network resource", test_network_resource },
+        { "UDP loopback", test_udp_loopback },
+    };
+    for (auto const& test : tests) {
+        int const before = g_failures;
+        test.run();
+        std::printf("%s %s\n", g_failures == before ? "ok  " : "FAIL", test.name);
+    }
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

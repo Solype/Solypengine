@@ -53,6 +53,10 @@ fenêtre fait tourner bullethell avec un bot qui envoie des inputs aléatoires.
 
 ## Étape 1 : le transport (le plugin)
 
+✅ *(fait : `plugins/network`, options `--server` / `--connect` / `--net-*`, tests
+`network_tests` — voir le README, « Networking ». Restent pour l'étape 6 : jeton
+de poignée de main contre l'usurpation d'adresse, limites de débit.)*
+
 - **Threads.** Asio tourne sur son propre thread, séparé de la thread pool. Il
   dépose les paquets reçus dans une file, et le thread principal la vide au
   début du tick. L'ECS ne voit donc jamais de verrou réseau.
@@ -170,6 +174,9 @@ moindre ligne réseau, chaque refactor se valide en solo. Ensuite, chaque étape
 produit quelque chose de jouable et de mesurable.
 
 ## Questions à trancher
+
+*Tranché le 6 décembre 2026 : coop contre les robots, 2 à 4 joueurs, serveur
+dédié et hébergement par un joueur, LAN sans prédiction pour la démo.*
 
 1. **Mode de jeu :** coop contre les robots (le plus naturel avec bullethell)
    ou joueurs contre joueurs ? En PvP, il faut compenser la latence pour les

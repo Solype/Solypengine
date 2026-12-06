@@ -15,6 +15,8 @@ class MainParams
         bool has_flag(std::string const &flag) const;
         // Value of a `--name=value` argument, "" if absent.
         std::string get_option(std::string const &name) const;
+        // Every argument but the program name.
+        std::vector<std::string> arguments() const;
         std::string get_env_variable(std::string const &key) const;
     private:
         std::vector<std::string> av;

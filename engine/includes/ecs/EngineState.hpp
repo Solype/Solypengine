@@ -67,6 +67,11 @@ struct EngineState {
     // on_init, so a game can skip what only matters on screen.
     bool headless = false;
 
+    // The command line, program name excluded, as given: plugins read their
+    // own options from it (the network plugin's --server, --connect...).
+    // Set by Core before any plugin's on_init.
+    std::vector<std::string> arguments;
+
     // Plugins and game to (un/re)load: push requests from any system, Core
     // carries them out in order at the end of the frame, after Graphics
     // (never while their systems run), then empties the list. A game can

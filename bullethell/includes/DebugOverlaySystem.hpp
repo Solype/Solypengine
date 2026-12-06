@@ -7,17 +7,19 @@
 #include "components/components2d.hpp"
 #include "input/InputEvents.hpp"
 #include "physics/PhysicsWorld3D.hpp"
+#include "net/Network.hpp"
 
 // F3 toggles a live engine readout in the top-right corner: FPS and real
 // frame time (averaged over a short window, from EngineState's unscaled
 // delta so it keeps measuring while the game is paused), live entity
 // count, and the 3D physics workload (physics::PhysicsWorld3D::stats —
 // bodies and how many are awake, pairs tested vs. actually touching, and
-// the step's own time). Runs once per frame (Update), so it counts
-// frames, not simulation ticks.
+// the step's own time), and online (--server, --connect) the network:
+// role, peers, RTT and loss (net::Network::summary). Runs once per frame
+// (Update), so it counts frames, not simulation ticks.
 class DebugOverlaySystem : public ecs::BaseSystem<
     ecs::Components<components2d::Text, components2d::Visibility>,
-    ecs::Resources<ecs::EngineState, physics::PhysicsWorld3D>,
+    ecs::Resources<ecs::EngineState, physics::PhysicsWorld3D, net::Network>,
     ecs::Events<input::KeyEvent>
 > {
 public:
