@@ -1,7 +1,9 @@
 #include "BulletCleanupSystem.hpp"
+#include "NetPlayers.hpp"
 #include "ecs/Command.hpp"
 #include <glm/glm.hpp>
 #include <utility>
+#include <vector>
 
 namespace {
 constexpr float kBound = 700.0f;
@@ -10,24 +12,18 @@ constexpr float kBound = 700.0f;
 constexpr float kShove = 110.0f;
 }
 
-BulletCleanupSystem::BulletCleanupSystem(ecs::entity player)
-    : _player(player)
-{
-}
-
 void BulletCleanupSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
     auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
+    if (!flow.is_valid() || !flow->world_running())
         return;
 
-    auto &player_transform = sys_con.get<ecs::Transform>(_player);
-    if (!player_transform)
-        return;
-    Vec3 player_pos = player_transform->get_local_position();
-
-    auto out_of_bounds = [&player_pos](Vec3 const& pos) {
-        return glm::length(glm::vec2{pos.x - player_pos.x, pos.y - player_pos.y}) > kBound;
+    // Far from every player (with nobody left, kept until someone comes).
+    std::vector<Vec3> const players = bullethell::live_player_positions(sys_con);
+    auto out_of_bounds = [&players](Vec3 const& pos) {
+        Vec3 nearest { 0.0f };
+        float distance = 0.0f;
+        return bullethell::nearest_player(players, pos, nearest, distance) && distance > kBound;
     };
 
     auto contacts = sys_con.event<physics::Contact3DEvent>();
@@ -41,7 +37,7 @@ void BulletCleanupSystem::execute(float, Accessor sys_con, ecs::Command &command
                 bool const enemy_bullet = static_cast<bool>(sys_con.get<bullethell::EnemyBullet>(bullet));
                 // Robots and the player take their own hits.
                 if ((player_bullet && sys_con.get<bullethell::Enemy>(other))
-                    || (enemy_bullet && other == _player)
+                    || (enemy_bullet && sys_con.get<bullethell::PlayerAvatar>(other))
                     || (!player_bullet && !enemy_bullet))
                     continue;
 

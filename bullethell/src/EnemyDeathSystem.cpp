@@ -2,8 +2,8 @@
 #include "ecs/Command.hpp"
 #include <algorithm>
 
-EnemyDeathSystem::EnemyDeathSystem(renderer::AssetId dissolve_shader)
-    : _dissolve_shader(dissolve_shader)
+EnemyDeathSystem::EnemyDeathSystem(renderer::AssetId dissolve_shader, bool deletes)
+    : _dissolve_shader(dissolve_shader), _deletes(deletes)
 {
 }
 
@@ -27,7 +27,9 @@ void EnemyDeathSystem::execute(float dt, Accessor sys_con, ecs::Command &command
 
         dying.remaining -= dt;
         if (dying.remaining <= 0.0f) {
-            command.delete_entity(entity);
+            // A client's copy goes when the server's does.
+            if (_deletes)
+                command.delete_entity(entity);
             continue;
         }
 

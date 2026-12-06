@@ -1,4 +1,5 @@
 #include "DiegeticSystem.hpp"
+#include "NetWorld.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "graphics/AssetStore.hpp"
@@ -305,8 +306,8 @@ TerminalSystem::Entities TerminalSystem::create_entities(ecs::registry &reg)
     return Entities{ panel, highlight, entries };
 }
 
-TerminalSystem::TerminalSystem(Entities entities, ecs::entity player, ecs::entity sun, ecs::entity ambient)
-    : _entities(entities), _player(player), _sun(sun), _ambient(ambient)
+TerminalSystem::TerminalSystem(Entities entities, ecs::entity player)
+    : _entities(entities), _player(player)
 {
 }
 
@@ -315,16 +316,18 @@ void TerminalSystem::activate(Accessor &sys_con, int entry)
     auto controls = sys_con.resource<bullethell::ArenaControls>();
     if (!controls.is_valid())
         return;
+    // A client asks the server for what changes the shared world (the
+    // camera pan is its own); the answer comes back in the snapshots.
+    if (auto network = sys_con.resource<net::Network>(); network.is_valid() && network->is_client() && entry != 1) {
+        std::uint8_t const request[] = { bullethell::kTerminalMessage, static_cast<std::uint8_t>(entry) };
+        network->send(net::Channel::Reliable, request);
+        return;
+    }
     switch (entry) {
-        case 0: {
+        case 0:
+            // NightLightSystem turns the lights down.
             controls->night = !controls->night;
-            bool const night = controls->night;
-            if (auto &sun = sys_con.get<components3d::Light>(_sun))
-                sun->intensity = night ? 0.08f : 0.8f;
-            if (auto &ambient = sys_con.get<components3d::Light>(_ambient))
-                ambient->intensity = night ? 0.12f : 0.45f;
             break;
-        }
         case 1:
             controls->camera_pan = !controls->camera_pan;
             break;

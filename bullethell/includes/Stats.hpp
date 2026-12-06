@@ -10,4 +10,12 @@ struct Stats {
     int kills = 0;
 };
 
+// Component, replicated, on one entity the server makes: what a client
+// shows of the shared run (the scores, night or day).
+struct ArenaState {
+    float survived_time = 0.0f;
+    int kills = 0;
+    bool night = false;
+};
+
 }

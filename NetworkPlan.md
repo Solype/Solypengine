@@ -110,6 +110,13 @@ Voir le README, « Replication ».)*
 
 ## Étape 3 : le jeu complet
 
+🟡 *(en partie : le serveur simule tout le jeu en coop — robots, tirs de tous
+les joueurs, impacts, caisses, soins et robots demandés au terminal — et
+réplique robots (animation et mort comprises), balles, caisses, santé, scores
+et nuit, en snapshots complets ; un joueur mort réapparaît, les autres
+continuent. Voir `NetWorld.hpp` et le README. Restent l'interpolation et les
+balles envoyées une seule fois.)*
+
 - **Interpolation.** Le client affiche le monde avec environ 100 ms de retard,
   en interpolant entre deux snapshots. C'est ce qui rend le mouvement fluide.
 - **Robots.** Le serveur envoie l'état d'animation (clip, instant de départ,

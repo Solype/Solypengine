@@ -2,14 +2,22 @@
 #include "Controls.hpp"
 #include "ecs/Command.hpp"
 
-GameFlowSystem::GameFlowSystem(ecs::entity player, bool online)
+GameFlowSystem::GameFlowSystem(ecs::entity player, bool client)
     : _player(player)
-    , _online(online)
+    , _client(client)
 {
 }
 
 void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
 {
+    if (_client) {
+        if (auto &player_input = sys_con.get<input::PlayerInput>(_player)) {
+            player_input->axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
+            player_input->axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
+        }
+        return;
+    }
+
     for (auto [entity, enemy] : sys_con.query<bullethell::Enemy>())
         command.delete_entity(entity);
     for (auto [entity, bullet] : sys_con.query<bullethell::PlayerBullet>())
@@ -117,7 +125,7 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
     bool const playing = flow->phase == bullethell::Phase::Playing;
 
     if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid())
-        state->time_scale = playing || _online ? 1.0f : 0.0f;
+        state->time_scale = playing || flow->online ? 1.0f : 0.0f;
 
     if (auto &bindings = sys_con.get<input::InputBindings>(_player))
         bindings->enabled = playing;
