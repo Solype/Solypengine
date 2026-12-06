@@ -85,6 +85,8 @@ void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &comm
             bullet_transform,
             bullethell::PlayerBullet{},
             components3d::Sphere3D{ 4.0f, renderer::Color::White },
+            // Small and quick: doesn't hide markers nor block picking.
+            components3d::NotOccluding{},
             bullethell::bullet_collider(bullethell::channel::kPlayerShots),
             bullethell::bullet_body(glm::vec3{ aim_dir, 0.0f }, 500.0f)
         );

@@ -1,6 +1,7 @@
 #include "ascii/AsciiRenderSystem.hpp"
 #include "ascii/Glyphs.hpp"
 #include "graphics/Picking.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "ecs/Command.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -37,38 +38,6 @@ constexpr std::wstring_view kDrawingGlyphs = L".,:;'`\"-_~=^+*/\\|()<>[]";
 glm::vec3 rgb(Color const& color)
 {
     return { color.r(), color.g(), color.b() };
-}
-
-// Same as RaylibRenderSystem's: the entity's placement in render space
-// (y up), from its gameplay GlobalTransform (z up).
-glm::mat4 entity_render_matrix(ecs::GlobalTransform const& global)
-{
-    Vec3 const scale = global.get_scale();
-    Vec3 const safe_scale = glm::max(scale, Vec3{1e-6f});
-    glm::mat3 const rotation(
-        glm::vec3(global.matrix[0]) / safe_scale.x,
-        glm::vec3(global.matrix[1]) / safe_scale.y,
-        glm::vec3(global.matrix[2]) / safe_scale.z);
-
-    glm::mat3 const swap(1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f, 0.0f);
-    glm::mat3 const render_rotation = swap * rotation * swap;
-
-    Vec3 const pos = global.get_position();
-    glm::mat4 entity = glm::translate(glm::mat4(1.0f), glm::vec3(pos.x, pos.z, pos.y));
-    entity *= glm::mat4(render_rotation);
-    return glm::scale(entity, glm::vec3(scale.x, scale.z, scale.y));
-}
-
-// Same as RaylibRenderSystem's: the entity's placement, times the
-// MeshRenderer's own model-space import fix-up.
-glm::mat4 mesh_render_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
-{
-    glm::mat4 fixup = glm::translate(glm::mat4(1.0f), mesh.offset);
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    fixup = glm::scale(fixup, glm::vec3(mesh.scale));
-    return entity_render_matrix(global) * fixup;
 }
 
 // The camera, over the grid of samples (cols x rows of them).
@@ -421,6 +390,19 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
     }
     if (auto view_resource = sys_con.resource<CameraView>(); view_resource.is_valid())
         *view_resource.operator->().operator->() = screen_view;
+
+    // What hides what: WorldAnchors below, and game systems through the
+    // resource (picking).
+    collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
+        ModelLibrary::Model const* found = _models.find(model);
+        if (found == nullptr)
+            return false;
+        low = found->low;
+        high = found->high;
+        return true;
+    });
+    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
+        *occluders.operator->().operator->() = _occluders;
 
     // Text3D, written over the characters once they're fitted.
     struct WorldText {
@@ -867,7 +849,8 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         auto &anchor = sys_con.get<components2d::WorldAnchor>(entity);
         if (!anchor || !has_camera3d)
             return Placed{ to_cells({ global.matrix[3][0], global.matrix[3][1] }), scale_2d };
-        glm::vec3 const point = swap_yz(global.get_position() + anchor->world_offset);
+        glm::vec3 const world_point = global.get_position() + anchor->world_offset;
+        glm::vec3 const point = swap_yz(world_point);
         glm::vec2 screen;
         float depth;
         if (!project(eye, point, screen, depth))
@@ -877,6 +860,8 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
             return std::nullopt;
         float factor = 1.0f;
         if (anchor->reference_distance > 0.0f)
+        if (anchor->occluded && !_occluders.in_sight(swap_yz(eye.position), world_point, { static_cast<std::size_t>(entity) }))
+            return std::nullopt;
             factor = std::clamp(anchor->reference_distance / std::max(distance, 1e-3f), anchor->min_scale, anchor->max_scale);
         return Placed{ screen / glm::vec2(kSubX, kSubY) + anchor->screen_offset * factor * cells_per_pixel, factor };
     };

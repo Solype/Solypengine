@@ -365,11 +365,13 @@ UI that lives in the game world rather than on a flat HUD, at four levels:
    components (Sprite, Rect, Circle, Text) are drawn on the HUD where its
    world position appears through the 3D camera (`world_offset`,
    `screen_offset`, optional distance scaling and cut-off). Health bars,
-   name tags, objective markers. They stay the same pixel size and are not
-   hidden behind walls.
+   name tags, objective markers. They stay the same pixel size, and are
+   hidden while something solid stands in front of their point
+   (`occluded`, on by default).
 3. **In the 3D pass**, `components3d::Billboard` (a textured or plain
    rectangle) and `components3d::Text3D`: depth-tested, fogged, unlit,
-   sorted back to front. `Facing::Camera` (square to the screen),
+   sorted back to front. Billboards cast shadows where their texture is
+   mostly opaque (`cast_shadows`). `Facing::Camera` (square to the screen),
    `Upright` (turns around the vertical only) or `Fixed` (the entity's own
    orientation: a sign, a screen on a wall).
 4. **Render targets**, `assets::RenderTargetAsset(name, width, height)`:
@@ -380,15 +382,17 @@ UI that lives in the game world rather than on a flat HUD, at four levels:
    menu, a scoreboard), over the camera's picture if there is one. Its id
    works anywhere a texture id does: a `Sprite`, a `Billboard`, or
    `components3d::Material::texture` on any surface (no custom shader
-   needed).
+   needed). On a `Cuboid`, every face shows it upright and unmirrored.
 
 **Interaction**: `renderer::CameraView` (a resource, the screen camera of
 the last frame) gives `world_to_screen` and `screen_to_direction`;
 `graphics/Picking.hpp` turns the mouse into a canvas pixel on a billboard
 (`pick_billboard`, `raycast_panel`, hit `uv` in [0, 1]). Both renderers
 build billboards with the same `billboard_panel`, so what is clicked is
-exactly what is drawn. Picking ignores whatever stands in front of the
-panel: check `distance` if it matters.
+exactly what is drawn. Given the `renderer::SceneOccluders` resource
+(the boxes, spheres and floors drawn last frame, with a `raycast`),
+`pick_billboard` won't pick through a wall. Tag what shouldn't hide
+anything (bullets, effects) with `components3d::NotOccluding`.
 
 The ASCII renderer has no render targets (target cameras and canvases are
 skipped, textured billboards show their tint); WorldAnchor, Billboard and

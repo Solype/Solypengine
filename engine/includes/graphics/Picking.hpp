@@ -2,6 +2,7 @@
 
 #include "components/GlobalTransform.hpp"
 #include "graphics/CameraView.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "graphics/components3d.hpp"
 #include <glm/glm.hpp>
 #include <cmath>
@@ -102,8 +103,8 @@ inline std::optional<PanelHit> raycast_panel(Panel const& panel, glm::vec3 origi
 // What's under screen pixel `screen_point` (the mouse, say) of the
 // billboard: for an interactive in-world screen, a menu drawn into a
 // render target and shown on a Billboard. `view` is the screen's (the
-// CameraView resource). Not hidden by what's in front of the billboard:
-// check the distance against what else the ray may hit if that matters.
+// CameraView resource). This one sees through walls: see the overload
+// below for what is in front of the billboard.
 inline std::optional<PanelHit> pick_billboard(CameraView const& view, glm::vec2 screen_point,
     components3d::Billboard const& billboard, ecs::GlobalTransform const& global)
 {
@@ -111,6 +112,25 @@ inline std::optional<PanelHit> pick_billboard(CameraView const& view, glm::vec2 
         return std::nullopt;
     return raycast_panel(billboard_panel(billboard, global, view), view.eye_position(),
         view.screen_to_direction(screen_point));
+}
+
+// The same, unless something solid stands between the eye and the
+// billboard: `occluders` is the SceneOccluders resource, `ignore` entities
+// it skips (the billboard's own stand, say, when the panel sits inside
+// it).
+inline std::optional<PanelHit> pick_billboard(CameraView const& view, glm::vec2 screen_point,
+    components3d::Billboard const& billboard, ecs::GlobalTransform const& global,
+    SceneOccluders const& occluders, std::initializer_list<std::size_t> ignore = {})
+{
+    std::optional<PanelHit> const hit = pick_billboard(view, screen_point, billboard, global);
+    if (!hit)
+        return std::nullopt;
+    // A little short of the panel: what it is mounted on doesn't count.
+    constexpr float kSlack = 0.25f;
+    if (occluders.raycast(view.eye_position(), view.screen_to_direction(screen_point),
+            std::max(hit->distance - kSlack, 0.0f), ignore))
+        return std::nullopt;
+    return hit;
 }
 
 }

@@ -11,6 +11,7 @@
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
 #include "graphics/CameraView.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "graphics/RenderId.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
@@ -81,7 +82,8 @@ components2d::WorldAnchor enemy_marker_anchor();
 // left of the start. Hold the right mouse button to use it: the cursor is
 // freed (the player stops moving and turning meanwhile), the entry under
 // it lights up (renderer::pick_billboard: the mouse's ray through the
-// CameraView resource, onto the billboard, gives the canvas pixel), and a
+// CameraView resource, onto the billboard, gives the canvas pixel; not
+// through a wall: the SceneOccluders resource), and a
 // left click picks it. Entries: day/night, the security camera's pan,
 // a heal on a cooldown, and dropping a robot (automatic spawning is off
 // for now, see ArenaControls::auto_spawn).
@@ -92,7 +94,7 @@ class TerminalSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, ecs::GlobalTransform, components2d::Text, components2d::Visibility,
         components3d::Billboard, components3d::Light, bullethell::Health, input::InputBindings>,
     ecs::Resources<bullethell::GameFlow, bullethell::ArenaControls, renderer::CameraView, renderer::WindowInfo,
-        input::ButtonInput<input::MouseButton>>,
+        input::ButtonInput<input::MouseButton>, renderer::SceneOccluders>,
     ecs::Events<input::CursorMovedEvent>
 > {
 public:

@@ -229,9 +229,11 @@ enum class Facing {
 
 // A textured rectangle in the 3D world — diegetic UI that is part of the
 // scene: it's hidden behind what's in front of it, fogged with it, and
-// gets smaller with distance. Unlit (it reads the same in the dark) and
-// casts no shadow. Drawn after the opaque world, farthest first, so
-// translucent textures blend over what's behind them.
+// gets smaller with distance. Unlit (it reads the same in the dark); it
+// casts a shadow where its texture (times `tint`) is mostly opaque —
+// alpha over one half — unless `cast_shadows` is off. Drawn after the
+// opaque world, farthest first, so translucent textures blend over
+// what's behind them.
 //
 // `size` is in world units, times the entity's scale (x for the width,
 // z for the height). `pivot` is the point of the rectangle sitting on the
@@ -249,10 +251,11 @@ struct Billboard {
     // Gameplay units added to the entity's position (not turned by its
     // rotation): {0, 0, 30} floats it 30 units above, over a head say.
     glm::vec3 offset{ 0.0f, 0.0f, 0.0f };
+    bool cast_shadows = true;
 };
 
 // Text in the 3D world, same rules as a Billboard (depth, fog, unlit,
-// facing). `size` is the height of a line in world units (times the
+// facing), but it casts no shadow. `size` is the height of a line in world units (times the
 // entity's z scale). The text block's bottom sits on the entity's
 // position; `align` picks which of its points: left end, center or right
 // end. Lines split on '\n'.
@@ -268,5 +271,11 @@ struct Text3D {
     // Same as Billboard::offset.
     glm::vec3 offset{ 0.0f, 0.0f, 0.0f };
 };
+
+// A tag: this entity's Cuboid, Sphere3D, Plane or MeshRenderer doesn't hide
+// anything — not a components2d::WorldAnchor's element, not a pick (see
+// renderer::SceneOccluders). For what is small, quick or see-through:
+// bullets, effects.
+struct NotOccluding {};
 
 }

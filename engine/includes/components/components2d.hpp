@@ -75,9 +75,10 @@ struct Visibility {
 // to what it labels (or copy its position) and it follows on screen,
 // keeping its pixel size.
 //
-// Hidden while the point is behind the camera, and beyond max_distance.
-// Rotation is ignored. Not hidden behind walls: there is no occlusion
-// test (a components3d::Billboard or Text3D is, being in the world).
+// Hidden while the point is behind the camera, beyond max_distance, and
+// (unless `occluded` is off) while something solid stands in front of it
+// (renderer::SceneOccluders: the boxes, spheres and floors drawn — the
+// entity itself aside). Rotation is ignored.
 // Without an active 3D camera the component does nothing: the entity is
 // drawn as usual. See renderer::CameraView for the projection itself.
 struct WorldAnchor {
@@ -95,6 +96,9 @@ struct WorldAnchor {
     float reference_distance = 0.0f;
     float min_scale = 0.25f;
     float max_scale = 2.0f;
+    // Hidden behind walls and the like (see above); off: seen through them,
+    // like the rest of the HUD.
+    bool occluded = true;
 };
 
 // Draws this entity's 2D components into a render target (an

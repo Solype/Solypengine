@@ -138,6 +138,8 @@ DiegeticSystem::Entities DiegeticSystem::create_entities(ecs::registry &reg)
     light.size = { 5.0f, 400.0f };
     light.tint = renderer::Color(1.0f, 0.85f, 0.4f, 0.35f);
     light.facing = components3d::Facing::Upright;
+    // Light, not a solid: no shadow.
+    light.cast_shadows = false;
 
     return Entities{ camera, kills, rec_dot, feed };
 }
@@ -377,9 +379,12 @@ void TerminalSystem::execute(float dt, Accessor sys_con, ecs::Command &)
     auto view = sys_con.resource<renderer::CameraView>();
     auto &billboard = sys_con.get<components3d::Billboard>(_entities.panel);
     auto &global = sys_con.get<ecs::GlobalTransform>(_entities.panel);
-    if (holding && view.is_valid() && billboard && global) {
+    auto occluders = sys_con.resource<renderer::SceneOccluders>();
+    if (holding && view.is_valid() && occluders.is_valid() && billboard && global) {
         renderer::CameraView const camera = *view.operator->().operator->();
-        if (auto hit = renderer::pick_billboard(camera, _cursor, *billboard, *global); hit && hit->distance <= kReach)
+        // Not through a wall (or a robot) in front of the screen.
+        auto hit = renderer::pick_billboard(camera, _cursor, *billboard, *global, *occluders.operator->().operator->());
+        if (hit && hit->distance <= kReach)
             hovered = entry_at(hit->uv.y * kCanvasHeight);
     }
     bool const clicking = mouse.is_valid() && mouse->pressed(input::MouseButton::Left);
