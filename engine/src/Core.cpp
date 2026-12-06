@@ -233,6 +233,7 @@ void Core::register_native_events()
     _reg.register_event<input::KeyEvent>(ecs::EventScope::Frame);
     _reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
     _reg.register_event<input::MouseButtonEvent>(ecs::EventScope::Frame);
+    _reg.register_event<input::TextEvent>(ecs::EventScope::Frame);
 }
 
 void Core::register_native_systems()

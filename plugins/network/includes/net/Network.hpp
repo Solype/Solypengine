@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The network plugin's face to the engine and the game: launch options,
@@ -77,6 +78,14 @@ public:
     void flush(double now);
     // Says goodbye: the server disconnects everyone, the client leaves.
     void shutdown();
+    // Says goodbye (as shutdown), then starts over as `options` say: what a
+    // game's menu does to host, join or leave. Throws as the constructor
+    // does, and is then offline. Events and messages not taken are lost.
+    void restart(Options const& options, double now);
+    // A line for the player about the last session (why it ended), kept
+    // across restart(): a game reloaded on leaving can still show it.
+    std::string const& status() const { return _status; }
+    void set_status(std::string status) { _status = std::move(status); }
 
     // Client: to the server. Server: to every client (broadcast).
     bool send(Channel channel, std::span<std::uint8_t const> data);
@@ -96,6 +105,7 @@ private:
     Mode _mode = Mode::Offline;
     std::unique_ptr<Server> _server;
     std::unique_ptr<Client> _client;
+    std::string _status;
 };
 
 // Seconds on the steady clock: the `now` the plugin's systems use.

@@ -738,6 +738,32 @@ void test_network_resource()
     server.update(now + 0.01);
     CHECK(has_event(server.take_events(), PeerEvent::Kind::Disconnected, net::DisconnectReason::Remote),
         "shutdown didn't say goodbye");
+
+    // restart(): what a menu does to host, join and leave.
+    server.set_status("left");
+    server.restart(net::Options {}, now);
+    CHECK(server.mode() == net::Mode::Offline && server.status() == "left", "restart offline");
+    net::Options bad;
+    bad.mode = net::Mode::Client;
+    bad.server = "";
+    bool threw = false;
+    try {
+        server.restart(bad, now);
+    } catch (std::exception const&) {
+        threw = true;
+    }
+    CHECK(threw && server.mode() == net::Mode::Offline && server.status() == "left", "restart to a bad address");
+    net::Options host;
+    host.mode = net::Mode::Server;
+    host.port = 0;
+    try {
+        server.restart(host, now);
+        CHECK(server.is_server() && server.status() == "left", "restart as a server");
+        server.restart(net::Options {}, now);
+        CHECK(server.mode() == net::Mode::Offline, "restart back offline");
+    } catch (std::exception const& error) {
+        CHECK(false, "restart as a server: %s", error.what());
+    }
 }
 
 // --- Replication --- //

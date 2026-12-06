@@ -34,4 +34,11 @@ struct MouseButtonEvent {
     bool pressed;
 };
 
+// A character typed, as the keyboard layout and modifiers make it (an
+// AZERTY "&" key with shift gives '1'): for text fields, where KeyEvent's
+// physical keys aren't enough. Unicode code point.
+struct TextEvent {
+    char32_t codepoint;
+};
+
 }

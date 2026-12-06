@@ -167,8 +167,17 @@ systems: read them as relative weights and spikes, then confirm in Release.
 | Left mouse button (hold) | Fire |
 | Right mouse button (hold) | Use the in-world terminal (free cursor, left-click an entry) |
 | Escape | Pause / resume |
-| Arrows + Enter | Navigate menus |
+| Mouse (hover, left click), or Z/S / arrows + Enter | Navigate menus |
 | F3 | Debug overlay (FPS, ms/frame, entities, physics stats, network when online) |
+
+The main menu also hosts and joins network games: **Héberger une
+partie** makes this window a server (UDP 27015) and starts playing,
+**Rejoindre une partie** asks for the server's address (`host` or
+`host:port`, typed on the keyboard) and connects. Paused online, **Quitter
+la partie** goes back to solo. A client that loses its server, or never
+reaches it (5 s), comes back to the main menu with the reason. Each of
+these restarts `net::Network` (`Network::restart`) and reloads the game,
+which builds the world for its new role.
 
 ---
 
@@ -245,7 +254,9 @@ Each phase flushes its deferred `Command`s when it ends, so what a tick
 creates is there for the next tick. Events are cleared by scope
 (`register_event<T>(EventScope)`): `Tick` events (the default — contacts,
 landings, gameplay) after every tick, `Frame` events (raw input:
-`KeyEvent`, `CursorMovedEvent`, `MouseButtonEvent`) after Graphics.
+`KeyEvent`, `CursorMovedEvent`, `MouseButtonEvent`, and `TextEvent`, the
+characters typed as the keyboard layout gives them, for text fields)
+after Graphics.
 
 Input for the simulation:
 
@@ -593,9 +604,11 @@ mapped: its code isn't replaced). Not undone: assets registered in the
 
 ### Networking (`plugins/network`)
 
-Stages 1 and 2 of `NetworkPlan.md`: the **transport and sessions**, and
-**replication** with full snapshots. In bullethell, only the players are
-replicated so far. Interpolation, the robots and the bullets are stage 3.
+Stages 1 and 2 of `NetworkPlan.md`, and most of stage 3: the **transport
+and sessions**, **replication** with full snapshots, and bullethell in
+coop with an authoritative server. Interpolation is still to come. A
+game can also start, change or stop the network while running
+(`Network::restart`): bullethell's menu hosts and joins that way.
 
 ```bash
 ./solypengine --headless --game=bullethell --server        # dedicated server, UDP 27015

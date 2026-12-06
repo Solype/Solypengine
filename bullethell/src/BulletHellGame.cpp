@@ -37,6 +37,7 @@
 #include "systems/PhysicsSystem3D.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -182,10 +183,14 @@ void BulletHellGame::on_init(ecs::registry& reg)
     bool const online = mode != net::Mode::Offline;
     bool const client = mode == net::Mode::Client;
     flow.online = online;
+    std::printf("bullethell: started %s\n", mode == net::Mode::Server ? "as the server" : client ? "as a client" : "offline");
+    std::fflush(stdout);
     if (online)
         bullethell::register_replication(reg.emplace_resource<net::Replication>());
-    // A dedicated server has nobody to press "Jouer": it plays at once.
-    if (mode == net::Mode::Server && headless)
+    // Online, straight into the game: hosting or joining was asked for
+    // (on the command line, or from the menu, which reloads the game),
+    // and a dedicated server has nobody to press "Jouer".
+    if (online)
         flow.phase = bullethell::Phase::Playing;
     // This machine's player has a body only where it is simulated: solo
     // and on a windowed server (the host). A client's follows the server;
@@ -366,6 +371,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
 
     auto &systems = reg.systems();
     systems.add_system(std::make_unique<GameFlowSystem>(player, client));
+    systems.add_system(std::make_unique<MenuPointerSystem>());
     systems.add_system(std::make_unique<PlayerControlSystem>(player));
     systems.add_system(std::make_unique<EnemyDeathSystem>(dissolve_shader, !client));
     systems.add_system(std::make_unique<CameraFollowSystem>(player, camera));
