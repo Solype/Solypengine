@@ -55,3 +55,10 @@ std::string MainParams::get_env_variable(std::string const &key) const
     }
     return it->second;
 }
+
+std::vector<std::string> MainParams::arguments() const
+{
+    if (av.empty())
+        return {};
+    return std::vector<std::string>(av.begin() + 1, av.end());
+}
