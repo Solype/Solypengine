@@ -5,6 +5,7 @@
 #include "Controls.hpp"
 #include "CameraFollowSystem.hpp"
 #include "DebugOverlaySystem.hpp"
+#include "DiegeticSystem.hpp"
 #include "Enemy.hpp"
 #include "EnemyAISystem.hpp"
 #include "EnemyDeathSystem.hpp"
@@ -56,7 +57,7 @@ renderer::Color const kSky = renderer::Color::from_rgba8(14, 18, 30);
 // start, a few loose crates and balls, and stone pillars to take cover
 // behind. Loose pieces start asleep (settled where they're put) and are
 // put back on every new run (bullethell::Prop).
-void create_scenery(ecs::registry &reg)
+void create_scenery(ecs::registry &reg, renderer::AssetId feed)
 {
     renderer::Color const wood = renderer::Color::from_rgba8(150, 105, 62);
     renderer::Color const stone = renderer::Color::from_rgba8(112, 118, 134);
@@ -78,6 +79,7 @@ void create_scenery(ecs::registry &reg)
         body.mass = 2.f;
         body.asleep = true;
         reg.emplace_component<bullethell::Prop>(e, position);
+        return e;
     };
 
     auto ball = [&](Vec3 position, float radius) {
@@ -110,9 +112,15 @@ void create_scenery(ecs::registry &reg)
 
     // 4-3-2-1 pyramid, 220 units ahead of the start (forward is -y).
     constexpr float kSpacing = 25.f;
-    for (int layer = 0; layer < 4; ++layer)
-        for (int i = 0; i < 4 - layer; ++i)
-            crate({ (i - (3 - layer) * 0.5f) * kSpacing, -220.f, layer * 24.f });
+    for (int layer = 0; layer < 4; ++layer) {
+        for (int i = 0; i < 4 - layer; ++i) {
+            ecs::entity const e = crate({ (i - (3 - layer) * 0.5f) * kSpacing, -220.f, layer * 24.f });
+            // The top one is a crate TV: the security camera's feed
+            // (see DiegeticSystem) on all six faces.
+            if (layer == 3)
+                reg.emplace_component<components3d::Material>(e).texture = feed;
+        }
+    }
 
     crate({ 150.f, -60.f, 0.f });
     crate({ 176.f, -60.f, 0.f });
@@ -230,7 +238,10 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.emplace_component<physics::Collider3D>(ground, physics::Collider3D::plane()).channels
         = bullethell::channel::kSolid | bullethell::channel::kDebris;
 
-    create_scenery(reg);
+    // Before the scenery: the pyramid's top crate shows its camera feed.
+    DiegeticSystem::Entities const diegetic = DiegeticSystem::create_entities(reg);
+    TerminalSystem::Entities const terminal = TerminalSystem::create_entities(reg);
+    create_scenery(reg, diegetic.feed);
 
     // Cool fill light so faces turned away from the sun aren't black...
     ecs::entity ambient = reg.create_entity();
@@ -301,6 +312,8 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.systems().add_system(std::make_unique<CameraFollowSystem>(player, camera));
     reg.systems().add_system(std::make_unique<HudSystem>(player, hud));
     reg.systems().add_system(std::make_unique<DebugOverlaySystem>(debug_text));
+    reg.systems().add_system(std::make_unique<DiegeticSystem>(diegetic));
+    reg.systems().add_system(std::make_unique<TerminalSystem>(terminal, player, sun, ambient));
     auto bullet_hit_id = reg.systems().add_system(std::make_unique<PlayerBulletHitSystem>());
     auto player_hit_id = reg.systems().add_system(std::make_unique<PlayerHitSystem>(player));
 

@@ -67,6 +67,52 @@ struct Visibility {
     bool visible = true;
 };
 
+// Pins this entity's 2D components (Sprite, Rect, Circle, Text) to a point
+// of the 3D world: they're drawn where the entity's own position (its
+// GlobalTransform, gameplay space, z = altitude) appears through the
+// active 3D camera, instead of at that position read as pixels. A health
+// bar over an enemy, a name tag, an objective marker: parent the entity
+// to what it labels (or copy its position) and it follows on screen,
+// keeping its pixel size.
+//
+// Hidden while the point is behind the camera, beyond max_distance, and
+// (unless `occluded` is off) while something solid stands in front of it
+// (renderer::SceneOccluders: the boxes, spheres and floors drawn — the
+// entity itself aside). Rotation is ignored.
+// Without an active 3D camera the component does nothing: the entity is
+// drawn as usual. See renderer::CameraView for the projection itself.
+struct WorldAnchor {
+    // Gameplay units added to the entity's position before projecting
+    // (not turned by its rotation): {0, 0, 30} is 30 units above it.
+    glm::vec3 world_offset{ 0.0f, 0.0f, 0.0f };
+    // Pixels added after projecting (y down): {0, -20} sits 20 px above.
+    // Scaled along with the element (see reference_distance).
+    glm::vec2 screen_offset{ 0.0f, 0.0f };
+    // World units; 0 = no limit.
+    float max_distance = 0.0f;
+    // > 0: the element is scaled by reference_distance / its distance to
+    // the camera (full size at that distance, smaller further away),
+    // clamped to [min_scale, max_scale]. 0: always the same pixel size.
+    float reference_distance = 0.0f;
+    float min_scale = 0.25f;
+    float max_scale = 2.0f;
+    // Hidden behind walls and the like (see above); off: seen through them,
+    // like the rest of the HUD.
+    bool occluded = true;
+};
+
+// Draws this entity's 2D components into a render target (an
+// assets::RenderTargetAsset) instead of on the screen, in that target's
+// pixels (origin top-left). The target can then be shown anywhere a
+// texture can: on an in-world screen (components3d::Material::texture,
+// components3d::Billboard), or as a Sprite. On top of what a camera
+// rendering into the same target sees, if there is one (a "REC" label
+// over a security camera feed); otherwise over transparent black. A
+// WorldAnchor on it projects through that target's camera.
+struct CanvasTarget {
+    renderer::AssetId target{0};
+};
+
 // A 2D camera. Position (the world point it looks at) comes from the
 // entity's own GlobalTransform, like every other 2d component — and
 // offset (the screen point that world position maps to) isn't camera

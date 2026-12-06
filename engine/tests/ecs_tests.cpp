@@ -6,6 +6,9 @@
 #include "ecs/Command.hpp"
 #include "ecs/Registry.hpp"
 #include "ecs/TypeId.hpp"
+#include "graphics/SceneOccluders.hpp"
+#include <glm/gtc/matrix_transform.hpp>
+#include <cmath>
 #include <algorithm>
 #include <cstdio>
 #include <stdexcept>
@@ -354,6 +357,56 @@ void test_unload_features()
     CHECK(!reg.get_components<Health>()[e], "Health came back with its old values");
 }
 
+// A box standing at gameplay `at`, `size` = (width x, depth y, height z).
+ecs::GlobalTransform placed_at(glm::vec3 at)
+{
+    ecs::GlobalTransform global{};
+    global.matrix = glm::mat4(1.0f);
+    global.matrix[3] = glm::vec4(at, 1.0f);
+    return global;
+}
+
+void test_scene_occluders()
+{
+    renderer::SceneOccluders scene;
+    // A 20 x 20 x 40 wall (gameplay x, y, z) centered on x = 100.
+    components3d::Cuboid wall;
+    wall.size = { 20.0f, 40.0f, 20.0f }; // render (x, y = height, z)
+    scene.boxes.push_back({ 7, glm::inverse(renderer::cuboid_render_matrix(placed_at({ 100.0f, 0.0f, 0.0f }), wall)) });
+
+    // Along +x at mid-height: hits its near face, x = 90.
+    auto hit = scene.raycast({ 0.0f, 0.0f, 20.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f);
+    CHECK(hit && std::abs(hit->distance - 90.0f) < 1e-3f && hit->entity == 7, "box hit at %f",
+        hit ? hit->distance : -1.0f);
+    // Over it (it is 40 tall), short of it, ignored: nothing.
+    CHECK(!scene.raycast({ 0.0f, 0.0f, 50.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f), "hit over the box");
+    CHECK(!scene.raycast({ 0.0f, 0.0f, 20.0f }, { 1.0f, 0.0f, 0.0f }, 80.0f), "hit beyond max_distance");
+    CHECK(!scene.raycast({ 0.0f, 0.0f, 20.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f, { 7 }), "ignored box hit");
+
+    // A marker behind the wall is out of sight; one on its top isn't.
+    CHECK(!scene.in_sight({ 0.0f, 0.0f, 20.0f }, { 200.0f, 0.0f, 20.0f }), "seen through the box");
+    CHECK(scene.in_sight({ 0.0f, 0.0f, 60.0f }, { 100.0f, 0.0f, 40.5f }), "marker on top hidden");
+
+    // A turned box: 45 degrees around z, hit on its edge, sqrt(2) * 10
+    // from its center.
+    ecs::GlobalTransform turned = placed_at({ 0.0f, 100.0f, 0.0f });
+    turned.matrix = glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    turned.matrix[3] = glm::vec4(0.0f, 100.0f, 0.0f, 1.0f);
+    scene.boxes.push_back({ 8, glm::inverse(renderer::cuboid_render_matrix(turned, wall)) });
+    hit = scene.raycast({ 0.0f, 0.0f, 20.0f }, { 0.0f, 1.0f, 0.0f }, 1000.0f);
+    CHECK(hit && hit->entity == 8 && std::abs(hit->distance - (100.0f - 10.0f * std::sqrt(2.0f))) < 1e-2f,
+        "turned box hit at %f", hit ? hit->distance : -1.0f);
+
+    // A ball, and a finite floor.
+    scene.balls.push_back({ 9, renderer::swap_yz({ -100.0f, 0.0f, 20.0f }), 10.0f });
+    hit = scene.raycast({ 0.0f, 0.0f, 20.0f }, { -1.0f, 0.0f, 0.0f }, 1000.0f);
+    CHECK(hit && hit->entity == 9 && std::abs(hit->distance - 90.0f) < 1e-3f, "ball hit at %f",
+        hit ? hit->distance : -1.0f);
+    scene.floors.push_back({ 10, 0.0f, { 0.0f, 0.0f }, { 50.0f, 50.0f }, false });
+    CHECK(scene.raycast({ 0.0f, 0.0f, 20.0f }, { 0.0f, 0.0f, -1.0f }, 1000.0f), "floor missed");
+    CHECK(!scene.raycast({ 0.0f, -300.0f, 20.0f }, { 0.0f, 0.0f, -1.0f }, 1000.0f), "hit past the floor's edge");
+}
+
 }
 
 int main()
@@ -373,6 +426,7 @@ int main()
         { "commands flush per tick", test_commands_flush_per_tick },
         { "unload owner", test_unload_owner },
         { "unload features", test_unload_features },
+        { "scene occluders", test_scene_occluders },
     };
     for (auto const& test : tests) {
         int const before = g_failures;

@@ -82,13 +82,38 @@ private:
     std::string _path;
 };
 
+// A texture the renderer draws into every frame, instead of one loaded
+// from a file: what a components3d::Camera with this `target` sees, and the
+// 2D elements carrying a components2d::CanvasTarget for it. Its id goes
+// anywhere a texture id does — a Sprite, a Billboard, a Material's
+// texture — so it ends up on an in-world screen, a mirror, a minimap.
+//
+// `name` tells targets apart: registering the same (name, width, height)
+// again returns the same id, like any asset. Sizes in pixels. Backends
+// without render targets (the ASCII one) ignore it.
+class RenderTargetAsset {
+public:
+    RenderTargetAsset() = default;
+    RenderTargetAsset(std::string name, int width, int height);
+
+    const std::string& get_name() const;
+    int get_width() const;
+    int get_height() const;
+
+private:
+    std::string _name;
+    int _width = 0;
+    int _height = 0;
+};
+
 using AssetVariant = std::variant<
     TextureAsset,
     FontAsset,
     SoundAsset,
     MusicAsset,
     ShaderAsset,
-    ModelAsset
+    ModelAsset,
+    RenderTargetAsset
 >;
 
 class AssetStore {

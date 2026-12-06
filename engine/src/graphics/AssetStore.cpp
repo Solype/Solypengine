@@ -81,6 +81,28 @@ const std::string& ModelAsset::get_path() const
     return _path;
 }
 
+// ----- RenderTargetAsset -----
+
+RenderTargetAsset::RenderTargetAsset(std::string name, int width, int height)
+    : _name(std::move(name)), _width(width), _height(height)
+{
+}
+
+const std::string& RenderTargetAsset::get_name() const
+{
+    return _name;
+}
+
+int RenderTargetAsset::get_width() const
+{
+    return _width;
+}
+
+int RenderTargetAsset::get_height() const
+{
+    return _height;
+}
+
 void AssetStore::unregister_asset(renderer::AssetId id)
 {
     auto it = _assets.find(id);

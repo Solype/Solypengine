@@ -2,12 +2,18 @@
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
+#include "graphics/Picking.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "components/components2d.hpp"
 #include "components/GlobalTransform.hpp"
 #include "raylib.h"
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace renderer {
@@ -77,54 +83,17 @@ inline Matrix to_raylib_matrix(glm::mat4 const& g)
     return r;
 }
 
-// An entity's placement in render space: the gameplay-to-render mapping
-// (see the 3D camera below) applied to its whole GlobalTransform —
-// position with z (altitude) becoming render y, rotation re-expressed in
-// render axes, scale with y/z swapped.
-inline glm::mat4 entity_render_matrix(ecs::GlobalTransform const& global)
+// A MeshRenderer and a Cuboid in render space, as raylib wants them (the
+// mapping itself is shared with the ASCII renderer and SceneOccluders, see
+// graphics/SceneOccluders.hpp).
+inline Matrix raylib_mesh_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
 {
-    Vec3 const scale = global.get_scale();
-    Vec3 const safe_scale = glm::max(scale, Vec3{1e-6f});
-    glm::mat3 const rotation(
-        glm::vec3(global.matrix[0]) / safe_scale.x,
-        glm::vec3(global.matrix[1]) / safe_scale.y,
-        glm::vec3(global.matrix[2]) / safe_scale.z);
-
-    // Swaps y and z: gameplay (x, y, z = altitude) <-> render (x, y = up,
-    // z). Its own inverse, so conjugating by it re-expresses a gameplay
-    // rotation in render axes — a yaw around gameplay Z becomes a yaw
-    // around render Y (sign flipped, since the swap flips handedness).
-    glm::mat3 const swap(1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f, 0.0f);
-    glm::mat3 const render_rotation = swap * rotation * swap;
-
-    Vec3 const pos = global.get_position();
-    glm::mat4 entity = glm::translate(glm::mat4(1.0f), glm::vec3(pos.x, pos.z, pos.y));
-    entity *= glm::mat4(render_rotation);
-    return glm::scale(entity, glm::vec3(scale.x, scale.z, scale.y));
+    return to_raylib_matrix(renderer::mesh_render_matrix(global, mesh));
 }
 
-// A MeshRenderer: the entity's placement, times the component's own
-// model-space import fix-up.
-inline Matrix mesh_render_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
+inline Matrix raylib_cuboid_matrix(ecs::GlobalTransform const& global, components3d::Cuboid const& cuboid)
 {
-    glm::mat4 fixup = glm::translate(glm::mat4(1.0f), mesh.offset);
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    fixup = glm::scale(fixup, glm::vec3(mesh.scale));
-
-    return to_raylib_matrix(entity_render_matrix(global) * fixup);
-}
-
-// A Cuboid: the renderer's unit cube (centered on its origin) scaled to
-// size, then lifted by half its height so its bottom face sits on the
-// entity's own position — all before the entity's placement, so the box
-// turns around its base, like a standing object.
-inline Matrix cuboid_render_matrix(ecs::GlobalTransform const& global, components3d::Cuboid const& cuboid)
-{
-    glm::mat4 m = glm::scale(entity_render_matrix(global), cuboid.size);
-    m = glm::translate(m, glm::vec3(0.0f, 0.5f, 0.0f));
-    return to_raylib_matrix(m);
+    return to_raylib_matrix(renderer::cuboid_render_matrix(global, cuboid));
 }
 
 // A flat dark disc on the ground under something in the air, so its
@@ -138,8 +107,48 @@ inline void draw_ground_shadow(Vec3 const& gameplay_pos, float radius)
         Fade(::BLACK, 0.7f * closeness));
 }
 
+inline Vector3 to_vector3(glm::vec3 v)
+{
+    return { v.x, v.y, v.z };
+}
+
+inline ::Camera3D to_raylib_camera(CameraView const& view)
+{
+    ::Camera3D camera{};
+    camera.position = to_vector3(view.eye);
+    camera.target = to_vector3(view.target);
+    camera.up = { 0.0f, 1.0f, 0.0f };
+    camera.fovy = view.fov;
+    camera.projection = CAMERA_PERSPECTIVE;
+    return camera;
+}
+
+// One quad into rlgl's batch (inside rlBegin(RL_QUADS)): from its top-left
+// corner, `across` to the top-right one, `down` to the bottom-left one,
+// with texture coordinates u0..u1 x v0..v1 (v0 at the top).
+inline void push_quad(glm::vec3 top_left, glm::vec3 across, glm::vec3 down,
+    float u0, float v0, float u1, float v1)
+{
+    glm::vec3 const tl = top_left;
+    glm::vec3 const tr = top_left + across;
+    glm::vec3 const br = top_left + across + down;
+    glm::vec3 const bl = top_left + down;
+    rlTexCoord2f(u0, v0); rlVertex3f(tl.x, tl.y, tl.z);
+    rlTexCoord2f(u0, v1); rlVertex3f(bl.x, bl.y, bl.z);
+    rlTexCoord2f(u1, v1); rlVertex3f(br.x, br.y, br.z);
+    rlTexCoord2f(u1, v0); rlVertex3f(tr.x, tr.y, tr.z);
+}
+
+// Where an entity's 2D component lands on the picture being drawn.
+struct Placement2D {
+    Vector2 position;
+    Vector2 scale;
+    float rotation;
+};
+
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
+    (void)command;
     _renderer.reload_shaders_if_changed();
 
     BeginDrawing();
@@ -149,22 +158,21 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         return !vis || vis->visible;
     };
 
-    // --- Camera ---
-    // First active Camera2D wins; its world position comes from the
-    // camera entity's own GlobalTransform, like everything else. offset
-    // (screen point the target maps to) isn't camera state — it's derived
-    // from the window size, defaulting to screen center.
-    bool has_active_camera = false;
-    ::Camera2D camera{};
-
     auto window_info = sys_con.resource<WindowInfo>();
-    ClearBackground(window_info.is_valid() ? to_raylib_color(window_info->clear_color) : ::BLACK);
+    ::Color const clear_color = window_info.is_valid() ? to_raylib_color(window_info->clear_color) : ::BLACK;
 
     if (window_info.is_valid() && _applied_cursor_mode != window_info->cursor_mode) {
         _renderer.set_cursor_mode(window_info->cursor_mode);
         _applied_cursor_mode = window_info->cursor_mode;
     }
 
+    // --- 2D camera ---
+    // First active Camera2D wins; its world position comes from the
+    // camera entity's own GlobalTransform, like everything else. offset
+    // (screen point the target maps to) isn't camera state — it's derived
+    // from the window size, defaulting to screen center.
+    bool has_active_camera = false;
+    ::Camera2D camera{};
     for (auto [entity, cam] : sys_con.query<components2d::Camera2D>())
     {
         if (!cam.active) {
@@ -186,160 +194,248 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         break;
     }
 
-    // --- 3D camera ---
-    // First active components3d::Camera wins, same "first active one
-    // found, fall back if none" convention as Camera2D above. When one is
-    // active, the 3D pass below draws the world, and every 2d component
-    // (Sprites/Rects/Circles/Text) becomes a screen-space overlay drawn on
-    // top of it — HUD, menus — since there's no 2D world camera to place
-    // them in anymore.
-    bool has_active_camera3d = false;
-    ::Camera3D camera3d{};
-    Vector3 camera_look_at{ 0.0f, 0.0f, 0.0f };
+    // --- Environment and lights --- (shared by every 3D view drawn below;
+    // render space, see components3d::Light)
+    auto environment_resource = sys_con.resource<Environment>();
+    // A copy, taken under the resource's lock (held for the whole
+    // expression by the LockedAccess temporary).
+    Environment const environment = environment_resource.is_valid()
+        ? *environment_resource.operator->().operator->()
+        : Environment{};
 
-    float near_plane = 0.5f;
-    float far_plane = 1500.0f;
-    for (auto [entity, cam] : sys_con.query<components3d::Camera>())
+    SceneUniforms base_scene;
+    base_scene.ambient = { 0.0f, 0.0f, 0.0f };
+    int shadow_light = -1; // the first directional light casts shadows
+    bool any_light = false;
+    for (auto [entity, light] : sys_con.query<components3d::Light>())
     {
-        if (!cam.active) {
+        any_light = true;
+        Vector3 const color{
+            light.color.r() * light.intensity,
+            light.color.g() * light.intensity,
+            light.color.b() * light.intensity };
+
+        if (light.type == components3d::Light::Type::Ambient) {
+            base_scene.ambient = Vector3Add(base_scene.ambient, color);
             continue;
         }
+        if (base_scene.lights.size() >= static_cast<std::size_t>(SceneUniforms::kMaxLights))
+            continue;
 
+        // `direction` is in the entity's own space: turn it by the
+        // entity's rotation (if it has one), then map it to render axes.
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!global) {
-            continue;
+        glm::vec3 direction = light.direction;
+        if (global)
+            direction = glm::mat3(global->matrix) * direction;
+        if (glm::length(direction) > 1e-6f)
+            direction = glm::normalize(direction);
+
+        SceneUniforms::Light out;
+        out.color = color;
+        out.direction = { direction.x, direction.z, direction.y };
+        out.range = light.range;
+        if (global) {
+            Vec3 const pos = global->get_position();
+            out.position = { pos.x, pos.z, pos.y };
         }
 
-        // Gameplay-to-render mapping for the whole 3D pass: gameplay's
-        // (x, y) ground-plane axes become the render world's (x, z) ground
-        // plane, and gameplay z (altitude) becomes render Y (up).
-        Vec3 pos = global->get_position();
-        Vector3 look_at{ pos.x, 0.0f, pos.y };
-        camera_look_at = look_at;
-
-        // Third-person: pulled back behind wherever this entity is
-        // currently FACING (its own rotation — typically copied from
-        // whatever it's chasing, e.g. CameraFollowSystem), not a fixed
-        // world direction, so the camera swings around behind the player
-        // as they turn.
-        //
-        // matrix[1] is the entity's local +Y axis after rotation, already
-        // scaled (same trick MovementSystem/CollisionSystem use for their
-        // own axis extraction) — normalizing removes the scale. Whoever
-        // sets this rotation (e.g. bullethell's PlayerControlSystem)
-        // builds it as angleAxis(atan2(aim.y, aim.x) + 90°, {0,0,1}),
-        // which puts the facing direction at -matrix[1] in gameplay (x, y)
-        // space — negated here to turn it back into "forward".
-        glm::vec2 gameplay_forward = -glm::normalize(glm::vec2(global->matrix[1]));
-        Vector3 forward{ gameplay_forward.x, 0.0f, gameplay_forward.y };
-
-        // Orbit: `distance` away, raised `pitch` above the horizon.
-        float const pitch = glm::radians(std::clamp(cam.pitch, -89.0f, 89.0f));
-        float const back = std::cos(pitch) * cam.distance;
-        camera3d.position = {
-            look_at.x - forward.x * back,
-            look_at.y + std::sin(pitch) * cam.distance,
-            look_at.z - forward.z * back
-        };
-        camera3d.target = look_at;
-        camera3d.up = { 0.0f, 1.0f, 0.0f };
-        camera3d.fovy = cam.fov;
-        camera3d.projection = CAMERA_PERSPECTIVE;
-        near_plane = cam.near_plane;
-        far_plane = cam.far_plane;
-        has_active_camera3d = true;
-        break;
+        switch (light.type) {
+            case components3d::Light::Type::Directional:
+                out.type = SceneUniforms::LightType::Directional;
+                if (shadow_light < 0)
+                    shadow_light = static_cast<int>(base_scene.lights.size());
+                break;
+            case components3d::Light::Type::Point:
+                if (!global)
+                    continue;
+                out.type = SceneUniforms::LightType::Point;
+                break;
+            case components3d::Light::Type::Spot:
+                if (!global)
+                    continue;
+                out.type = SceneUniforms::LightType::Spot;
+                out.inner_cos = std::cos(glm::radians(light.inner_angle));
+                out.outer_cos = std::cos(glm::radians(std::max(light.outer_angle, light.inner_angle + 0.1f)));
+                break;
+            case components3d::Light::Type::Ambient:
+                break;
+        }
+        base_scene.lights.push_back(out);
     }
+    // No lights at all: fully lit, i.e. exactly what an unlit scene
+    // looked like.
+    if (!any_light)
+        base_scene.ambient = { 1.0f, 1.0f, 1.0f };
 
-    if (has_active_camera3d) {
-        auto environment_resource = sys_con.resource<Environment>();
-        // A copy, taken under the resource's lock (held for the whole
-        // expression by the LockedAccess temporary).
-        Environment const environment = environment_resource.is_valid()
-            ? *environment_resource.operator->().operator->()
-            : Environment{};
+    base_scene.time = static_cast<float>(GetTime());
+    base_scene.specular_strength = any_light ? environment.specular_strength : 0.0f;
+    base_scene.shininess = environment.shininess;
+    base_scene.fog = environment.fog;
+    base_scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };
+    base_scene.fog_start = environment.fog_start;
+    base_scene.fog_end = environment.fog_end;
 
-        // --- Lights --- (render space; see components3d::Light)
-        SceneUniforms scene;
-        scene.ambient = { 0.0f, 0.0f, 0.0f };
-        int shadow_light = -1; // the first directional light casts shadows
-        bool any_light = false;
-        for (auto [entity, light] : sys_con.query<components3d::Light>())
-        {
-            any_light = true;
-            Vector3 const color{
-                light.color.r() * light.intensity,
-                light.color.g() * light.intensity,
-                light.color.b() * light.intensity };
+    auto material_of = [&sys_con](ecs::entity entity) -> components3d::Material const* {
+        auto &material = sys_con.get<components3d::Material>(entity);
+        return (material && (material->shader.value() != 0 || material->texture.value() != 0)) ? &*material : nullptr;
+    };
 
-            if (light.type == components3d::Light::Type::Ambient) {
-                scene.ambient = Vector3Add(scene.ambient, color);
-                continue;
-            }
-            if (scene.lights.size() >= static_cast<std::size_t>(SceneUniforms::kMaxLights))
-                continue;
-
-            // `direction` is in the entity's own space: turn it by the
-            // entity's rotation (if it has one), then map it to render axes.
+    // Billboards and Text3D, in the 3D pass of `view`: after the opaque
+    // world, farthest first. Unlit, fogged like the rest. Batched through
+    // rlgl as textured quads (the default shader), corners computed here.
+    auto draw_billboards = [&](CameraView const& view, std::size_t target_id) {
+        struct Item {
+            float distance;
+            ecs::entity entity;
+            bool text;
+            glm::vec3 position; // render space, offset included
+        };
+        std::vector<Item> items;
+        for (auto [entity, billboard] : sys_con.query<components3d::Billboard>()) {
             auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            glm::vec3 direction = light.direction;
-            if (global)
-                direction = glm::mat3(global->matrix) * direction;
-            if (glm::length(direction) > 1e-6f)
-                direction = glm::normalize(direction);
-
-            SceneUniforms::Light out;
-            out.color = color;
-            out.direction = { direction.x, direction.z, direction.y };
-            out.range = light.range;
-            if (global) {
-                Vec3 const pos = global->get_position();
-                out.position = { pos.x, pos.z, pos.y };
-            }
-
-            switch (light.type) {
-                case components3d::Light::Type::Directional:
-                    out.type = SceneUniforms::LightType::Directional;
-                    if (shadow_light < 0)
-                        shadow_light = static_cast<int>(scene.lights.size());
-                    break;
-                case components3d::Light::Type::Point:
-                    if (!global)
-                        continue;
-                    out.type = SceneUniforms::LightType::Point;
-                    break;
-                case components3d::Light::Type::Spot:
-                    if (!global)
-                        continue;
-                    out.type = SceneUniforms::LightType::Spot;
-                    out.inner_cos = std::cos(glm::radians(light.inner_angle));
-                    out.outer_cos = std::cos(glm::radians(std::max(light.outer_angle, light.inner_angle + 0.1f)));
-                    break;
-                case components3d::Light::Type::Ambient:
-                    break;
-            }
-            scene.lights.push_back(out);
+            if (!is_visible(entity) || !global)
+                continue;
+            glm::vec3 const position = swap_yz(global->get_position() + billboard.offset);
+            items.push_back({ glm::length(position - view.eye), entity, false, position });
         }
-        // No lights at all: fully lit, i.e. exactly what an unlit scene
-        // looked like.
-        if (!any_light)
-            scene.ambient = { 1.0f, 1.0f, 1.0f };
+        for (auto [entity, text] : sys_con.query<components3d::Text3D>()) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global || text.content.empty())
+                continue;
+            glm::vec3 const position = swap_yz(global->get_position() + text.offset);
+            items.push_back({ glm::length(position - view.eye), entity, true, position });
+        }
+        if (items.empty())
+            return;
+        std::sort(items.begin(), items.end(), [](Item const& a, Item const& b) { return a.distance > b.distance; });
 
-        scene.view_position = camera3d.position;
-        scene.time = static_cast<float>(GetTime());
-        scene.specular_strength = any_light ? environment.specular_strength : 0.0f;
-        scene.shininess = environment.shininess;
-        scene.fog = environment.fog;
-        scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };
-        scene.fog_start = environment.fog_start;
-        scene.fog_end = environment.fog_end;
+        auto fogged = [&](renderer::Color const& color, float distance) {
+            ::Color c = to_raylib_color(color);
+            if (!environment.fog)
+                return c;
+            float const fog = std::clamp((distance - environment.fog_start)
+                / std::max(environment.fog_end - environment.fog_start, 0.0001f), 0.0f, 1.0f);
+            ::Color const f = to_raylib_color(environment.fog_color);
+            c.r = static_cast<unsigned char>(c.r + (f.r - c.r) * fog);
+            c.g = static_cast<unsigned char>(c.g + (f.g - c.g) * fog);
+            c.b = static_cast<unsigned char>(c.b + (f.b - c.b) * fog);
+            return c;
+        };
+        auto quad = push_quad;
 
-        // --- The world ---
-        // Drawn twice when shadows are on: into the shadow map (depth only,
-        // nothing outside the shadow area, no floors — they only receive),
-        // then for real. Entities with a custom Material are held back in
-        // the real pass and drawn last, grouped by shader, so the GPU
-        // switches programs once per shader rather than once per entity.
+        // Visible from both sides (a Fixed panel seen from behind).
+        rlDrawRenderBatchActive();
+        rlDisableBackfaceCulling();
+        for (Item const& item : items) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(item.entity);
+            Vec3 const scale = global->get_scale();
+            glm::vec3 const position = item.position;
+
+            if (!item.text) {
+                auto &billboard = sys_con.get<components3d::Billboard>(item.entity);
+                unsigned int texture_id = rlGetTextureIdDefault();
+                if (billboard->texture.value() != 0) {
+                    Texture2D const* texture = _renderer.get_texture(billboard->texture);
+                    if (texture == nullptr || billboard->texture.value() == target_id)
+                        continue;
+                    texture_id = texture->id;
+                }
+                // Shared with pick_billboard, so what is clicked is what is seen.
+                Panel const panel = billboard_panel(*billboard, *global, view);
+                ::Color const c = fogged(billboard->tint, item.distance);
+
+                rlSetTexture(texture_id);
+                rlBegin(RL_QUADS);
+                rlColor4ub(c.r, c.g, c.b, c.a);
+                quad(panel.top_left, panel.across, panel.down, 0.0f, 0.0f, 1.0f, 1.0f);
+                rlEnd();
+                rlSetTexture(0);
+                continue;
+            }
+
+            auto &text = sys_con.get<components3d::Text3D>(item.entity);
+            Font const* custom_font = _renderer.get_font(text->font);
+            Font const font = custom_font ? *custom_font : GetFontDefault();
+            if (font.baseSize <= 0 || font.texture.id == 0)
+                continue;
+            glm::vec3 right;
+            glm::vec3 up;
+            facing_basis(text->facing, *global, position, view, right, up);
+
+            // Laid out in font pixels (x right, y down from the block's
+            // top), then mapped to the world: `unit` world units a pixel.
+            constexpr float kSpacing = 1.0f;
+            float const base = static_cast<float>(font.baseSize);
+            float const line_height = base * 1.15f;
+            float const unit = text->size * scale.z / base;
+            std::vector<std::string> lines;
+            for (std::size_t start = 0;;) {
+                std::size_t const end = text->content.find('\n', start);
+                lines.push_back(text->content.substr(start, end == std::string::npos ? std::string::npos : end - start));
+                if (end == std::string::npos)
+                    break;
+                start = end + 1;
+            }
+            float const block_height = base + line_height * static_cast<float>(lines.size() - 1);
+            float const tex_w = static_cast<float>(font.texture.width);
+            float const tex_h = static_cast<float>(font.texture.height);
+            float const pad = static_cast<float>(font.glyphPadding);
+            ::Color const c = fogged(text->color, item.distance);
+            auto to_world = [&](float x, float y) { return position + right * (x * unit) + up * ((block_height - y) * unit); };
+
+            rlSetTexture(font.texture.id);
+            rlBegin(RL_QUADS);
+            rlColor4ub(c.r, c.g, c.b, c.a);
+            for (std::size_t l = 0; l < lines.size(); ++l) {
+                std::string const& line = lines[l];
+                float const width = MeasureTextEx(font, line.c_str(), base, kSpacing).x;
+                float pen = 0.0f;
+                if (text->align == components3d::Text3D::Align::Center)
+                    pen = -width * 0.5f;
+                else if (text->align == components3d::Text3D::Align::Right)
+                    pen = -width;
+                float const top = line_height * static_cast<float>(l);
+                for (std::size_t i = 0; i < line.size();) {
+                    int bytes = 0;
+                    int const codepoint = GetCodepointNext(line.c_str() + i, &bytes);
+                    i += static_cast<std::size_t>(std::max(bytes, 1));
+                    int const index = GetGlyphIndex(font, codepoint);
+                    GlyphInfo const& glyph = font.glyphs[index];
+                    Rectangle const& rec = font.recs[index];
+                    if (codepoint != ' ' && codepoint != '\t') {
+                        float const x = pen + static_cast<float>(glyph.offsetX) - pad;
+                        float const y = top + static_cast<float>(glyph.offsetY) - pad;
+                        float const w = rec.width + 2.0f * pad;
+                        float const h = rec.height + 2.0f * pad;
+                        quad(to_world(x, y), right * (w * unit), -up * (h * unit),
+                            (rec.x - pad) / tex_w, (rec.y - pad) / tex_h,
+                            (rec.x - pad + w) / tex_w, (rec.y - pad + h) / tex_h);
+                    }
+                    pen += (glyph.advanceX == 0 ? rec.width : static_cast<float>(glyph.advanceX)) + kSpacing;
+                }
+            }
+            rlEnd();
+            rlSetTexture(0);
+        }
+        rlDrawRenderBatchActive();
+        rlEnableBackfaceCulling();
+    };
+
+    // The 3D world as `view` sees it, into `target` (nullptr: the screen,
+    // already cleared). Drawn twice when shadows are on: into the shadow
+    // map (depth only, nothing outside the shadow area, no floors — they
+    // only receive), then for real. Entities with a custom Material are
+    // held back in the real pass and drawn last, grouped by shader, so the
+    // GPU switches programs once per shader rather than once per entity.
+    auto render_world = [&](CameraView const& view, std::size_t target_id, RenderTexture2D const* target) {
+        // The ground point looked at: where infinite floors are recentered
+        // and the shadow map is focused.
+        Vector3 const camera_look_at{ view.target.x, 0.0f, view.target.z };
+
+        SceneUniforms scene = base_scene;
+        scene.view_position = to_vector3(view.eye);
+
         struct CustomDraw {
             std::size_t shader;
             int kind; // 0 plane, 1 cuboid, 2 sphere, 3 mesh
@@ -347,12 +443,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         };
         std::vector<CustomDraw> custom_draws;
 
-        auto material_of = [&sys_con](ecs::entity entity) -> components3d::Material const* {
-            auto &material = sys_con.get<components3d::Material>(entity);
-            return (material && material->shader.value() != 0) ? &*material : nullptr;
-        };
-
-        auto draw_plane = [&](ecs::entity entity, components3d::Plane const& plane, ecs::GlobalTransform const& global,
+        auto draw_plane = [&](components3d::Plane const& plane, ecs::GlobalTransform const& global,
             components3d::Material const* material) {
             Vec3 const pos = global.get_position();
             // Infinite: recentered under what the camera looks at. The
@@ -366,11 +457,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 MatrixTranslate(center.x, center.y, center.z));
             _renderer.draw_plane(transform, to_raylib_color(plane.color),
                 to_raylib_color(plane.checker_color), plane.tile_size, plane.specular, material);
-            (void)entity;
         };
         auto draw_cuboid = [&](components3d::Cuboid const& cuboid, ecs::GlobalTransform const& global,
             components3d::Material const* material) {
-            _renderer.draw_cube(cuboid_render_matrix(global, cuboid), to_raylib_color(cuboid.color), cuboid.specular, material);
+            _renderer.draw_cube(raylib_cuboid_matrix(global, cuboid), to_raylib_color(cuboid.color), cuboid.specular, material);
         };
         auto sphere_radius = [](components3d::Sphere3D const& sphere, ecs::GlobalTransform const& global) {
             Vec3 const scale = global.get_scale();
@@ -396,7 +486,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 time = anim->time;
                 looping = anim->looping;
             }
-            _renderer.draw_model(mesh.model, mesh_render_matrix(global, mesh),
+            _renderer.draw_model(mesh.model, raylib_mesh_matrix(global, mesh),
                 to_raylib_color(mesh.tint), clip, time, looping, mesh.specular, material);
         };
 
@@ -422,7 +512,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                         continue;
                     components3d::Material const* material = material_of(entity);
                     if (!defer(entity, material, 0))
-                        draw_plane(entity, plane, *global, material);
+                        draw_plane(plane, *global, material);
                 }
             }
             for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
@@ -451,18 +541,69 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             }
         };
 
+        // Billboards into the shadow map, turned as `view` sees them (so a
+        // shadow matches the panel seen), cut out where they're mostly
+        // transparent.
+        auto cast_billboard_shadows = [&]() {
+            if (!_renderer.begin_shadow_cutout())
+                return;
+            float const shadow_reach = environment.shadow_area * 0.75f;
+            rlDisableBackfaceCulling();
+            for (auto [entity, billboard] : sys_con.query<components3d::Billboard>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (!billboard.cast_shadows || !is_visible(entity) || !global || billboard.tint.a() < 0.5f)
+                    continue;
+                Vec3 const pos = global->get_position();
+                float const dx = pos.x - camera_look_at.x;
+                float const dz = pos.y - camera_look_at.z;
+                if (dx * dx + dz * dz > shadow_reach * shadow_reach)
+                    continue;
+                unsigned int texture_id = rlGetTextureIdDefault();
+                if (billboard.texture.value() != 0) {
+                    Texture2D const* texture = _renderer.get_texture(billboard.texture);
+                    if (texture == nullptr || billboard.texture.value() == target_id)
+                        continue;
+                    texture_id = texture->id;
+                }
+                Panel const panel = billboard_panel(billboard, *global, view);
+                ::Color const c = to_raylib_color(billboard.tint);
+                rlSetTexture(texture_id);
+                rlBegin(RL_QUADS);
+                rlColor4ub(c.r, c.g, c.b, c.a);
+                push_quad(panel.top_left, panel.across, panel.down, 0.0f, 0.0f, 1.0f, 1.0f);
+                rlEnd();
+                rlSetTexture(0);
+            }
+            _renderer.end_shadow_cutout();
+            rlEnableBackfaceCulling();
+        };
+
         bool real_shadows = false;
         if (environment.shadows && shadow_light >= 0
             && _renderer.begin_shadow_pass(camera_look_at, scene.lights[static_cast<std::size_t>(shadow_light)].direction,
                 environment.shadow_area)) {
             draw_world(true);
+            cast_billboard_shadows();
             _renderer.end_shadow_pass(scene, shadow_light);
             real_shadows = true;
         }
         _renderer.set_scene(scene);
+        _renderer.set_current_target(AssetId(target_id));
 
-        rlSetClipPlanes(near_plane, far_plane);
-        BeginMode3D(camera3d);
+        if (target != nullptr) {
+            BeginTextureMode(*target);
+            ClearBackground(clear_color);
+        }
+        rlSetClipPlanes(view.near_plane, view.far_plane);
+        BeginMode3D(to_raylib_camera(view));
+        if (target != nullptr) {
+            // Upside down, so the target's texture comes out the same way
+            // up as one loaded from a file (row 0 at the top) and can be
+            // mapped onto a mesh or drawn as a Sprite like any texture.
+            // That flips the triangles' winding: cull the other side.
+            rlSetMatrixProjection(MatrixMultiply(rlGetMatrixProjection(), MatrixScale(1.0f, -1.0f, 1.0f)));
+            rlSetCullFace(RL_CULL_FACE_FRONT);
+        }
         draw_world(false);
 
         std::stable_sort(custom_draws.begin(), custom_draws.end(),
@@ -473,7 +614,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             if (!global || material == nullptr)
                 continue;
             switch (draw.kind) {
-                case 0: if (auto &c = sys_con.get<components3d::Plane>(draw.entity)) draw_plane(draw.entity, *c, *global, material); break;
+                case 0: if (auto &c = sys_con.get<components3d::Plane>(draw.entity)) draw_plane(*c, *global, material); break;
                 case 1: if (auto &c = sys_con.get<components3d::Cuboid>(draw.entity)) draw_cuboid(*c, *global, material); break;
                 case 2: if (auto &c = sys_con.get<components3d::Sphere3D>(draw.entity)) draw_sphere(*c, *global, material); break;
                 case 3: if (auto &c = sys_con.get<components3d::MeshRenderer>(draw.entity)) draw_mesh(draw.entity, *c, *global, material); break;
@@ -507,149 +648,274 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             }
         }
 
+        draw_billboards(view, target_id);
+
         EndMode3D();
         rlSetClipPlanes(RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
+        if (target != nullptr) {
+            rlSetCullFace(RL_CULL_FACE_BACK);
+            EndTextureMode();
+        }
+        _renderer.set_current_target(AssetId(0));
+    };
+
+    // The 2D components drawn into `target_id` (0: the screen), in order:
+    // Sprites, Rects, Circles, Text. `view`: the 3D view WorldAnchors
+    // project through (none: they're placed as usual). `camera2d`: the 2D
+    // world camera, when there is one (screen only).
+    auto draw_2d = [&](std::size_t target_id, CameraView const* view, ::Camera2D const* camera2d) {
+        bool const world_2d = camera2d != nullptr;
+        Vector2 const camera_target = world_2d ? camera2d->target : Vector2{ 0.0f, 0.0f };
+
+        auto place = [&](ecs::entity entity, ecs::GlobalTransform const& global) -> std::optional<Placement2D> {
+            if (!is_visible(entity))
+                return std::nullopt;
+            auto &canvas = sys_con.get<components2d::CanvasTarget>(entity);
+            if ((canvas ? canvas->target.value() : 0) != target_id)
+                return std::nullopt;
+
+            Vector2 const scale = to_raylib_scale2d(global);
+            auto &anchor = sys_con.get<components2d::WorldAnchor>(entity);
+            if (anchor && view != nullptr && view->active) {
+                glm::vec3 const world_point = global.get_position() + anchor->world_offset;
+                std::optional<ScreenPoint> const point = view->world_to_screen(world_point);
+                if (!point || (anchor->max_distance > 0.0f && point->distance > anchor->max_distance))
+                    return std::nullopt;
+                if (anchor->occluded && !_occluders.in_sight(view->eye_position(), world_point, { static_cast<std::size_t>(entity) }))
+                    return std::nullopt;
+                float factor = 1.0f;
+                if (anchor->reference_distance > 0.0f)
+                    factor = std::clamp(anchor->reference_distance / std::max(point->distance, 1e-3f),
+                        anchor->min_scale, anchor->max_scale);
+                return Placement2D{
+                    { point->position.x + anchor->screen_offset.x * factor, point->position.y + anchor->screen_offset.y * factor },
+                    { scale.x * factor, scale.y * factor },
+                    0.0f };
+            }
+
+            Vector2 const world_pos = { global.matrix[3][0], global.matrix[3][1] };
+            return Placement2D{
+                apply_parallax(world_pos, global.matrix[3][2], camera_target, world_2d),
+                scale,
+                to_raylib_rotation_degrees(global) };
+        };
+
+        if (world_2d) {
+            BeginMode2D(*camera2d);
+        }
+
+        // --- Sprites --- (2D world pass with a Camera2D, screen-space
+        // overlay on top of the 3D world with a 3D camera, plain screen
+        // space otherwise — world_2d is only true in the first case)
+        // Drawn first (before Rects/Circles/Text) so a background sprite —
+        // typically a high-z, slow-parallax entity created before anything
+        // else — naturally ends up behind gameplay shapes, without needing
+        // real depth-sorted rendering. Entities within this same loop still
+        // draw in creation order, so later (foreground) sprites layer over
+        // earlier ones as usual.
+        for (auto [entity, sprite] : sys_con.query<components2d::Sprite>())
+        {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+            std::optional<Placement2D> const at = place(entity, *global);
+            // Not the target being drawn into: it can't be read meanwhile.
+            if (!at || sprite.texture.value() == target_id) {
+                continue;
+            }
+
+            const Texture2D* tex = _renderer.get_texture(sprite.texture);
+            if (!tex) continue;
+
+            ::Color tint = to_raylib_color(sprite.tint);
+
+            // A SpriteFrame (set directly, or driven by SpriteAnimationSystem)
+            // picks out a sub-rectangle of the texture instead of the whole
+            // thing — lets one texture double as a sprite sheet.
+            auto &frame = sys_con.get<components2d::SpriteFrame>(entity);
+            Rectangle source = (frame && frame->size.x > 0.0f && frame->size.y > 0.0f)
+                ? Rectangle{ frame->offset.x, frame->offset.y, frame->size.x, frame->size.y }
+                : Rectangle{ 0.0f, 0.0f, (float)tex->width, (float)tex->height };
+
+            // DrawTextureEx has no origin param (it always pivots on pos), so
+            // go through DrawTexturePro to honor sprite.origin as the
+            // rotation/position pivot, scaled the same as the sprite itself.
+            Rectangle dest = { at->position.x, at->position.y, source.width * at->scale.x, source.height * at->scale.y };
+            Vector2 origin = { sprite.origin.x * at->scale.x, sprite.origin.y * at->scale.y };
+
+            DrawTexturePro(*tex, source, dest, origin, at->rotation, tint);
+        }
+
+        // --- Rects ---
+        for (auto [entity, rect] : sys_con.query<components2d::Rect>())
+        {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+            std::optional<Placement2D> const at = place(entity, *global);
+            if (!at) {
+                continue;
+            }
+
+            // pos is the rect's center (like Circle, below) so rotation has a
+            // sensible pivot — origin is the offset from rec.x/y to that pivot.
+            Rectangle rec = { at->position.x, at->position.y, rect.size.x * at->scale.x, rect.size.y * at->scale.y };
+            Vector2 origin = { rec.width / 2.0f, rec.height / 2.0f };
+
+            DrawRectanglePro(rec, origin, at->rotation, to_raylib_color(rect.color));
+        }
+
+        // --- Circles ---
+        for (auto [entity, circle] : sys_con.query<components2d::Circle>())
+        {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+            std::optional<Placement2D> const at = place(entity, *global);
+            if (!at) {
+                continue;
+            }
+
+            // A circle stays a circle under non-uniform scale only by
+            // averaging the two axes — no rotation either, it'd be invisible
+            // on a plain fill.
+            DrawCircleV(at->position, circle.radius * (at->scale.x + at->scale.y) * 0.5f, to_raylib_color(circle.color));
+        }
+
+        // --- Text --- (same placement rules as the Sprites/Rects/Circles
+        // above: in the 2D world with a Camera2D, screen-space otherwise)
+        for (auto [entity, text] : sys_con.query<components2d::Text>())
+        {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!global) {
+                continue;
+            }
+            std::optional<Placement2D> const at = place(entity, *global);
+            if (!at) {
+                continue;
+            }
+
+            // A handle struct (texture id + glyph table pointers) — cheap to copy.
+            Font const* custom_font = _renderer.get_font(text.font);
+            Font const font = custom_font ? *custom_font : GetFontDefault();
+            float const font_size = text.size * at->scale.y;
+            constexpr float kSpacing = 1.0f;
+
+            // Alignment as DrawTextPro's origin (the point of the text that
+            // lands on pos), so rotation pivots around that same point.
+            Vector2 origin{ 0.0f, 0.0f };
+            if (text.align != components2d::Text::Align::Left) {
+                float const width = MeasureTextEx(font, text.content.c_str(), font_size, kSpacing).x;
+                origin.x = text.align == components2d::Text::Align::Center ? width * 0.5f : width;
+            }
+
+            // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation.
+            DrawTextPro(font, text.content.c_str(), at->position, origin, at->rotation, font_size, kSpacing,
+                to_raylib_color(text.color));
+        }
+
+        // After Text too: with a Camera2D, text lives in that same 2D world.
+        if (world_2d) {
+            EndMode2D();
+        }
+    };
+
+    // --- What hides what --- (WorldAnchors below, and game systems
+    // through the resource: picking)
+    collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
+        return _renderer.model_bounds(model, low, high);
+    });
+    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
+        *occluders.operator->().operator->() = _occluders;
+
+    // --- Render targets --- (before the screen, so what's shown of them
+    // there is this frame's)
+    // Cameras first: one per target (the first active one found).
+    std::unordered_map<std::size_t, CameraView> target_views;
+    for (auto [entity, cam] : sys_con.query<components3d::Camera>())
+    {
+        std::size_t const target_id = cam.target.value();
+        if (!cam.active || target_id == 0 || target_views.count(target_id) != 0)
+            continue;
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        RenderTexture2D const* target = _renderer.get_target(cam.target);
+        if (!global || target == nullptr)
+            continue;
+        CameraView const view = camera_view(cam, *global,
+            static_cast<float>(target->texture.width), static_cast<float>(target->texture.height));
+        target_views.emplace(target_id, view);
+        render_world(view, target_id, target);
+    }
+
+    // Then the 2D canvases, over their camera's picture if they have one.
+    std::vector<std::size_t> canvases;
+    for (auto [entity, canvas] : sys_con.query<components2d::CanvasTarget>())
+    {
+        std::size_t const target_id = canvas.target.value();
+        if (target_id != 0 && std::find(canvases.begin(), canvases.end(), target_id) == canvases.end())
+            canvases.push_back(target_id);
+    }
+    for (std::size_t const target_id : canvases)
+    {
+        RenderTexture2D const* target = _renderer.get_target(AssetId(target_id));
+        if (target == nullptr)
+            continue;
+        auto view = target_views.find(target_id);
+        BeginTextureMode(*target);
+        if (view == target_views.end())
+            ClearBackground(::BLANK);
+        // Upside down for the same reason as the 3D pass into a target
+        // (see render_world), with culling off rather than flipped: 2D
+        // shapes don't all wind the same way.
+        rlMatrixMode(RL_PROJECTION);
+        rlLoadIdentity();
+        rlOrtho(0.0, target->texture.width, 0.0, target->texture.height, 0.0, 1.0);
+        rlMatrixMode(RL_MODELVIEW);
+        rlLoadIdentity();
+        rlDisableBackfaceCulling();
+        draw_2d(target_id, view != target_views.end() ? &view->second : nullptr, nullptr);
+        rlDrawRenderBatchActive();
+        rlEnableBackfaceCulling();
+        EndTextureMode();
+    }
+
+    // --- The screen ---
+    ClearBackground(clear_color);
+
+    // First active components3d::Camera without a target wins, same "first
+    // active one found, fall back if none" convention as Camera2D above.
+    // When one is active, the 3D pass draws the world, and every 2d
+    // component (Sprites/Rects/Circles/Text) becomes a screen-space overlay
+    // drawn on top of it — HUD, menus — since there's no 2D world camera
+    // to place them in anymore (a WorldAnchor pins one to a 3D point).
+    CameraView screen_view;
+    for (auto [entity, cam] : sys_con.query<components3d::Camera>())
+    {
+        if (!cam.active || cam.target.value() != 0) {
+            continue;
+        }
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
+        screen_view = camera_view(cam, *global,
+            static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()));
+        break;
+    }
+    if (auto view_resource = sys_con.resource<CameraView>(); view_resource.is_valid()) {
+        *view_resource.operator->().operator->() = screen_view;
+    }
+
+    if (screen_view.active) {
+        render_world(screen_view, 0, nullptr);
     }
 
     // A Camera2D only drives a 2D world when no 3D camera took over.
-    bool const world_2d = has_active_camera && !has_active_camera3d;
-    if (world_2d) {
-        BeginMode2D(camera);
-    }
-
-    // --- Sprites --- (2D world pass with a Camera2D, screen-space overlay
-    // on top of the 3D world with a 3D camera, plain screen space
-    // otherwise — world_2d is only true in the first case)
-    // Drawn first (before Rects/Circles/Text) so a background sprite —
-    // typically a high-z, slow-parallax entity created before anything
-    // else — naturally ends up behind gameplay shapes, without needing
-    // real depth-sorted rendering. Entities within this same loop still
-    // draw in creation order, so later (foreground) sprites layer over
-    // earlier ones as usual.
-    for (auto [entity, sprite] : sys_con.query<components2d::Sprite>())
-    {
-        if (!is_visible(entity)) {
-            continue;
-        }
-
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!global) {
-            continue;
-        }
-
-        const Texture2D* tex = _renderer.get_texture(sprite.texture);
-        if (!tex) continue;
-
-        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
-        Vector2 scale = to_raylib_scale2d(*global);
-        ::Color tint = to_raylib_color(sprite.tint);
-
-        // A SpriteFrame (set directly, or driven by SpriteAnimationSystem)
-        // picks out a sub-rectangle of the texture instead of the whole
-        // thing — lets one texture double as a sprite sheet.
-        auto &frame = sys_con.get<components2d::SpriteFrame>(entity);
-        Rectangle source = (frame && frame->size.x > 0.0f && frame->size.y > 0.0f)
-            ? Rectangle{ frame->offset.x, frame->offset.y, frame->size.x, frame->size.y }
-            : Rectangle{ 0.0f, 0.0f, (float)tex->width, (float)tex->height };
-
-        // DrawTextureEx has no origin param (it always pivots on pos), so
-        // go through DrawTexturePro to honor sprite.origin as the
-        // rotation/position pivot, scaled the same as the sprite itself.
-        Rectangle dest = { pos.x, pos.y, source.width * scale.x, source.height * scale.y };
-        Vector2 origin = { sprite.origin.x * scale.x, sprite.origin.y * scale.y };
-
-        DrawTexturePro(*tex, source, dest, origin, to_raylib_rotation_degrees(*global), tint);
-    }
-
-    // --- Rects ---
-    for (auto [entity, rect] : sys_con.query<components2d::Rect>())
-    {
-        if (!is_visible(entity)) {
-            continue;
-        }
-
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!global) {
-            continue;
-        }
-
-        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
-        Vector2 scale = to_raylib_scale2d(*global);
-        ::Color color = to_raylib_color(rect.color);
-
-        // pos is the rect's center (like Circle, below) so rotation has a
-        // sensible pivot — origin is the offset from rec.x/y to that pivot.
-        Rectangle rec = { pos.x, pos.y, rect.size.x * scale.x, rect.size.y * scale.y };
-        Vector2 origin = { rec.width / 2.0f, rec.height / 2.0f };
-
-        DrawRectanglePro(rec, origin, to_raylib_rotation_degrees(*global), color);
-    }
-
-    // --- Circles ---
-    for (auto [entity, circle] : sys_con.query<components2d::Circle>())
-    {
-        if (!is_visible(entity)) {
-            continue;
-        }
-
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!global) {
-            continue;
-        }
-
-        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
-        Vector2 scale = to_raylib_scale2d(*global);
-        ::Color color = to_raylib_color(circle.color);
-
-        // A circle stays a circle under non-uniform scale only by
-        // averaging the two axes — no rotation either, it'd be invisible
-        // on a plain fill.
-        DrawCircleV(pos, circle.radius * (scale.x + scale.y) * 0.5f, color);
-    }
-
-    // --- Text --- (same placement rules as the Sprites/Rects/Circles
-    // above: in the 2D world with a Camera2D, screen-space otherwise)
-    for (auto [entity, text] : sys_con.query<components2d::Text>())
-    {
-        if (!is_visible(entity)) {
-            continue;
-        }
-
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!global) {
-            continue;
-        }
-
-        // A handle struct (texture id + glyph table pointers) — cheap to copy.
-        Font const* custom_font = _renderer.get_font(text.font);
-        Font const font = custom_font ? *custom_font : GetFontDefault();
-        Vector2 world_pos = { global->matrix[3][0], global->matrix[3][1] };
-        Vector2 pos = apply_parallax(world_pos, global->matrix[3][2], camera.target, world_2d);
-        Vector2 scale = to_raylib_scale2d(*global);
-        ::Color c = to_raylib_color(text.color);
-        float const font_size = text.size * scale.y;
-        constexpr float kSpacing = 1.0f;
-
-        // Alignment as DrawTextPro's origin (the point of the text that
-        // lands on pos), so rotation pivots around that same point.
-        Vector2 origin{ 0.0f, 0.0f };
-        if (text.align != components2d::Text::Align::Left) {
-            float const width = MeasureTextEx(font, text.content.c_str(), font_size, kSpacing).x;
-            origin.x = text.align == components2d::Text::Align::Center ? width * 0.5f : width;
-        }
-
-        // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation.
-        DrawTextPro(font, text.content.c_str(), pos, origin,
-            to_raylib_rotation_degrees(*global), font_size, kSpacing, c);
-    }
-
-    // After Text too: with a Camera2D, text lives in that same 2D world.
-    if (world_2d) {
-        EndMode2D();
-    }
+    bool const world_2d = has_active_camera && !screen_view.active;
+    draw_2d(0, screen_view.active ? &screen_view : nullptr, world_2d ? &camera : nullptr);
 
     EndDrawing();
 

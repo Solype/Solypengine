@@ -104,6 +104,8 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
             bullet_transform,
             bullethell::EnemyBullet{},
             components3d::Sphere3D{ 4.0f, renderer::Color::Red },
+            // Small and quick: doesn't hide markers nor block picking.
+            components3d::NotOccluding{},
             bullethell::bullet_collider(bullethell::channel::kEnemyShots),
             bullethell::bullet_body(glm::vec3{ direction, 0.0f }, kBulletSpeed)
         );

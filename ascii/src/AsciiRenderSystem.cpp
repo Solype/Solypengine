@@ -1,10 +1,13 @@
 #include "ascii/AsciiRenderSystem.hpp"
 #include "ascii/Glyphs.hpp"
+#include "graphics/Picking.hpp"
+#include "graphics/SceneOccluders.hpp"
 #include "ecs/Command.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -35,38 +38,6 @@ constexpr std::wstring_view kDrawingGlyphs = L".,:;'`\"-_~=^+*/\\|()<>[]";
 glm::vec3 rgb(Color const& color)
 {
     return { color.r(), color.g(), color.b() };
-}
-
-// Same as RaylibRenderSystem's: the entity's placement in render space
-// (y up), from its gameplay GlobalTransform (z up).
-glm::mat4 entity_render_matrix(ecs::GlobalTransform const& global)
-{
-    Vec3 const scale = global.get_scale();
-    Vec3 const safe_scale = glm::max(scale, Vec3{1e-6f});
-    glm::mat3 const rotation(
-        glm::vec3(global.matrix[0]) / safe_scale.x,
-        glm::vec3(global.matrix[1]) / safe_scale.y,
-        glm::vec3(global.matrix[2]) / safe_scale.z);
-
-    glm::mat3 const swap(1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f, 0.0f);
-    glm::mat3 const render_rotation = swap * rotation * swap;
-
-    Vec3 const pos = global.get_position();
-    glm::mat4 entity = glm::translate(glm::mat4(1.0f), glm::vec3(pos.x, pos.z, pos.y));
-    entity *= glm::mat4(render_rotation);
-    return glm::scale(entity, glm::vec3(scale.x, scale.z, scale.y));
-}
-
-// Same as RaylibRenderSystem's: the entity's placement, times the
-// MeshRenderer's own model-space import fix-up.
-glm::mat4 mesh_render_matrix(ecs::GlobalTransform const& global, components3d::MeshRenderer const& mesh)
-{
-    glm::mat4 fixup = glm::translate(glm::mat4(1.0f), mesh.offset);
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    fixup = glm::rotate(fixup, glm::radians(mesh.rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    fixup = glm::scale(fixup, glm::vec3(mesh.scale));
-    return entity_render_matrix(global) * fixup;
 }
 
 // The camera, over the grid of samples (cols x rows of them).
@@ -397,30 +368,51 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
     eye.cols = cols * kSubX;
     eye.rows = rows * kSubY;
     eye.aspect = static_cast<float>(eye.cols) / static_cast<float>(std::max(eye.rows, 1));
+    // Cameras with a render target are left out: no render targets here.
+    CameraView screen_view;
     for (auto [entity, cam] : sys_con.query<components3d::Camera>()) {
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!cam.active || !global)
+        if (!cam.active || cam.target.value() != 0 || !global)
             continue;
 
-        Vec3 const pos = global->get_position();
-        glm::vec3 const look_at{ pos.x, 0.0f, pos.y };
-        glm::vec2 const gameplay_forward = -glm::normalize(glm::vec2(global->matrix[1]));
-        float const pitch = glm::radians(std::clamp(cam.pitch, -89.0f, 89.0f));
-        float const back = std::cos(pitch) * cam.distance;
-        eye.position = {
-            look_at.x - gameplay_forward.x * back,
-            look_at.y + std::sin(pitch) * cam.distance,
-            look_at.z - gameplay_forward.y * back
-        };
-        eye.forward = glm::normalize(look_at - eye.position);
-        eye.right = glm::normalize(glm::cross(eye.forward, glm::vec3(0.0f, 1.0f, 0.0f)));
-        eye.up = glm::cross(eye.right, eye.forward);
+        CameraView const view = camera_view(cam, *global, static_cast<float>(eye.cols), static_cast<float>(eye.rows));
+        eye.position = view.eye;
+        eye.forward = view.forward;
+        eye.right = view.right;
+        eye.up = view.up;
         eye.tan_half_fov = std::tan(glm::radians(cam.fov) * 0.5f);
         eye.near_plane = cam.near_plane;
         eye.far_plane = cam.far_plane;
+        // The resource is in WindowInfo pixels, like the 2D overlay.
+        screen_view = camera_view(cam, *global, window_width, window_height);
         has_camera3d = true;
         break;
     }
+    if (auto view_resource = sys_con.resource<CameraView>(); view_resource.is_valid())
+        *view_resource.operator->().operator->() = screen_view;
+
+    // What hides what: WorldAnchors below, and game systems through the
+    // resource (picking).
+    collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
+        ModelLibrary::Model const* found = _models.find(model);
+        if (found == nullptr)
+            return false;
+        low = found->low;
+        high = found->high;
+        return true;
+    });
+    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
+        *occluders.operator->().operator->() = _occluders;
+
+    // Text3D, written over the characters once they're fitted.
+    struct WorldText {
+        glm::vec2 cell;
+        float distance;
+        std::wstring content;
+        glm::vec3 color;
+        components3d::Text3D::Align align;
+    };
+    std::vector<WorldText> world_texts;
 
     if (has_camera3d && cell_count > 0) {
         Environment environment;
@@ -689,6 +681,61 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
             }
         }
 
+        // Billboards: flat rectangles in their tint (no textures here),
+        // unlit. A mostly transparent tint isn't drawn.
+        for (auto [entity, billboard] : sys_con.query<components3d::Billboard>()) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global || billboard.tint.a() < 0.5f)
+                continue;
+            // Same rectangle as RaylibRenderSystem draws (screen_view has the
+            // eye's position and axes).
+            Panel const panel = billboard_panel(billboard, *global, screen_view);
+            glm::vec3 const top_left = panel.top_left;
+            glm::vec3 const across = panel.across;
+            glm::vec3 const down = panel.down;
+            glm::vec3 normal = glm::normalize(glm::cross(across, down));
+            if (glm::dot(normal, eye.position - top_left) < 0.0f)
+                normal = -normal;
+            std::array<glm::vec3, 4> const corners{ top_left, top_left + across, top_left + down, top_left + across + down };
+            cast(screen_bounds(eye, corners.data(), corners.size()),
+                Sample{ 0.0f, {}, rgb(billboard.tint), 0.0f, true }, top_left + (across + down) * 0.5f,
+                [&](glm::vec3 const& ray, float& distance, glm::vec3& hit_normal) {
+                    float const facing = glm::dot(ray, normal);
+                    if (std::abs(facing) < 1e-6f)
+                        return false;
+                    distance = glm::dot(top_left - eye.position, normal) / facing;
+                    if (distance <= 0.0f)
+                        return false;
+                    glm::vec3 const local = eye.position + ray * distance - top_left;
+                    float const a = glm::dot(local, across) / glm::dot(across, across);
+                    float const b = glm::dot(local, down) / glm::dot(down, down);
+                    hit_normal = normal;
+                    return a >= 0.0f && a <= 1.0f && b >= 0.0f && b <= 1.0f;
+                });
+        }
+
+        // Text3D: one row per line, centered on the block's middle.
+        for (auto [entity, text] : sys_con.query<components3d::Text3D>()) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global || text.content.empty())
+                continue;
+            auto const lines = static_cast<float>(std::count(text.content.begin(), text.content.end(), '\n') + 1);
+            glm::vec3 const middle = swap_yz(global->get_position() + text.offset)
+                + glm::vec3(0.0f, text.size * global->get_scale().z * lines * 0.5f, 0.0f);
+            glm::vec2 screen;
+            float depth;
+            if (!project(eye, middle, screen, depth) || depth > eye.far_plane)
+                continue;
+            float const distance = glm::length(middle - eye.position);
+            glm::vec3 color = rgb(text.color);
+            if (environment.fog) {
+                float const fog = std::clamp((distance - environment.fog_start)
+                    / std::max(environment.fog_end - environment.fog_start, 0.0001f), 0.0f, 1.0f);
+                color = glm::mix(color, rgb(environment.fog_color), fog);
+            }
+            world_texts.push_back({ screen / glm::vec2(kSubX, kSubY), distance, decode_utf8(text.content), color, text.align });
+        }
+
         // --- Lighting ---
         _colors.resize(sample_count);
         float const specular_cutoff = environment.specular_strength > 0.0f
@@ -701,8 +748,9 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
                     _colors[i] = clear;
                     continue;
                 }
-                glm::vec3 color = shade(sample, eye.position + _rays[i] * sample.distance, -_rays[i], ambient, lights,
-                    environment, specular_cutoff);
+                glm::vec3 color = sample.unlit ? sample.albedo
+                    : shade(sample, eye.position + _rays[i] * sample.distance, -_rays[i], ambient, lights,
+                        environment, specular_cutoff);
                 if (environment.fog) {
                     float const fog = std::clamp((sample.distance - environment.fog_start)
                         / std::max(environment.fog_end - environment.fog_start, 0.0001f), 0.0f, 1.0f);
@@ -722,6 +770,36 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
                 _cells[cell_index(x, y)] = fit_cell(cell_samples);
             }
         });
+
+        // Text3D over the characters, except where something nearer (the
+        // cell's middle sample) hides it.
+        for (WorldText const& text : world_texts) {
+            std::size_t start = 0;
+            auto const line_count = static_cast<int>(std::count(text.content.begin(), text.content.end(), L'\n') + 1);
+            int row = static_cast<int>(std::floor(text.cell.y - static_cast<float>(line_count) * 0.5f + 0.5f));
+            for (; start <= text.content.size(); ++row) {
+                std::size_t end = text.content.find(L'\n', start);
+                if (end == std::wstring::npos)
+                    end = text.content.size();
+                auto const length = static_cast<int>(end - start);
+                int col = static_cast<int>(std::floor(text.cell.x));
+                if (text.align == components3d::Text3D::Align::Center)
+                    col -= length / 2;
+                else if (text.align == components3d::Text3D::Align::Right)
+                    col -= length;
+                for (int k = 0; row >= 0 && row < rows && k < length; ++k) {
+                    int const x = col + k;
+                    if (x < 0 || x >= cols)
+                        continue;
+                    if (_samples[index(x * kSubX + kSubX / 2, row * kSubY + kSubY / 2)].distance < text.distance - 1.0f)
+                        continue;
+                    Cell& cell = _cells[cell_index(x, row)];
+                    cell.glyph = text.content[start + static_cast<std::size_t>(k)];
+                    cell.fg = text.color;
+                }
+                start = end + 1;
+            }
+        }
     }
 
     // --- 2D overlay --- (a Camera2D world without a 3D camera, screen
@@ -757,13 +835,47 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
     };
     float const scale_2d = world_2d ? zoom : 1.0f;
 
+    // Where an entity's 2D component goes, in cells, and the factor its
+    // size is scaled by: WindowInfo pixels, or its WorldAnchor's point
+    // seen through the 3D camera. Nothing for what isn't drawn (into a
+    // render target, or an anchor out of sight).
+    struct Placed {
+        glm::vec2 cells;
+        float scale;
+    };
+    auto place = [&](ecs::entity entity, ecs::GlobalTransform const& global) -> std::optional<Placed> {
+        if (auto &canvas = sys_con.get<components2d::CanvasTarget>(entity); canvas && canvas->target.value() != 0)
+            return std::nullopt;
+        auto &anchor = sys_con.get<components2d::WorldAnchor>(entity);
+        if (!anchor || !has_camera3d)
+            return Placed{ to_cells({ global.matrix[3][0], global.matrix[3][1] }), scale_2d };
+        glm::vec3 const world_point = global.get_position() + anchor->world_offset;
+        glm::vec3 const point = swap_yz(world_point);
+        glm::vec2 screen;
+        float depth;
+        if (!project(eye, point, screen, depth))
+            return std::nullopt;
+        float const distance = glm::length(point - eye.position);
+        if (anchor->max_distance > 0.0f && distance > anchor->max_distance)
+            return std::nullopt;
+        float factor = 1.0f;
+        if (anchor->reference_distance > 0.0f)
+        if (anchor->occluded && !_occluders.in_sight(swap_yz(eye.position), world_point, { static_cast<std::size_t>(entity) }))
+            return std::nullopt;
+            factor = std::clamp(anchor->reference_distance / std::max(distance, 1e-3f), anchor->min_scale, anchor->max_scale);
+        return Placed{ screen / glm::vec2(kSubX, kSubY) + anchor->screen_offset * factor * cells_per_pixel, factor };
+    };
+
     for (auto [entity, rect] : sys_con.query<components2d::Rect>()) {
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
         if (!is_visible(entity) || !global)
             continue;
         Vec3 const scale = global->get_scale();
-        glm::vec2 const center = to_cells({ global->matrix[3][0], global->matrix[3][1] });
-        glm::vec2 const half = rect.size * glm::vec2(scale.x, scale.y) * scale_2d * cells_per_pixel * 0.5f;
+        auto const at = place(entity, *global);
+        if (!at)
+            continue;
+        glm::vec2 const center = at->cells;
+        glm::vec2 const half = rect.size * glm::vec2(scale.x, scale.y) * at->scale * cells_per_pixel * 0.5f;
         int const x0 = std::max(0, static_cast<int>(std::ceil(center.x - half.x - 0.5f)));
         int const y0 = std::max(0, static_cast<int>(std::ceil(center.y - half.y - 0.5f)));
         int const x1 = std::min(cols, static_cast<int>(std::floor(center.x + half.x - 0.5f)) + 1);
@@ -778,8 +890,11 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         if (!is_visible(entity) || !global)
             continue;
         Vec3 const scale = global->get_scale();
-        glm::vec2 const center = to_cells({ global->matrix[3][0], global->matrix[3][1] });
-        float const radius_pixels = circle.radius * (scale.x + scale.y) * 0.5f * scale_2d;
+        auto const at = place(entity, *global);
+        if (!at)
+            continue;
+        glm::vec2 const center = at->cells;
+        float const radius_pixels = circle.radius * (scale.x + scale.y) * 0.5f * at->scale;
         glm::vec2 const radius = radius_pixels * cells_per_pixel;
         int const x0 = std::max(0, static_cast<int>(center.x - radius.x));
         int const y0 = std::max(0, static_cast<int>(center.y - radius.y));
@@ -800,8 +915,11 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         auto &global = sys_con.get<ecs::GlobalTransform>(entity);
         if (!is_visible(entity) || !global || text.content.empty())
             continue;
-        float const size = text.size * global->get_scale().y * scale_2d;
-        glm::vec2 const anchor = to_cells({ global->matrix[3][0], global->matrix[3][1] });
+        auto const at = place(entity, *global);
+        if (!at)
+            continue;
+        float const size = text.size * global->get_scale().y * at->scale;
+        glm::vec2 const anchor = at->cells;
         int row = static_cast<int>(anchor.y + size * 0.5f * cells_per_pixel.y);
         std::wstring const content = decode_utf8(text.content);
         for (std::size_t start = 0; start <= content.size(); ++row) {
