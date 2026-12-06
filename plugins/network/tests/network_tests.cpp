@@ -494,6 +494,23 @@ void test_disconnect()
         "kicked client wasn't told");
     CHECK(world.server->clients().empty(), "clients left on the server");
 
+    // Behind a simulated delay, the goodbye still leaves when the client
+    // is destroyed right after (the engine shutting down).
+    {
+        net::LinkConditions slow;
+        slow.latency = 0.05;
+        World delayed;
+        delayed.add_client("slow", slow);
+        CHECK(delayed.connect_all(), "slow client not connected");
+        delayed.server->take_events();
+        delayed.clients[0]->disconnect();
+        delayed.clients.clear();
+        delayed.step();
+        auto bye = delayed.server->take_events();
+        CHECK(bye.size() == 1 && bye[0].reason == net::DisconnectReason::Remote,
+            "goodbye held by the simulator (%zu events)", bye.size());
+    }
+
     // A client can connect again (and gets a fresh id).
     leaving.connect(world.now);
     for (int i = 0; i < 10; ++i)
