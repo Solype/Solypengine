@@ -1,4 +1,5 @@
 #include "NetPlayers.hpp"
+#include "Bullet.hpp"
 #include "Collision.hpp"
 #include "Controls.hpp"
 #include "components/Collider3D.hpp"
@@ -11,8 +12,6 @@
 #include <vector>
 
 namespace bullethell {
-
-namespace {
 
 // One color per client id (the host keeps the local player's cyan).
 renderer::Color player_color(net::ClientId client)
@@ -30,6 +29,12 @@ renderer::Color player_color(net::ClientId client)
     return kColors[(client - 1) % kColors.size()];
 }
 
+Vec3 spawn_point(net::ClientId client)
+{
+    if (client == 0)
+        return { 0.0f, 0.0f, 0.0f };
+    float const angle = static_cast<float>(client) * 2.0f * std::numbers::pi_v<float> / 6.0f;
+    return { 70.0f * std::cos(angle), 70.0f * std::sin(angle), 0.0f };
 }
 
 glm::vec2 drive_player(ecs::Transform& transform, physics::RigidBody3D& body, input::PlayerInput const& input)
@@ -67,6 +72,28 @@ glm::vec2 drive_player(ecs::Transform& transform, physics::RigidBody3D& body, in
     return forward;
 }
 
+void fire_player_bullet(ecs::Command& command, Vec3 position, glm::vec2 forward)
+{
+    // From the barrel's tip, not the player's center, at the player's own
+    // height (it may be mid-jump).
+    constexpr float kMuzzleDistance = 18.0f;
+    ecs::Transform transform;
+    transform.set_local_position({
+        position.x + forward.x * kMuzzleDistance,
+        position.y + forward.y * kMuzzleDistance,
+        position.z + kBulletHeight });
+
+    command.create_entity(
+        ecs::GlobalTransform {},
+        std::move(transform),
+        PlayerBullet {},
+        components3d::Sphere3D { 4.0f, renderer::Color::White },
+        // Small and quick: doesn't hide markers nor block picking.
+        components3d::NotOccluding {},
+        bullet_collider(channel::kPlayerShots),
+        bullet_body(glm::vec3 { forward, 0.0f }, 500.0f));
+}
+
 void NetPlayerSpawnSystem::execute(float, Accessor sys, ecs::Command& command)
 {
     auto network = sys.resource<net::Network>();
@@ -81,9 +108,8 @@ void NetPlayerSpawnSystem::execute(float, Accessor sys, ecs::Command& command)
         if (event.kind == net::PeerEvent::Kind::Connected) {
             // On a circle around the start, so they don't spawn inside
             // each other.
-            float const angle = static_cast<float>(event.client) * 2.0f * std::numbers::pi_v<float> / 6.0f;
             ecs::Transform transform;
-            transform.set_local_position({ 70.0f * std::cos(angle), 70.0f * std::sin(angle), 0.0f });
+            transform.set_local_position(spawn_point(event.client));
 
             auto collider = physics::Collider3D::box({ 8.f, 8.f, 8.f });
             collider.offset = { 0.f, 0.f, 8.f };
@@ -105,7 +131,9 @@ void NetPlayerSpawnSystem::execute(float, Accessor sys, ecs::Command& command)
                 std::move(input),
                 net::Owner { event.client },
                 net::Replicated {},
-                PlayerAvatar {});
+                PlayerAvatar {},
+                Health {},
+                Gun {});
         } else if (event.kind == net::PeerEvent::Kind::Disconnected) {
             for (auto [entity, owner, avatar] : sys.query<net::Owner, PlayerAvatar>())
                 if (owner.client == event.client)
@@ -114,12 +142,18 @@ void NetPlayerSpawnSystem::execute(float, Accessor sys, ecs::Command& command)
     }
 }
 
-void RemotePlayerControlSystem::execute(float, Accessor sys, ecs::Command&)
+void RemotePlayerControlSystem::execute(float dt, Accessor sys, ecs::Command& command)
 {
-    for (auto [entity, transform, body, input, owner, avatar] :
-        sys.query<ecs::Transform, physics::RigidBody3D, input::PlayerInput, net::Owner, PlayerAvatar>()) {
-        if (owner.client != 0)
-            drive_player(transform, body, input);
+    for (auto [entity, transform, body, input, owner, avatar, gun] :
+        sys.query<ecs::Transform, physics::RigidBody3D, input::PlayerInput, net::Owner, PlayerAvatar, Gun>()) {
+        if (owner.client == 0)
+            continue;
+        glm::vec2 const forward = drive_player(transform, body, input);
+        gun.cooldown -= dt;
+        if (input.held(controls::kFire) && gun.cooldown <= 0.0f) {
+            gun.cooldown = kFireInterval;
+            fire_player_bullet(command, transform.get_local_position(), forward);
+        }
     }
 }
 
@@ -163,12 +197,6 @@ void AvatarVisualSystem::execute(float, Accessor sys, ecs::Command& command)
         if (!attached)
             command.delete_entity(entity);
     }
-}
-
-void register_replication(net::Replication& replication)
-{
-    replication.add<ecs::Transform>(kReplicatedTransform, net::write_transform, net::read_transform);
-    replication.add<PlayerAvatar>(kReplicatedAvatar, net::write_nothing<PlayerAvatar>, net::read_nothing<PlayerAvatar>);
 }
 
 }

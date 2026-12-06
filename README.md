@@ -58,7 +58,8 @@ rigid-body physics.
   sessions (handshake with version check, heartbeats, timeouts), RTT and
   loss measurement, a bad-network simulator, and replication by full
   snapshots, with inputs sent to an authoritative server. `--server` /
-  `--connect`. bullethell replicates its players. See "Networking" below.
+  `--connect`. bullethell plays online in coop: the server simulates the
+  whole game and replicates it. See "Networking" below.
 
 ## Building
 
@@ -714,26 +715,46 @@ and the clients mirror them.
   time. Update systems run one at a time on the main thread, so this is
   safe.
 
-**In bullethell** (`bullethell/includes/NetPlayers.hpp`), players only:
+**In bullethell** (`bullethell/includes/NetPlayers.hpp` for the players,
+`NetWorld.hpp` for the rest), coop against the robots:
 
-- **Server**: one player body per connected client, on a circle around
-  the start, driven by that client's inputs (`RemotePlayerControlSystem`,
-  sharing `drive_player` with the local player). Remote players can't
-  fire yet.
+- **Server**: the only one simulating. One player body per connected
+  client, on a circle around the start, driven by that client's inputs
+  (`RemotePlayerControlSystem`, sharing `drive_player` and
+  `fire_player_bullet` with the local player), so everyone moves and
+  fires. Robots drop around a random player and chase the nearest one,
+  bullets hit robots, players and scenery, props get shoved: the same
+  systems as solo, written for any number of players
+  (`live_player_positions`). A player brought to 0 health starts again
+  at its spawn point, healed; the others play on (solo still ends the
+  run).
+- **Replicated**: players (Transform, Health), robots (Transform, their
+  animation clip and time, `Dying`), bullets (Transform), loose crates and
+  balls (Transform, `PropLook`), and one `ArenaState` entity (scores,
+  night). `ReplicateWorldSystem` marks what the server creates.
 - **Host**: a windowed `--server` also plays, and everyone sees it. A
   dedicated server (`--headless`) starts in Playing, and its own player
   has no body.
-- **Client**: its player has no local physics and follows the server one
-  round trip late (no prediction or interpolation yet). The others are
-  drawn as cubes in their client's color, with a barrel
-  (`AvatarVisualSystem`).
-- **Menus**: online, the menus and pause never stop time.
-- Robots, bullets, crates and the terminal stay local to each process.
+- **Client**: simulates nothing of the world. Its player has no local
+  physics and follows the server one round trip late (no prediction or
+  interpolation yet). `WorldVisualSystem` draws the copies (robot model
+  and marker, bullet spheres, crates and balls, the crate TV), and takes
+  the scores and night from `ArenaState`. The others are drawn as cubes
+  in their client's color, with a barrel (`AvatarVisualSystem`); every
+  player blinks while invulnerable. Pillars and the floor are static and
+  local.
+- **Terminal**: on a client, night, heal and "drop a robot" are sent to
+  the server as a game message (`kTerminalMessage`, reliable); the
+  server heals that client's player (one heal per 15 s each). The camera
+  pan stays local.
+- **Menus**: online, the menus and pause never stop time, and a
+  client's "new run" doesn't touch the shared world.
 - F3 shows how many entities are replicated.
 
 Not done yet (see the later stages of the plan):
 
 - interpolation and prediction;
+- bullets sent once at creation instead of in every snapshot;
 - delta snapshots and quantization;
 - handshake tokens against spoofed addresses, and per-client rate limits;
 - a client sharing its process with the server (hosting currently means
@@ -761,8 +782,8 @@ next lever.
 Highlights (details in `TODO.md`): finishing 3D (instancing, cascaded
 shadows, more lights, capsules/CCD), polishing the bullethell showcase
 (particles, sound, waves), then networking: the transport and replication are in
-(`plugins/network`), and the players are replicated in bullethell;
-interpolation, robots and bullets, delta snapshots and prediction follow
+(`plugins/network`), and bullethell plays in coop online (server
+authoritative); interpolation, delta snapshots and prediction follow
 `NetworkPlan.md`.
 
 ## License

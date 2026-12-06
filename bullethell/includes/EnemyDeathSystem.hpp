@@ -15,11 +15,14 @@ class EnemyDeathSystem : public ecs::BaseSystem<
     ecs::Components<bullethell::Dying, components3d::SkeletalAnimation, components3d::Material>
 > {
 public:
-    // `dissolve_shader`: the assets::ShaderAsset for dissolve.fs.
-    explicit EnemyDeathSystem(renderer::AssetId dissolve_shader);
+    // `dissolve_shader`: the assets::ShaderAsset for dissolve.fs. `deletes`:
+    // whether the corpse is deleted here at the end (not on a client: its
+    // copy goes when the server deletes the original).
+    EnemyDeathSystem(renderer::AssetId dissolve_shader, bool deletes);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
     renderer::AssetId _dissolve_shader;
+    bool _deletes;
 };

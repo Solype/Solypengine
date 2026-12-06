@@ -53,6 +53,13 @@ inline std::span<MenuEntry const> menu_entries(Phase phase)
 struct GameFlow {
     Phase phase = Phase::Menu;
     int selected = 0;
+    // Online (--server / --connect): the world goes on whatever this
+    // machine's menu shows, others are playing in it.
+    bool online = false;
+
+    // Whether the world simulates this frame: while Playing, or always
+    // online.
+    bool world_running() const { return phase == Phase::Playing || online; }
 };
 
 }

@@ -39,19 +39,20 @@ class GameFlowSystem : public ecs::BaseSystem<
     >
 > {
 public:
-    // online: playing over the network (net::Network not offline). The
-    // menus are then local: they never stop time, the server keeps
-    // simulating for everyone else.
-    explicit GameFlowSystem(ecs::entity player, bool online = false);
+    // Online (GameFlow::online), the menus are local: they never stop
+    // time, the server keeps simulating for everyone else. `client`: the
+    // world is the server's, a new run leaves it alone.
+    explicit GameFlowSystem(ecs::entity player, bool client = false);
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
     // Wipes enemies/bullets, puts the player back at the origin at full
     // health, facing and looking the way it started, every Prop back where
-    // the level placed it, zeroes the scores.
+    // the level placed it, zeroes the scores. A client only turns its
+    // view back.
     void reset_run(Accessor &sys_con, ecs::Command &command);
 
     ecs::entity _player;
-    bool _online = false;
+    bool _client = false;
 };

@@ -16,6 +16,7 @@
 #include "Health.hpp"
 #include "HudSystem.hpp"
 #include "NetPlayers.hpp"
+#include "NetWorld.hpp"
 #include "PlayerBulletHitSystem.hpp"
 #include "PlayerControlSystem.hpp"
 #include "PlayerHitSystem.hpp"
@@ -38,6 +39,7 @@
 #include "components/RigidBody3D.hpp"
 #include <memory>
 #include <string>
+#include <vector>
 
 // A third-person arena shooter: mouse to turn, ZQSD to move relative to
 // where you face, hold the left mouse button to fire. Enemies — animated
@@ -61,8 +63,9 @@ renderer::Color const kSky = renderer::Color::from_rgba8(14, 18, 30);
 // Something to play around: a pyramid of crates straight ahead of the
 // start, a few loose crates and balls, and stone pillars to take cover
 // behind. Loose pieces start asleep (settled where they're put) and are
-// put back on every new run (bullethell::Prop).
-void create_scenery(ecs::registry &reg, renderer::AssetId feed)
+// put back on every new run (bullethell::Prop). `loose_props`: false on a
+// client, whose crates and balls are the server's (see NetWorld.hpp).
+void create_scenery(ecs::registry &reg, renderer::AssetId feed, bool loose_props)
 {
     renderer::Color const wood = renderer::Color::from_rgba8(150, 105, 62);
     renderer::Color const stone = renderer::Color::from_rgba8(112, 118, 134);
@@ -84,6 +87,7 @@ void create_scenery(ecs::registry &reg, renderer::AssetId feed)
         body.mass = 2.f;
         body.asleep = true;
         reg.emplace_component<bullethell::Prop>(e, position);
+        reg.emplace_component<bullethell::PropLook>(e, bullethell::PropLook::Kind::Crate, 2 * kHalf);
         return e;
     };
 
@@ -101,6 +105,7 @@ void create_scenery(ecs::registry &reg, renderer::AssetId feed)
         body.mass = 1.5f;
         body.asleep = true;
         reg.emplace_component<bullethell::Prop>(e, position);
+        reg.emplace_component<bullethell::PropLook>(e, bullethell::PropLook::Kind::Ball, radius);
     };
 
     // No RigidBody3D: static, nothing moves them.
@@ -117,25 +122,29 @@ void create_scenery(ecs::registry &reg, renderer::AssetId feed)
 
     // 4-3-2-1 pyramid, 220 units ahead of the start (forward is -y).
     constexpr float kSpacing = 25.f;
-    for (int layer = 0; layer < 4; ++layer) {
+    for (int layer = 0; loose_props && layer < 4; ++layer) {
         for (int i = 0; i < 4 - layer; ++i) {
             ecs::entity const e = crate({ (i - (3 - layer) * 0.5f) * kSpacing, -220.f, layer * 24.f });
             // The top one is a crate TV: the security camera's feed
             // (see DiegeticSystem) on all six faces.
-            if (layer == 3)
+            if (layer == 3) {
                 reg.emplace_component<components3d::Material>(e).texture = feed;
+                reg.get_components<bullethell::PropLook>()[e]->kind = bullethell::PropLook::Kind::Screen;
+            }
         }
     }
 
-    crate({ 150.f, -60.f, 0.f });
-    crate({ 176.f, -60.f, 0.f });
-    crate({ 163.f, -60.f, 24.f });
-    crate({ -170.f, 40.f, 0.f });
-    crate({ -60.f, 150.f, 0.f });
+    if (loose_props) {
+        crate({ 150.f, -60.f, 0.f });
+        crate({ 176.f, -60.f, 0.f });
+        crate({ 163.f, -60.f, 24.f });
+        crate({ -170.f, 40.f, 0.f });
+        crate({ -60.f, 150.f, 0.f });
 
-    ball({ 90.f, 120.f, 0.f }, 14.f);
-    ball({ -130.f, -170.f, 0.f }, 10.f);
-    ball({ 240.f, -200.f, 0.f }, 18.f);
+        ball({ 90.f, 120.f, 0.f }, 14.f);
+        ball({ -130.f, -170.f, 0.f }, 10.f);
+        ball({ 240.f, -200.f, 0.f }, 18.f);
+    }
 
     pillar({ -210.f, -110.f, 0.f });
     pillar({ 230.f, 90.f, 0.f });
@@ -152,11 +161,15 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.register_component<bullethell::EnemyBullet>();
     reg.register_component<bullethell::Health>();
     reg.register_component<bullethell::Prop>();
+    reg.register_component<bullethell::PropLook>();
+    reg.register_component<bullethell::ArenaState>();
+    reg.register_component<bullethell::Gun>();
     reg.emplace_resource<bullethell::Stats>();
     auto &flow = reg.emplace_resource<bullethell::GameFlow>();
 
-    // Online (--server / --connect, see NetPlayers.hpp): the players are
-    // replicated, the server drives the clients' ones from their inputs.
+    // Online (--server / --connect, see NetPlayers.hpp and NetWorld.hpp):
+    // the server simulates the world and everyone's player, the clients
+    // draw its copies and send their inputs.
     reg.register_component<bullethell::PlayerAvatar>();
     reg.register_component<bullethell::AvatarDressed>();
     reg.register_component<bullethell::AvatarPart>();
@@ -167,6 +180,8 @@ void BulletHellGame::on_init(ecs::registry& reg)
     if (auto state = reg.resource<ecs::EngineState>(); state.is_valid())
         headless = state->headless;
     bool const online = mode != net::Mode::Offline;
+    bool const client = mode == net::Mode::Client;
+    flow.online = online;
     if (online)
         bullethell::register_replication(reg.emplace_resource<net::Replication>());
     // A dedicated server has nobody to press "Jouer": it plays at once.
@@ -281,7 +296,14 @@ void BulletHellGame::on_init(ecs::registry& reg)
     // Before the scenery: the pyramid's top crate shows its camera feed.
     DiegeticSystem::Entities const diegetic = DiegeticSystem::create_entities(reg);
     TerminalSystem::Entities const terminal = TerminalSystem::create_entities(reg);
-    create_scenery(reg, diegetic.feed);
+    create_scenery(reg, diegetic.feed, !client);
+
+    // The run's scores and night, as the clients see them.
+    if (mode == net::Mode::Server) {
+        ecs::entity const arena = reg.create_entity();
+        reg.emplace_component<bullethell::ArenaState>(arena);
+        reg.emplace_component<net::Replicated>(arena);
+    }
 
     // Cool fill light so faces turned away from the sun aren't black...
     ecs::entity ambient = reg.create_entity();
@@ -342,38 +364,53 @@ void BulletHellGame::on_init(ecs::registry& reg)
     HudSystem::Entities const hud = HudSystem::create_entities(reg, screen_width, screen_height);
     ecs::entity const debug_text = DebugOverlaySystem::create_entity(reg, screen_width);
 
-    reg.systems().add_system(std::make_unique<GameFlowSystem>(player, online));
-    reg.systems().add_system(std::make_unique<PlayerControlSystem>(player));
-    reg.systems().add_system(std::make_unique<EnemySpawnSystem>(player, robot_model));
-    auto landing_id = reg.systems().add_system(std::make_unique<EnemyLandingSystem>());
-    reg.systems().add_system(std::make_unique<EnemyAISystem>(player));
-    reg.systems().add_system(std::make_unique<EnemyDeathSystem>(dissolve_shader));
-    auto cleanup_id = reg.systems().add_system(std::make_unique<BulletCleanupSystem>(player));
-    reg.systems().add_system(std::make_unique<CameraFollowSystem>(player, camera));
-    reg.systems().add_system(std::make_unique<HudSystem>(player, hud));
-    reg.systems().add_system(std::make_unique<DebugOverlaySystem>(debug_text));
-    auto net_spawn_id = reg.systems().add_system(std::make_unique<bullethell::NetPlayerSpawnSystem>());
-    auto remote_control_id = reg.systems().add_system(std::make_unique<bullethell::RemotePlayerControlSystem>());
-    reg.systems().add_system(std::make_unique<bullethell::AvatarVisualSystem>());
-    reg.systems().add_system(std::make_unique<DiegeticSystem>(diegetic));
-    reg.systems().add_system(std::make_unique<TerminalSystem>(terminal, player, sun, ambient));
-    auto bullet_hit_id = reg.systems().add_system(std::make_unique<PlayerBulletHitSystem>());
-    auto player_hit_id = reg.systems().add_system(std::make_unique<PlayerHitSystem>(player));
+    auto &systems = reg.systems();
+    systems.add_system(std::make_unique<GameFlowSystem>(player, client));
+    systems.add_system(std::make_unique<PlayerControlSystem>(player));
+    systems.add_system(std::make_unique<EnemyDeathSystem>(dissolve_shader, !client));
+    systems.add_system(std::make_unique<CameraFollowSystem>(player, camera));
+    systems.add_system(std::make_unique<HudSystem>(player, hud));
+    systems.add_system(std::make_unique<DebugOverlaySystem>(debug_text));
+    systems.add_system(std::make_unique<bullethell::AvatarVisualSystem>());
+    systems.add_system(std::make_unique<DiegeticSystem>(diegetic));
+    systems.add_system(std::make_unique<TerminalSystem>(terminal, player));
+    systems.add_system(std::make_unique<bullethell::NightLightSystem>(sun, ambient));
+    auto player_hit_id = systems.add_system(std::make_unique<PlayerHitSystem>());
 
+    // The world is simulated solo and on the server; a client only draws
+    // what the server sends (NetWorld.hpp).
+    std::vector<ecs::SystemManager::SystemId> after_physics { player_hit_id };
+    if (!client) {
+        systems.add_system(std::make_unique<EnemySpawnSystem>(robot_model));
+        systems.add_system(std::make_unique<EnemyAISystem>());
+        after_physics.push_back(systems.add_system(std::make_unique<EnemyLandingSystem>()));
+        after_physics.push_back(systems.add_system(std::make_unique<BulletCleanupSystem>()));
+        after_physics.push_back(systems.add_system(std::make_unique<PlayerBulletHitSystem>()));
+    }
+
+    // The connections, inputs and terminal requests of this tick, read by
+    // NetworkReceiveSystem.
+    std::vector<ecs::SystemManager::SystemId> after_receive;
+    if (mode == net::Mode::Server) {
+        after_receive.push_back(systems.add_system(std::make_unique<bullethell::NetPlayerSpawnSystem>()));
+        after_receive.push_back(systems.add_system(std::make_unique<bullethell::RemotePlayerControlSystem>()));
+        after_receive.push_back(systems.add_system(std::make_unique<bullethell::TerminalRequestSystem>()));
+        systems.add_system(std::make_unique<bullethell::ReplicateWorldSystem>());
+    } else if (client) {
+        // After this frame's snapshot: what it created gets drawn at once.
+        auto visual_id = systems.add_system(std::make_unique<bullethell::WorldVisualSystem>(robot_model, diegetic.feed));
+        if (auto replication_id = systems.find_system<net::ReplicationSystem>())
+            visual_id.depends_on(*replication_id);
+    }
+    if (auto receive_id = systems.find_system<net::NetworkReceiveSystem>())
+        for (auto &id : after_receive)
+            id.depends_on(*receive_id);
     // All read what this frame's physics step produced (Contact3DEvent,
     // LandedEvent) — events don't feed the scheduler's component-conflict
     // layering, so without this they could run before it and always see
     // a stale/empty queue.
     // The connections and inputs of this tick, read by NetworkReceiveSystem.
-    if (auto receive_id = reg.systems().find_system<net::NetworkReceiveSystem>()) {
-        net_spawn_id.depends_on(*receive_id);
-        remote_control_id.depends_on(*receive_id);
-    }
-
-    if (auto physics_id = reg.systems().find_system<PhysicsSystem3D>()) {
-        bullet_hit_id.depends_on(*physics_id);
-        player_hit_id.depends_on(*physics_id);
-        landing_id.depends_on(*physics_id);
-        cleanup_id.depends_on(*physics_id);
-    }
+    if (auto physics_id = systems.find_system<PhysicsSystem3D>())
+        for (auto &id : after_physics)
+            id.depends_on(*physics_id);
 }

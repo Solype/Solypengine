@@ -1,6 +1,7 @@
 #include "EnemyAISystem.hpp"
 #include "Bullet.hpp"
 #include "Collision.hpp"
+#include "NetPlayers.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "graphics/Color.hpp"
@@ -8,33 +9,26 @@
 #include <cmath>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <vector>
 
 namespace {
 constexpr float kMoveSpeed = 45.0f;
 constexpr float kShootInterval = 1.4f;
 constexpr float kBulletSpeed = 150.0f;
-// Distance from the player past which an enemy is considered lost rather
+// Distance from the nearest player past which an enemy is considered lost rather
 // than pursuing — relative to the player, not a fixed world position,
 // since the camera follows the player wherever it wanders.
 constexpr float kBound = 700.0f;
 }
 
-EnemyAISystem::EnemyAISystem(ecs::entity player)
-    : _player(player)
-{
-}
-
 void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
     auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
+    if (!flow.is_valid() || !flow->world_running())
         return;
 
-    auto &player_transform = sys_con.get<ecs::Transform>(_player);
-    if (!player_transform)
-        return;
-
-    Vec3 player_pos = player_transform->get_local_position();
+    // Every robot goes for the player nearest to it.
+    std::vector<Vec3> const players = bullethell::live_player_positions(sys_con);
 
     for (auto [entity, enemy] : sys_con.query<bullethell::Enemy>()) {
         auto &transform = sys_con.get<ecs::Transform>(entity);
@@ -48,6 +42,13 @@ void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)
             continue;
 
         Vec3 pos = transform->get_local_position();
+        Vec3 player_pos { 0.0f };
+        float distance = 0.0f;
+        if (!bullethell::nearest_player(players, pos, player_pos, distance)) {
+            // Nobody to chase (everyone left): wait.
+            body->linear_velocity = { 0.0f, 0.0f, body->linear_velocity.z };
+            continue;
+        }
 
         glm::vec2 to_player{ player_pos.x - pos.x, player_pos.y - pos.y };
         float len = glm::length(to_player);
