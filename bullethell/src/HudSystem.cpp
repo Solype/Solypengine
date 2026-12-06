@@ -68,9 +68,9 @@ HudSystem::Entities HudSystem::create_entities(ecs::registry &reg, float screen_
     // Below the middle of the screen: the player sits there, and it's
     // still visible (dimmed) behind the menus.
     auto make_entry = [&](int index) {
-        return make_text(reg, center_x, screen_height * 0.58f + static_cast<float>(index) * 56.0f, 36.0f, Align::Center, kDim);
+        return make_text(reg, center_x, bullethell::menu_entry_top(static_cast<std::size_t>(index), screen_height), bullethell::kMenuEntryHeight, Align::Center, kDim);
     };
-    std::array<ecs::entity, bullethell::kMaxMenuEntries> const entries{ make_entry(0), make_entry(1), make_entry(2) };
+    std::array<ecs::entity, bullethell::kMaxMenuEntries> const entries{ make_entry(0), make_entry(1), make_entry(2), make_entry(3) };
     ecs::entity const hint = make_text(reg, center_x, screen_height - 70.0f, 20.0f, Align::Center, kDim);
 
     reg.get_components<components2d::Text>()[health_label]->content = "PV";
@@ -117,7 +117,20 @@ void HudSystem::execute(float, Accessor sys_con, ecs::Command&)
 
     bullethell::Phase const phase = flow->phase;
     int const selected = flow->selected;
+    bool const online = flow->online;
     bool const playing = phase == bullethell::Phase::Playing;
+
+    // A client still reaching its server: a screen saying so, over the
+    // empty arena.
+    std::string status;
+    bool connecting = false;
+    std::string server;
+    if (auto network = sys_con.resource<net::Network>(); network.is_valid()) {
+        status = network->status();
+        net::NetworkSummary const summary = network->summary();
+        connecting = summary.mode == net::Mode::Client && summary.state != "connected";
+        server = summary.address;
+    }
 
     // --- In-game HUD ---
     for (ecs::entity e : { _entities.stats, _entities.health_label, _entities.health_back, _entities.controls })
@@ -142,16 +155,22 @@ void HudSystem::execute(float, Accessor sys_con, ecs::Command&)
             transform->set_local_position({ kHealthBarLeft + width * 0.5f, kHealthBarTop + kHealthBarHeight * 0.5f, 0.0f });
     }
 
-    // --- Menu / pause / game over screens ---
-    bool const screen = !playing;
+    // --- Menu / pause / game over / join screens ---
+    bool const screen = !playing || connecting;
     for (ecs::entity e : { _entities.backdrop, _entities.title, _entities.subtitle, _entities.hint })
         set_visible(sys_con, e, screen);
 
     switch (phase) {
         case bullethell::Phase::Menu:
             set_text(sys_con, _entities.title, "BULLET HELL 3D");
-            set_text(sys_con, _entities.subtitle, "Une démo Solypengine");
+            set_text(sys_con, _entities.subtitle, status.empty() ? "Une démo Solypengine" : status.c_str());
             break;
+        case bullethell::Phase::Join: {
+            set_text(sys_con, _entities.title, "REJOINDRE");
+            std::string const field = "Adresse du serveur : " + flow->address + "_";
+            set_text(sys_con, _entities.subtitle, field.c_str());
+            break;
+        }
         case bullethell::Phase::Paused:
             set_text(sys_con, _entities.title, "PAUSE");
             std::snprintf(buffer, sizeof(buffer), "Temps : %.1f s    Kills : %d", stats->survived_time, stats->kills);
@@ -163,14 +182,24 @@ void HudSystem::execute(float, Accessor sys_con, ecs::Command&)
             set_text(sys_con, _entities.subtitle, buffer);
             break;
         case bullethell::Phase::Playing:
+            if (connecting) {
+                set_text(sys_con, _entities.title, "CONNEXION...");
+                std::string const line = "au serveur " + server;
+                set_text(sys_con, _entities.subtitle, line.c_str());
+            }
             break;
     }
 
-    set_text(sys_con, _entities.hint, phase == bullethell::Phase::Paused
-        ? "Z/S ou flèches : choisir    Entrée : valider    Échap : reprendre"
-        : "Z/S ou flèches : choisir    Entrée : valider");
+    char const* hint = "Souris ou Z/S : choisir    Clic ou Entrée : valider";
+    if (phase == bullethell::Phase::Paused)
+        hint = "Souris ou Z/S : choisir    Clic ou Entrée : valider    Échap : reprendre";
+    else if (phase == bullethell::Phase::Join)
+        hint = "Tapez l'adresse (ex. 192.168.1.20 ou 192.168.1.20:27015)    Entrée : valider    Échap : retour";
+    else if (connecting)
+        hint = "Échap : menu (Quitter la partie pour abandonner)";
+    set_text(sys_con, _entities.hint, hint);
 
-    auto const entries = bullethell::menu_entries(phase);
+    auto const entries = bullethell::menu_entries(phase, online);
     for (std::size_t i = 0; i < _entities.entries.size(); ++i) {
         ecs::entity const e = _entities.entries[i];
         bool const shown = screen && i < entries.size();

@@ -153,6 +153,12 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             button_input->press(code);
     }
 
+    if (auto text_events = sys_con.event<input::TextEvent>(); text_events.is_valid()) {
+        int codepoint;
+        while ((codepoint = GetCharPressed()) != 0)
+            text_events->send({ static_cast<char32_t>(codepoint) });
+    }
+
     for (auto it = _held_keys.begin(); it != _held_keys.end(); ) {
         if (IsKeyUp(*it)) {
             input::KeyCode code = map_key(*it);

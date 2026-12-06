@@ -53,13 +53,20 @@ rigid-body physics.
 - **Input / audio / assets**: key and mouse `ButtonInput` resources, input
   events, a locked cursor for mouse-look, sounds and music, and an
   `AssetStore` that games can register into at any time.
+- **Networking** (`plugins/network`, first stage): UDP transport on
+  standalone Asio, acks, an unreliable and a reliable ordered channel,
+  sessions (handshake with version check, heartbeats, timeouts), RTT and
+  loss measurement, a bad-network simulator, and replication by full
+  snapshots, with inputs sent to an authoritative server. `--server` /
+  `--connect`. bullethell plays online in coop: the server simulates the
+  whole game and replicates it. See "Networking" below.
 
 ## Building
 
 Requirements: CMake ≥ 3.20, a C++20 compiler (GCC or Clang), and the
 system libraries raylib needs on Linux (X11/Wayland, OpenGL). raylib 5.5,
-glm 1.0.1 and standalone Asio 1.30.2 (for the upcoming network layer, see
-`NetworkPlan.md`) are downloaded automatically by `FetchContent`. The
+glm 1.0.1 and standalone Asio 1.30.2 (the network plugin's UDP sockets) are
+downloaded automatically by `FetchContent`. The
 ASCII renderer also needs the wide ncurses headers (Fedora:
 `ncurses-devel`, Debian/Ubuntu: `libncurses-dev`); without them it is
 skipped with a message. It downloads cgltf 1.14 (glTF loading).
@@ -70,6 +77,7 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
 ./build.sh test       # headless tests -> build-tests/ (Debug + ASan, no raylib)
 ./solypengine         # run from the repo root
 ./solypengine --headless   # no renderer, no window: the simulation alone
+./solypengine --headless --server   # dedicated server (see "Networking")
 ```
 
 - `--headless` skips the renderer entirely (no raylib, no Input/Graphics
@@ -117,12 +125,23 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
 ctest --test-dir build-release      # or build/, once built
 ```
 
-Both suites run with no window and no plugin:
+The suites run with no window and no plugin loading:
 - `plugins/physics/tests/physics3d_tests.cpp` covers the 3D physics core
   (no ECS);
 - `engine/tests/ecs_tests.cpp` covers the ECS registry (components, entity
   id recycling including concurrent reserves, resources, events,
   unloading what an owner registered, single systems and components).
+- `plugins/network/tests/network_tests.cpp` covers the network layer: the
+  wire format, acks, both channels under 30 % loss with jitter and
+  duplicates, the handshake and its refusals, heartbeats, timeouts,
+  disconnection, RTT and loss measurement, launch options, and 20,000
+  random or damaged datagrams.
+  Replication between two registries is covered too: copies, updates,
+  deletion, binding to the LocalAvatar, snapshots split into parts and
+  arriving out of order, and damaged snapshots. All of it runs on the
+  in-memory transport and a fake clock, so the results are the same on
+  every run, plus one round trip through real UDP sockets on loopback.
+  Built with the ECS core sources.
 
 ### Profiling systems (Debug only)
 
@@ -148,8 +167,17 @@ systems: read them as relative weights and spikes, then confirm in Release.
 | Left mouse button (hold) | Fire |
 | Right mouse button (hold) | Use the in-world terminal (free cursor, left-click an entry) |
 | Escape | Pause / resume |
-| Arrows + Enter | Navigate menus |
-| F3 | Debug overlay (FPS, ms/frame, entities, physics stats) |
+| Mouse (hover, left click), or Z/S / arrows + Enter | Navigate menus |
+| F3 | Debug overlay (FPS, ms/frame, entities, physics stats, network when online) |
+
+The main menu also hosts and joins network games: **Héberger une
+partie** makes this window a server (UDP 27015) and starts playing,
+**Rejoindre une partie** asks for the server's address (`host` or
+`host:port`, typed on the keyboard) and connects. Paused online, **Quitter
+la partie** goes back to solo. A client that loses its server, or never
+reaches it (5 s), comes back to the main menu with the reason. Each of
+these restarts `net::Network` (`Network::restart`) and reloads the game,
+which builds the world for its new role.
 
 ---
 
@@ -172,6 +200,7 @@ bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
+  network/      UDP transport, acks, channels, sessions, net::Network resource, replication, tests/
   stats/, stats_report/  examples (one plugin depending on another)
 unused/       (git-ignored) old 2D demo game, sprite packs, unreferenced assets
 TODO.md       (git-ignored) personal roadmap, in French
@@ -225,7 +254,9 @@ Each phase flushes its deferred `Command`s when it ends, so what a tick
 creates is there for the next tick. Events are cleared by scope
 (`register_event<T>(EventScope)`): `Tick` events (the default — contacts,
 landings, gameplay) after every tick, `Frame` events (raw input:
-`KeyEvent`, `CursorMovedEvent`, `MouseButtonEvent`) after Graphics.
+`KeyEvent`, `CursorMovedEvent`, `MouseButtonEvent`, and `TextEvent`, the
+characters typed as the keyboard layout gives them, for text fields)
+after Graphics.
 
 Input for the simulation:
 
@@ -571,6 +602,178 @@ rebuild, then load (and a plugin a running game links against stays
 mapped: its code isn't replaced). Not undone: assets registered in the
 `AssetStore`, and a `SystemId` kept on a removed system dangles.
 
+### Networking (`plugins/network`)
+
+Stages 1 and 2 of `NetworkPlan.md`, and most of stage 3: the **transport
+and sessions**, **replication** with full snapshots, and bullethell in
+coop with an authoritative server. Interpolation is still to come. A
+game can also start, change or stop the network while running
+(`Network::restart`): bullethell's menu hosts and joins that way.
+
+```bash
+./solypengine --headless --game=bullethell --server        # dedicated server, UDP 27015
+./solypengine --game=bullethell --server=4000              # same, hosting with a window
+./solypengine --game=bullethell --connect=192.168.1.10     # join (host[:port])
+./solypengine --game=bullethell --connect=localhost --net-latency=50 --net-jitter=10 --net-loss=5
+```
+
+| Option | Meaning |
+|---|---|
+| `--server[=port]` | serve on that UDP port (27015 by default), IPv4, all interfaces |
+| `--connect=host[:port]` | join a server (resolved once, at startup) |
+| `--max-clients=N` | refuse clients past N (4 by default) |
+| `--net-latency=MS`, `--net-jitter=MS`, `--net-loss=PERCENT` | simulate a bad network, each way |
+
+Without `--server` or `--connect` the plugin stays **offline**: no socket,
+its systems return at once, solo is unchanged. An invalid option is
+reported on stderr and leaves it offline. Core passes the whole command
+line to plugins as `EngineState::arguments`. On screen, F3 adds a line
+with the role, the peers, the RTT and the loss. The server logs
+connections and disconnections on stdout.
+
+Layers, from the bottom (everything under `net::`, headers in
+`plugins/network/includes/net/`):
+
+- **`Transport.hpp`**: `ITransport` moves datagrams to and from string
+  addresses, nothing more. `UdpTransport` (standalone Asio) runs its
+  socket on a thread of its own. Received datagrams wait in a locked queue
+  until the main thread's `receive()`, and `send()` hands a copy to that
+  thread, so the ECS never sees a network lock. `MemoryTransport`
+  (in-process, for the tests), `NullTransport`, and `LinkSimulator`, which
+  wraps any of them to add latency, jitter, loss and duplicates in both
+  directions, on a clock it is given.
+- **`Protocol.hpp`**: the wire format. Bounds-checked little-endian
+  `ByteWriter`/`ByteReader` (a read past the end returns 0 and turns the
+  reader `!ok()` for good) and the 18-byte header: protocol id `SOLY`,
+  protocol version, packet type, flags, sequence, then `ack`, 32 `ack
+  bits` (Glenn Fiedler's scheme: each packet acknowledges the 33 before
+  it) and the `ack delay`, which is how long the sender held that ack and
+  is taken off the RTT sample. Packets stay under 1200 bytes (MTU).
+- **`Connection.hpp`**: one end of a link. It has sequence numbers and
+  acks, drops duplicate and too-old packets, smooths RTT and loss (a packet
+  unacked after 1 s counts as lost), and runs two **channels**:
+  `Unreliable` (inputs and snapshots: may be lost, never duplicated) and
+  `Reliable` (resent after max(100 ms, 1.5 RTT) until acked, delivered
+  exactly once and in order, at most 256 in flight). A connected end sends
+  at least one packet every 100 ms (a heartbeat). Messages are split
+  across packets as needed, and one message is at most
+  `Connection::kMaxMessageSize` (1177 bytes).
+- **`Session.hpp`**: `Server` and `Client`, driven by `update(now)`
+  (receive, timeouts), `send`, `flush(now)` (send, heartbeats, resends)
+  and `take_events()`/`take_messages()`.
+  - Handshake: the client repeats `ConnectRequest` (which carries its
+    protocol version) every 0.25 s. The server answers `ConnectAccept`
+    with a client id (from 1), or `ConnectReject` (other version, server
+    full).
+  - The client gives up after 5 s. Either side drops the other after 5 s
+    of silence (`Timeout`).
+  - `disconnect()` sends `Disconnect` three times at once, so the other end
+    doesn't wait for its timeout.
+- **`Network.hpp`**: the `net::Network` resource around this process's
+  `Server` or `Client` (or nothing), `parse_options`, and a `summary()`
+  for overlays.
+
+The plugin's systems (`NetworkSystems.hpp`):
+
+| System | Category | What it does |
+|---|---|---|
+| `NetworkReceiveSystem` | Game, every tick | `update`; snapshots to `net::Replication`, inputs into the senders' `PlayerInput`, then the tick's `net::PeerEvent` and `net::Message` events |
+| `ReplicationSystem` | Update, every frame a tick ran | server: snapshot to every client; client: apply the newest, send the `LocalAvatar`'s input |
+| `NetworkSendSystem` | Update, every frame | `flush` |
+| `NetworkShutdownSystem` | Shutdown | disconnects everyone, or leaves |
+
+A game sends with `network->send(channel, bytes)` (client to server;
+broadcast on the server) or `send_to(client, ...)`, and reads the two
+events. A Game system reading them should
+`depends_on(*find_system<net::NetworkReceiveSystem>())`. Link the game
+against `network` and list it in `GameInterface::plugins`, as bullethell
+does (for its F3 line so far).
+
+#### Replication (`net/Replication.hpp`)
+
+Stage 2: the server is authoritative over the entities it replicates,
+and the clients mirror them.
+
+- **What is replicated** is up to the game. It emplaces the
+  `net::Replication` resource (on both sides, owned by the game) and
+  registers each component type with an **explicit id** and its
+  (de)serialization: `replication.add<ecs::Transform>(1,
+  net::write_transform, net::read_transform)`. `TypeId`s can't be used:
+  they depend on registration order, so they may differ between
+  processes. `net::write_nothing`/`read_nothing` handle marker components.
+- **Server**: an entity with `net::Replicated` is sent (its `id` is given
+  by the resource), with its `net::Owner` (the client whose inputs drive
+  it, 0 for nobody or the host) and the registered components it has.
+- **Full snapshots** on the unreliable channel, every tick that has
+  clients, split into parts under the message size limit (at most 255).
+  A client applies the newest snapshot whose parts have all arrived:
+  - an entity that appears is created;
+  - one that disappears is deleted;
+  - a registered component missing from it is removed;
+  - an older snapshot arriving late is dropped.
+  This is robust to losses, unlike separate spawn and despawn events. The
+  delta against the last acknowledged snapshot is stage 4.
+- **The local player**: a client entity with `net::LocalAvatar` takes the
+  state of the replicated entity the server gives *this* client, instead
+  of a copy being created. Its `input::PlayerInput` is sent to the
+  server every tick (unreliable). The server writes it into the
+  `PlayerInput` of the entity whose `Owner` sent it. The newest input
+  wins, and reordered ones are dropped.
+- **Messages**: the first byte of a message is its kind. Below
+  `net::kFirstGameMessage` (16) they belong to the engine (1: snapshot,
+  2: input) and are consumed by the plugin. The others reach the game as
+  `net::Message`.
+- `ReplicationSystem` (Update, once per frame when a tick ran) does both
+  sides. It works on the registry directly, for types only known at run
+  time. Update systems run one at a time on the main thread, so this is
+  safe.
+
+**In bullethell** (`bullethell/includes/NetPlayers.hpp` for the players,
+`NetWorld.hpp` for the rest), coop against the robots:
+
+- **Server**: the only one simulating. One player body per connected
+  client, on a circle around the start, driven by that client's inputs
+  (`RemotePlayerControlSystem`, sharing `drive_player` and
+  `fire_player_bullet` with the local player), so everyone moves and
+  fires. Robots drop around a random player and chase the nearest one,
+  bullets hit robots, players and scenery, props get shoved: the same
+  systems as solo, written for any number of players
+  (`live_player_positions`). A player brought to 0 health starts again
+  at its spawn point, healed; the others play on (solo still ends the
+  run).
+- **Replicated**: players (Transform, Health), robots (Transform, their
+  animation clip and time, `Dying`), bullets (Transform), loose crates and
+  balls (Transform, `PropLook`), and one `ArenaState` entity (scores,
+  night). `ReplicateWorldSystem` marks what the server creates.
+- **Host**: a windowed `--server` also plays, and everyone sees it. A
+  dedicated server (`--headless`) starts in Playing, and its own player
+  has no body.
+- **Client**: simulates nothing of the world. Its player has no local
+  physics and follows the server one round trip late (no prediction or
+  interpolation yet). `WorldVisualSystem` draws the copies (robot model
+  and marker, bullet spheres, crates and balls, the crate TV), and takes
+  the scores and night from `ArenaState`. The others are drawn as cubes
+  in their client's color, with a barrel (`AvatarVisualSystem`); every
+  player blinks while invulnerable. Pillars and the floor are static and
+  local.
+- **Terminal**: on a client, night, heal and "drop a robot" are sent to
+  the server as a game message (`kTerminalMessage`, reliable); the
+  server heals that client's player (one heal per 15 s each). The camera
+  pan stays local.
+- **Menus**: online, the menus and pause never stop time, and a
+  client's "new run" doesn't touch the shared world.
+- F3 shows how many entities are replicated.
+
+Not done yet (see the later stages of the plan):
+
+- interpolation and prediction;
+- bullets sent once at creation instead of in every snapshot;
+- delta snapshots and quantization;
+- handshake tokens against spoofed addresses, and per-client rate limits;
+- a client sharing its process with the server (hosting currently means
+  a windowed `--server`);
+- reconnecting after a disconnection.
+
 ## Performance notes
 
 Measured in Release with an in-game stress test (bullethell 3D):
@@ -591,8 +794,10 @@ next lever.
 
 Highlights (details in `TODO.md`): finishing 3D (instancing, cascaded
 shadows, more lights, capsules/CCD), polishing the bullethell showcase
-(particles, sound, waves), then networking (authoritative UDP server as an
-`INetwork` plugin).
+(particles, sound, waves), then networking: the transport and replication are in
+(`plugins/network`), and bullethell plays in coop online (server
+authoritative); interpolation, delta snapshots and prediction follow
+`NetworkPlan.md`.
 
 ## License
 
