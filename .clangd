@@ -1,0 +1,4 @@
+# clangd (Zed, VS Code...): the compile commands of the release build,
+# kept up to date by build.bat / build.sh (CMAKE_EXPORT_COMPILE_COMMANDS).
+CompileFlags:
+  CompilationDatabase: build-release
