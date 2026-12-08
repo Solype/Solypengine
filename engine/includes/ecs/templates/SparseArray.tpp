@@ -15,15 +15,6 @@ sparse_array<Component>::sparse_array() :
     _data()
 {}
 
-template <typename Component>
-sparse_array<Component>::sparse_array(sparse_array const& other) :
-    _data(other._data)
-{}
-
-template <typename Component>
-sparse_array<Component>::sparse_array(sparse_array&& other) noexcept :
-    _data(std::move(other._data))
-{}
 
 
 ///////////////////////////////////////////////////////////
@@ -33,24 +24,6 @@ sparse_array<Component>::sparse_array(sparse_array&& other) noexcept :
 //
 ///////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////
-
-template <typename Component>
-sparse_array<Component>& sparse_array<Component>::operator=(sparse_array const& other)
-{
-    if (this != &other) {
-        _data = other._data;
-    }
-    return *this;
-}
-
-template <typename Component>
-sparse_array<Component>& sparse_array<Component>::operator=(sparse_array&& other) noexcept
-{
-    if (this != &other) {
-        _data = std::move(other._data);
-    }
-    return *this;
-}
 
 template <typename Component>
 typename sparse_array<Component>::reference_type sparse_array<Component>::operator[](size_t idx)
@@ -132,7 +105,26 @@ void sparse_array<Component>::ensure_size(size_type size)
 {
     if (_data.size() <= size) {
         _data.resize(size + 1);
+        _positions.resize(size + 1);
     }
+}
+
+// Checked through _positions rather than has_value(): operator[] hands out
+// the optional itself, so a value can be set without going through here.
+template <typename Component>
+bool sparse_array<Component>::is_used(size_type pos) const
+{
+    return pos < _positions.size() && _positions[pos] < _used_indices.size()
+        && _used_indices[_positions[pos]] == pos;
+}
+
+template <typename Component>
+void sparse_array<Component>::mark_used(size_type pos)
+{
+    if (is_used(pos))
+        return;
+    _positions[pos] = _used_indices.size();
+    _used_indices.push_back(pos);
 }
 
 
@@ -150,9 +142,7 @@ Component &sparse_array<Component>::insert_at(size_type pos, Component const& va
 {
     ensure_size(pos);
     _data[pos] = value;
-    if (std::find(_used_indices.begin(), _used_indices.end(), pos) == _used_indices.end()) {
-        _used_indices.push_back(pos);
-    }
+    mark_used(pos);
     return _data[pos].value();
 }
 
@@ -161,9 +151,7 @@ Component &sparse_array<Component>::insert_at(size_type pos, Component&& value)
 {
     ensure_size(pos);
     _data[pos] = std::move(value);
-    if (std::find(_used_indices.begin(), _used_indices.end(), pos) == _used_indices.end()) {
-        _used_indices.push_back(pos);
-    }
+    mark_used(pos);
     return _data[pos].value();
 }
 
@@ -173,9 +161,7 @@ Component &sparse_array<Component>::emplace_at(size_type pos, Params&&... params
 {
     ensure_size(pos);
     _data[pos].emplace(std::forward<Params>(params)...);
-    if (std::find(_used_indices.begin(), _used_indices.end(), pos) == _used_indices.end()) {
-        _used_indices.push_back(pos);
-    }
+    mark_used(pos);
     return _data[pos].value();
 }
 
@@ -197,9 +183,15 @@ void sparse_array<Component>::erase(size_type pos)
 
     _data[pos].reset();
 
-    auto it = std::find(_used_indices.begin(), _used_indices.end(), pos);
-    if (it != _used_indices.end())
-        _used_indices.erase(it);
+    if (!is_used(pos))
+        return;
+    // Swap-and-pop: O(1), but the last used index takes pos's place, so
+    // iteration order is not insertion order after an erase.
+    size_type const slot = _positions[pos];
+    size_type const last = _used_indices.back();
+    _used_indices[slot] = last;
+    _positions[last] = slot;
+    _used_indices.pop_back();
 }
 
 

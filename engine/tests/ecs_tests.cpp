@@ -72,6 +72,38 @@ void test_components()
     CHECK(threw, "unregistered component didn't throw");
 }
 
+// used_indices stays exactly the set of held indices through re-inserts,
+// swap-and-pop erases and copies.
+void test_sparse_array_indices()
+{
+    sparse_array<int> array;
+    for (std::size_t i = 0; i < 6; ++i)
+        array.insert_at(i * 2, static_cast<int>(i));
+    int const value = 42;
+    array.insert_at(4, value);      // const& overload, already held
+    array.emplace_at(4, 43);        // already held
+    CHECK(array.used_indices().size() == 6, "re-insert duplicated an index: %zu", array.used_indices().size());
+
+    array.erase(0);                 // first: swapped with the last
+    array.erase(10);                // now in the middle
+    array.erase(10);                // twice: no-op
+    array.erase(3);                 // never held
+    array.erase(100);               // out of range
+
+    auto sorted = array.used_indices();
+    std::sort(sorted.begin(), sorted.end());
+    CHECK((sorted == std::vector<std::size_t>{ 2, 4, 6, 8 }), "wrong indices after erase");
+    CHECK(array[4].value() == 43, "value lost by a swap");
+
+    array.insert_at(0, 7);          // back in after an erase
+    CHECK(array.used_indices().size() == 5 && array.contains(0), "re-insert after erase failed");
+
+    sparse_array<int> copy = array;
+    copy.erase(2);
+    CHECK(copy.used_indices().size() == 4, "copy lost its indices: %zu", copy.used_indices().size());
+    CHECK(array.used_indices().size() == 5 && array.contains(2), "erasing from a copy touched the original");
+}
+
 void test_entity_recycling()
 {
     ecs::registry reg;
@@ -418,6 +450,7 @@ int main()
     Test const tests[] = {
         { "type ids", test_type_ids },
         { "components", test_components },
+        { "sparse array indices", test_sparse_array_indices },
         { "entity recycling", test_entity_recycling },
         { "concurrent reserve", test_concurrent_reserve },
         { "resources", test_resources },
