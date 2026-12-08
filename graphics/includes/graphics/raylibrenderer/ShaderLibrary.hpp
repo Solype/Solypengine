@@ -69,6 +69,9 @@ public:
     struct Program {
         Shader shader{};
         bool ok = false;
+        // Draws many copies of a mesh in one call (lit_instanced.vs), each
+        // placed by its per-instance matrix, see kInstanceLocation.
+        bool instanced = false;
 
         // Sources, for hot reload. An empty vertex path means the engine's
         // lit vertex stage (what custom shaders get by default).
@@ -111,12 +114,15 @@ public:
             int shadow_map = -1;
             int shadow_texel = -1;
             int specular_scale = -1;
+            int instance_extras = -1;
+            int bone_texture = -1;
         } loc;
 
         // Last per-draw values set on this program.
         int current_use_skinning = -1;
         float current_checker_tile = -1.0f;
         float current_specular_scale = -1.0f;
+        int current_instance_extras = -1;
         std::unordered_map<std::string, int> param_locations;
     };
 
@@ -129,6 +135,18 @@ public:
 
     Program &lit() { return _lit; }
     Program &depth() { return _depth; }
+    // The same two for instanced draws (lit_instanced.vs). Check ok: when
+    // they didn't compile, draw one by one with the ones above.
+    Program &lit_instanced() { return _lit_instanced; }
+    Program &depth_instanced() { return _depth_instanced; }
+
+    // Where lit_instanced.vs takes its per-instance matrix (locations 10
+    // to 13), past every attribute raylib binds itself.
+    static constexpr int kInstanceLocation = 10;
+    // Texture unit a model's pose texture is bound to for its instanced
+    // draws (lit_instanced.vs's boneTexture): above what DrawMesh binds
+    // material maps to (0..11), below the shadow map's (15).
+    static constexpr int kBoneTextureSlot = 14;
 
     // A game's shader (assets::ShaderAsset). An empty vertex path uses the
     // engine's lit vertex stage — most effects only need a fragment one.
@@ -145,6 +163,10 @@ public:
     // specular_scale: the surface's highlight strength (0 = matte).
     void prepare(Program &program, bool skinning, float checker_tile, ::Color checker_color,
         float specular_scale, components3d::Material const *material);
+    // On an instanced program, after prepare: whether the instances'
+    // matrices carry a pose and a tint (models) or not (cubes, spheres),
+    // see lit_instanced.vs.
+    void prepare_instanced(Program &program, bool extras);
 
     // Recompiles any program whose files changed (checked at most twice a
     // second). A failed compile keeps the running program. on_lit_swap is
@@ -161,6 +183,8 @@ private:
     std::string _dir;
     Program _lit;
     Program _depth;
+    Program _lit_instanced;
+    Program _depth_instanced;
     std::unordered_map<AssetId, Program> _custom;
     SceneUniforms _scene;
     double _next_check = 0.0;

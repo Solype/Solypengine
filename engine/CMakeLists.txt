@@ -83,3 +83,17 @@ target_compile_features(ecs_tests PRIVATE cxx_std_20)
 target_compile_options(ecs_tests PRIVATE ${SOLYPENGINE_ASAN})
 target_link_options(ecs_tests PRIVATE ${SOLYPENGINE_ASAN})
 add_test(NAME ecs COMMAND ecs_tests)
+
+# Headless tests of the renderers' shared parts (SceneOccluders, its grid
+# and cache, the camera frustum): no window, no ECS registry.
+add_executable(render_tests
+    tests/render_tests.cpp
+    src/components/GlobalTransform.cpp
+    src/graphics/Color.cpp
+)
+target_include_directories(render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+target_link_libraries(render_tests PRIVATE glm)
+target_compile_features(render_tests PRIVATE cxx_std_20)
+target_compile_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
+target_link_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
+add_test(NAME render COMMAND render_tests)

@@ -268,6 +268,12 @@ Matrix bone_matrix(Model const &model, ModelAnimation const &anim, int frame, in
 // they were exported with (raylib doesn't expose it) — usually close.
 constexpr float kAnimationFramesPerSecond = 1000.0f / 17.0f;
 
+// A model's pose texture (LoadedModel::pose_texture): this many texels a
+// row — 256 bone matrices — whatever the skeleton, so even thousands of
+// frames stay a short, wide texture any GPU takes. A multiple of 4: a
+// matrix never straddles two rows.
+constexpr int kPoseTextureWidth = 1024;
+
 // Where the lit shader's files live: the source tree in Debug builds (so
 // edits there are hot-reloaded), the copy shipped next to the renderer in
 // Release — see graphics/CMakeLists.txt.
@@ -399,6 +405,26 @@ void RaylibRenderer::load_model(AssetId id, std::string const& path)
             }
             frames_so_far += anim.frameCount;
         }
+
+        // The same on the GPU, then the bind pose, for instanced draws.
+        std::size_t const matrices = loaded.pose_cache.size() + bones;
+        std::size_t const texels = matrices * 4;
+        int const rows = static_cast<int>((texels + kPoseTextureWidth - 1) / kPoseTextureWidth);
+        std::vector<float> data(static_cast<std::size_t>(rows) * kPoseTextureWidth * 4, 0.0f);
+        auto put = [&data](std::size_t index, Matrix const& m) {
+            float const columns[16] = { m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
+                m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15 };
+            std::memcpy(&data[index * 16], columns, sizeof(columns));
+        };
+        for (std::size_t i = 0; i < loaded.pose_cache.size(); ++i)
+            put(i, loaded.pose_cache[i]);
+        for (std::size_t b = 0; b < bones; ++b)
+            put(loaded.pose_cache.size() + b, loaded.bind_pose[b]);
+        loaded.bind_pose_index = static_cast<int>(loaded.pose_cache.size());
+        loaded.pose_texture = rlLoadTexture(data.data(), kPoseTextureWidth, rows,
+            PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+        if (loaded.pose_texture == 0)
+            TraceLog(LOG_WARNING, "MODEL: [%s] no pose texture — its entities are drawn one by one", path.c_str());
     }
 
     BoundingBox box = GetModelBoundingBox(loaded.model);
@@ -453,12 +479,8 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
             // they're repointed on every draw — at a precomputed frame, or
             // at the bind pose (identity, since raylib stores bind-inverse *
             // pose) for an unanimated entity. DrawMesh only reads them.
-            Matrix const *pose = loaded.bind_pose.data();
-            if (has_clip && loaded.clip_first_frame[static_cast<std::size_t>(clip)] >= 0) {
-                int const first = loaded.clip_first_frame[static_cast<std::size_t>(clip)];
-                int const frame = frame_of(loaded.animations[clip]);
-                pose = &loaded.pose_cache[static_cast<std::size_t>(first + frame) * static_cast<std::size_t>(loaded.bone_count)];
-            }
+            int const offset = pose_offset(loaded, clip, time, looping);
+            Matrix const *pose = offset >= 0 ? &loaded.pose_cache[static_cast<std::size_t>(offset)] : loaded.bind_pose.data();
             for (int m = 0; m < model.meshCount; ++m) {
                 if (loaded.own_bone_matrices[static_cast<std::size_t>(m)] != nullptr)
                     model.meshes[m].boneMatrices = const_cast<Matrix *>(pose);
@@ -511,6 +533,84 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
         for (int i = 0; i < model.materialCount; ++i)
             model.materials[i].shader = lit;
     }
+}
+
+int RaylibRenderer::pose_offset(LoadedModel const& loaded, int clip, float time, bool looping)
+{
+    if (clip < 0 || clip >= loaded.animation_count || loaded.bone_count <= 0)
+        return -1;
+    int const first = loaded.clip_first_frame[static_cast<std::size_t>(clip)];
+    if (first < 0)
+        return -1;
+    int const frame_count = loaded.animations[clip].frameCount;
+    int const frame = static_cast<int>(time * kAnimationFramesPerSecond);
+    int const at = looping
+        ? ((frame % frame_count) + frame_count) % frame_count
+        : std::clamp(frame, 0, frame_count - 1);
+    return (first + at) * loaded.bone_count;
+}
+
+bool RaylibRenderer::draw_models_instanced(AssetId id, ModelInstance const* instances, int count, float specular) const
+{
+    auto it = _models.find(id);
+    if (it == _models.end() || !_meshes_loaded || !_library.ok())
+        return false;
+    LoadedModel const& loaded = it->second;
+    bool const skinned = loaded.skinned;
+    if (skinned && loaded.pose_texture == 0)
+        return false;
+    ShaderLibrary::Program& program = _depth_pass ? _library.depth_instanced() : _library.lit_instanced();
+    if (!program.ok)
+        return false;
+    if (count <= 0)
+        return true;
+
+    // Each instance's placement, its bottom row (0, 0, 0, 1) swapped for
+    // its pose and tint — see lit_instanced.vs.
+    _instance_matrices.resize(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        ModelInstance const& instance = instances[i];
+        Matrix m = instance.transform;
+        int pose = loaded.bind_pose_index;
+        if (skinned) {
+            int const offset = pose_offset(loaded, instance.clip, instance.time, instance.looping);
+            if (offset >= 0)
+                pose = offset;
+        }
+        m.m3 = static_cast<float>(pose);
+        m.m7 = static_cast<float>(instance.tint.r * 65536 + instance.tint.g * 256 + instance.tint.b);
+        m.m11 = static_cast<float>(instance.tint.a);
+        m.m15 = 1.0f;
+        _instance_matrices[static_cast<std::size_t>(i)] = m;
+    }
+
+    _library.prepare(program, skinned, 0.0f, ::WHITE, specular, nullptr);
+    _library.prepare_instanced(program, true);
+    if (skinned) {
+        rlActiveTextureSlot(ShaderLibrary::kBoneTextureSlot);
+        rlEnableTexture(loaded.pose_texture);
+        rlActiveTextureSlot(0);
+    }
+    for (int m = 0; m < loaded.model.meshCount; ++m) {
+        Mesh const& mesh = loaded.model.meshes[m];
+        // A copy: the model's own materials keep the lit shader.
+        Material material = loaded.model.materials[loaded.model.meshMaterial[m]];
+        material.shader = program.shader;
+        DrawMeshInstanced(mesh, material, _instance_matrices.data(), count);
+        // DrawMeshInstanced leaves the per-instance attribute enabled on
+        // the mesh's vertex array, over a buffer it has deleted: these
+        // meshes are drawn one by one too (with a Material, say).
+        rlEnableVertexArray(mesh.vaoId);
+        for (int column = 0; column < 4; ++column)
+            rlDisableVertexAttribute(static_cast<unsigned int>(ShaderLibrary::kInstanceLocation + column));
+        rlDisableVertexArray();
+    }
+    if (skinned) {
+        rlActiveTextureSlot(ShaderLibrary::kBoneTextureSlot);
+        rlDisableTexture();
+        rlActiveTextureSlot(0);
+    }
+    return true;
 }
 
 ShaderLibrary::Program* RaylibRenderer::program_for(components3d::Material const* material) const
@@ -644,6 +744,8 @@ void RaylibRenderer::unload_all()
         // its own, in close_window.
         UnloadModel(loaded.model);
         UnloadModelAnimations(loaded.animations, loaded.animation_count);
+        if (loaded.pose_texture != 0)
+            rlUnloadTexture(loaded.pose_texture);
     }
 
     _textures.clear();
@@ -664,6 +766,8 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     _sphere_mesh = GenMeshSphere(1.0f, 8, 8);
     _cube_mesh = gen_unit_cube();
     _plane_mesh = GenMeshPlane(1.0f, 1.0f, 1, 1);
+    _sphere_mesh_instanced = GenMeshSphere(1.0f, 8, 8);
+    _cube_mesh_instanced = gen_unit_cube();
     _mesh_material = LoadMaterialDefault();
     _meshes_loaded = true;
 
@@ -811,6 +915,34 @@ void RaylibRenderer::draw_cube(Matrix const& transform, ::Color color, float spe
     draw_primitive(_cube_mesh, transform, color, ::WHITE, 0.0f, specular, material);
 }
 
+bool RaylibRenderer::draw_instanced(Mesh const& mesh, Matrix const* transforms, int count, ::Color color,
+    float specular) const
+{
+    if (!_meshes_loaded || !_library.ok())
+        return false;
+    ShaderLibrary::Program& program = _depth_pass ? _library.depth_instanced() : _library.lit_instanced();
+    if (!program.ok)
+        return false;
+    if (count <= 0)
+        return true;
+    _mesh_material.maps[MATERIAL_MAP_DIFFUSE].color = color;
+    _mesh_material.shader = program.shader;
+    _library.prepare(program, false, 0.0f, ::WHITE, specular, nullptr);
+    _library.prepare_instanced(program, false);
+    DrawMeshInstanced(mesh, _mesh_material, transforms, count);
+    return true;
+}
+
+bool RaylibRenderer::draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular) const
+{
+    return draw_instanced(_cube_mesh_instanced, transforms, count, color, specular);
+}
+
+bool RaylibRenderer::draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular) const
+{
+    return draw_instanced(_sphere_mesh_instanced, transforms, count, color, specular);
+}
+
 void RaylibRenderer::draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
     float specular, components3d::Material const* material) const
 {
@@ -833,6 +965,8 @@ void RaylibRenderer::close_window()
         UnloadMesh(_sphere_mesh);
         UnloadMesh(_cube_mesh);
         UnloadMesh(_plane_mesh);
+        UnloadMesh(_sphere_mesh_instanced);
+        UnloadMesh(_cube_mesh_instanced);
         // Not UnloadMaterial: it would also unload the material's shader
         // (a ShaderLibrary one), which the library releases itself — once.
         MemFree(_mesh_material.maps);

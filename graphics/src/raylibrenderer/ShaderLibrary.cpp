@@ -39,6 +39,8 @@ char const *embedded_file(std::string const &name)
         return embedded_shaders::lighting_glsl;
     if (name == "lit.vs")
         return embedded_shaders::lit_vs;
+    if (name == "lit_instanced.vs")
+        return embedded_shaders::lit_instanced_vs;
     if (name == "lit.fs")
         return embedded_shaders::lit_fs;
     if (name == "depth.fs")
@@ -223,7 +225,24 @@ bool ShaderLibrary::init(std::string shader_dir)
     _depth.shader = build(_depth, _dir, true);
     _depth.ok = compiled(_depth.shader);
 
-    for (Program *program : { &_lit, &_depth }) {
+    // Optional: without them, everything is drawn one by one.
+    _lit_instanced.instanced = true;
+    _lit_instanced.vertex_path = _dir + "/lit_instanced.vs";
+    _lit_instanced.fragment_path = _dir + "/lit.fs";
+    _lit_instanced.fallback_vertex = embedded_shaders::lit_instanced_vs;
+    _lit_instanced.fallback_fragment = embedded_shaders::lit_fs;
+    _lit_instanced.shader = build(_lit_instanced, _dir, true);
+    _lit_instanced.ok = compiled(_lit_instanced.shader);
+
+    _depth_instanced.instanced = true;
+    _depth_instanced.vertex_path = _dir + "/lit_instanced.vs";
+    _depth_instanced.fragment_path = _dir + "/depth.fs";
+    _depth_instanced.fallback_vertex = embedded_shaders::lit_instanced_vs;
+    _depth_instanced.fallback_fragment = embedded_shaders::depth_fs;
+    _depth_instanced.shader = build(_depth_instanced, _dir, true);
+    _depth_instanced.ok = compiled(_depth_instanced.shader);
+
+    for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
         if (program->ok) {
             find_locations(*program);
             upload_scene(*program);
@@ -234,7 +253,7 @@ bool ShaderLibrary::init(std::string shader_dir)
 
 void ShaderLibrary::shutdown()
 {
-    for (Program *program : { &_lit, &_depth }) {
+    for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
         if (program->ok)
             UnloadShader(program->shader);
         program->ok = false;
@@ -276,6 +295,10 @@ ShaderLibrary::Program &ShaderLibrary::resolve(AssetId id)
 
 void ShaderLibrary::find_locations(Program &program)
 {
+    // DrawMeshInstanced feeds the per-instance matrices to the attribute
+    // at locs[SHADER_LOC_MATRIX_MODEL] (raylib 5.5).
+    if (program.instanced)
+        program.shader.locs[SHADER_LOC_MATRIX_MODEL] = kInstanceLocation;
     Shader const &s = program.shader;
     Program::Locations &loc = program.loc;
     loc.use_skinning = GetShaderLocation(s, "useSkinning");
@@ -303,12 +326,17 @@ void ShaderLibrary::find_locations(Program &program)
     loc.shadow_map = GetShaderLocation(s, "shadowMap");
     loc.shadow_texel = GetShaderLocation(s, "shadowTexel");
     loc.specular_scale = GetShaderLocation(s, "specularScale");
+    loc.instance_extras = GetShaderLocation(s, "instanceExtras");
+    loc.bone_texture = GetShaderLocation(s, "boneTexture");
+    // Set once: nothing else ever binds a texture to that unit.
+    set_int(s, loc.bone_texture, kBoneTextureSlot);
 
     // A fresh program starts with every uniform at 0: forget what the
     // per-draw caches think is set.
     program.current_use_skinning = -1;
     program.current_checker_tile = -1.0f;
     program.current_specular_scale = -1.0f;
+    program.current_instance_extras = -1;
     program.param_locations.clear();
 }
 
@@ -320,7 +348,7 @@ void ShaderLibrary::set_scene(SceneUniforms const &scene)
         rlEnableTexture(_scene.shadow_map);
         rlActiveTextureSlot(0);
     }
-    for (Program *program : { &_lit, &_depth }) {
+    for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
         if (program->ok)
             upload_scene(*program);
     }
@@ -431,6 +459,15 @@ void ShaderLibrary::prepare(Program &program, bool skinning, float checker_tile,
     }
 }
 
+void ShaderLibrary::prepare_instanced(Program &program, bool extras)
+{
+    int const value = extras ? 1 : 0;
+    if (program.loc.instance_extras >= 0 && value != program.current_instance_extras) {
+        set_int(program.shader, program.loc.instance_extras, value);
+        program.current_instance_extras = value;
+    }
+}
+
 void ShaderLibrary::reload_if_changed(std::function<void(Shader const &, Shader const &)> const &on_lit_swap)
 {
     if (GetTime() < _next_check)
@@ -461,6 +498,8 @@ void ShaderLibrary::reload_if_changed(std::function<void(Shader const &, Shader 
 
     reload(_lit, true);
     reload(_depth, false);
+    reload(_lit_instanced, false);
+    reload(_depth_instanced, false);
     for (auto &[id, program] : _custom)
         reload(program, false);
 }

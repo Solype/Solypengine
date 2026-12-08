@@ -61,6 +61,7 @@ set_target_properties(graphics PROPERTIES
 # header) on the next build.
 set(GRAPHICS_SHADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit.vs
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit_instanced.vs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit.fs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth.fs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lighting.glsl

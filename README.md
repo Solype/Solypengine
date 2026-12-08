@@ -25,10 +25,20 @@ rigid-body physics.
   plugins in `./plugins` are all loaded, in dependency order, and can link
   against each other.
 - **3D rendering** (raylib backend): glTF/OBJ/IQM models, GPU skinning with
-  merged meshes and precomputed poses, up to 8 dynamic lights (ambient,
-  directional, point, spot), Blinn-Phong, shadow mapping with PCF, distance
-  fog, an infinite checkerboard floor, custom game shaders
-  (`#include "lighting.glsl"`), and shader hot reload.
+  merged meshes and precomputed poses, any number of lights (ambient,
+  directional, point, spot; each view is lit by the 8 that matter most to
+  it: directional ones, then the point and spot lights closest to what it
+  looks at), Blinn-Phong, shadow mapping with PCF (one shadow map a frame,
+  shared by render targets), distance fog, an infinite checkerboard floor,
+  custom game shaders (`#include "lighting.glsl"`), and shader hot reload.
+  Frustum culling of cuboids, spheres, models and blob shadows; cuboids
+  and spheres without a `Material` are drawn instanced, one draw call per
+  color, and so are models, one draw call per mesh for all the entities
+  showing that model (`lit_instanced.vs`, falling back to one draw each if
+  it can't be compiled). Animated models stay instanced: every precomputed
+  pose of their clips is uploaded once, at load, into a float texture the
+  vertex shader reads each instance's bones from, so no bone matrices are
+  sent per entity.
 - **2D rendering**: sprites, sprite animations, text, rects, circles. With a
   3D camera active, every 2D component becomes a screen-space overlay
   (HUD and menus).
@@ -142,6 +152,9 @@ The suites run with no window and no plugin loading:
   in-memory transport and a fake clock, so the results are the same on
   every run, plus one round trip through real UDP sockets on loopback.
   Built with the ECS core sources.
+- `engine/tests/render_tests.cpp` covers the renderers' shared parts: the
+  occluders' grid raycast against a plain walk on random scenes, the
+  cache that skips boxes that didn't move, and the camera frustum.
 
 ### Profiling systems (Debug only)
 
@@ -423,7 +436,11 @@ build billboards with the same `billboard_panel`, so what is clicked is
 exactly what is drawn. Given the `renderer::SceneOccluders` resource
 (the boxes, spheres and floors drawn last frame, with a `raycast`),
 `pick_billboard` won't pick through a wall. Tag what shouldn't hide
-anything (bullets, effects) with `components3d::NotOccluding`.
+anything (bullets, effects) with `components3d::NotOccluding`. Its rays
+walk a grid on the ground plane (32-unit cells, nearest first, stopping at
+the first hit), so their cost follows their length, not the scene's size.
+The render system hands it over by swap, not copy, and only recomputes the
+boxes whose entity moved.
 
 The ASCII renderer has no render targets (target cameras and canvases are
 skipped, textured billboards show their tint); WorldAnchor, Billboard and
@@ -787,8 +804,12 @@ Measured in Release with an in-game stress test (bullethell 3D):
 
 The 3D physics on its own handles 200 bodies at about 0.2 ms and 500 bodies
 at about 1 ms, and sleeping bodies cost almost nothing. Animated robots cost
-about 7.4 ms per frame at 400 of them, which makes animation instancing the
-next lever.
+about 7.4 ms per frame at 400 of them when each was drawn on its own; they
+are now drawn instanced. In a standalone test drawing the robot model's 19
+unmerged meshes (the engine merges them by material, so its own figures
+were already lower), 400 robots went from 61.7 ms to 1.9 ms and 1000 from
+156 ms to 4 ms, with identical pixels. The in-game figure is still to be
+measured.
 
 ## Roadmap
 

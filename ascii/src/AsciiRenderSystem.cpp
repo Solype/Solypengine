@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace renderer {
 
@@ -400,9 +401,7 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         low = found->low;
         high = found->high;
         return true;
-    });
-    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
-        *occluders.operator->().operator->() = _occluders;
+    }, &_occluder_cache);
 
     // Text3D, written over the characters once they're fitted.
     struct WorldText {
@@ -948,6 +947,11 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
     }
 
     _terminal.present(_cells);
+
+    // Handed over, not copied: the resource gets this frame's, and
+    // _occluders last frame's storage, refilled next frame.
+    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
+        std::swap(*occluders.operator->().operator->(), _occluders);
 
     Clock::time_point const now = Clock::now();
     if (_next_frame < now)

@@ -89,6 +89,31 @@ public:
     void draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
         float specular = 0.0f, components3d::Material const* material = nullptr) const;
 
+    // Many copies of the unit cube / unit sphere above in one draw call,
+    // each placed by its own transform (unit sphere: scale by the radius,
+    // then move to the center), all the same color: crates, walls,
+    // bullets. False when instanced shaders aren't available — then draw
+    // them one by one with draw_cube / draw_sphere. Also in the shadow
+    // pass.
+    bool draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f) const;
+    bool draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f) const;
+
+    // One entity's draw of a model, as draw_model takes it.
+    struct ModelInstance {
+        Matrix transform;
+        ::Color tint;
+        int clip;
+        float time;
+        bool looping;
+    };
+    // Every instance of model `id` in one draw call per mesh, skinned ones
+    // posed by the GPU from the model's pose texture (every frame of every
+    // clip, uploaded at load) — no bone matrices uploaded per entity. No
+    // Material. False when that isn't possible (model not loaded, no
+    // instanced shader, CPU skinning): then draw them one by one with
+    // draw_model. Also in the shadow pass.
+    bool draw_models_instanced(AssetId id, ModelInstance const* instances, int count, float specular = 1.0f) const;
+
     // This frame's lights, camera position, fog, time and shadow map, for
     // every shader. Call once per frame, after the shadow pass (it fills
     // in the shadow part) and before the main 3D pass.
@@ -139,6 +164,12 @@ private:
         std::vector<Matrix> pose_cache;
         std::vector<int> clip_first_frame;
         std::vector<Matrix> bind_pose; // bone_count identities
+        // The same poses on the GPU, for instanced draws: pose_cache then
+        // bind_pose, each matrix 4 RGBA32F texels (its columns), rows of
+        // kPoseTextureWidth texels. 0: none (static model, or no shader).
+        unsigned int pose_texture = 0;
+        // Where bind_pose starts in it, in matrices.
+        int bind_pose_index = 0;
         // Each mesh's own boneMatrices array (raylib frees it in
         // UnloadMesh), put back before unloading since draws repoint them.
         std::vector<Matrix *> own_bone_matrices;
@@ -152,6 +183,10 @@ private:
     ShaderLibrary::Program* program_for(components3d::Material const* material) const;
     void draw_primitive(Mesh const& mesh, Matrix const& transform, ::Color color, ::Color checker_color,
         float tile_size, float specular, components3d::Material const* material) const;
+    bool draw_instanced(Mesh const& mesh, Matrix const* transforms, int count, ::Color color, float specular) const;
+    // The first bone matrix of the pose a draw of `loaded` shows (an index
+    // into pose_cache, in matrices); -1: the bind pose.
+    static int pose_offset(LoadedModel const& loaded, int clip, float time, bool looping);
     bool ensure_shadow_target() const;
     // The texture `material` puts on a surface; nullptr for none (or one
     // not loaded yet, or the target being rendered into).
@@ -167,6 +202,13 @@ private:
     mutable Mesh _sphere_mesh{};
     mutable Mesh _cube_mesh{};
     mutable Mesh _plane_mesh{};
+    // The same sphere and cube again, for instanced draws only: those
+    // leave the per-instance attribute enabled on the mesh's vertex array,
+    // which one-by-one draws mustn't see.
+    mutable Mesh _sphere_mesh_instanced{};
+    mutable Mesh _cube_mesh_instanced{};
+    // draw_models_instanced's per-instance matrices, kept for their storage.
+    mutable std::vector<Matrix> _instance_matrices;
     mutable Material _mesh_material{};
     mutable Shader _default_shader{};
     // rlgl's default vertex stage, a fragment stage discarding what's
