@@ -1,8 +1,13 @@
 # Contribution de la petite épine de pin
 
-Ce qui, dans Solypengine, vient de toi. Bilan établi le 2026-10-06 à partir de
-l'historique git : 162 commits depuis le 22 juin 2026. Un commit compte comme
-« fait avec Claude » s'il porte la ligne `Co-Authored-By: Claude`.
+Ce qui, dans Solypengine, vient de toi. Bilan établi le 2026-10-06, mis à jour
+le 2026-12-09 à partir de l'historique git : 191 commits sur `main` depuis le
+22 juin 2026.
+
+Les lignes `Co-Authored-By: Claude` ont été retirées de tout l'historique le
+2026-12-09. Le décompte « fait avec Claude » ci-dessous a été relevé sur
+l'historique d'avant ce retrait. La section « Use of AI » du README résume à
+quoi l'IA a servi.
 
 ## Ce que tu as construit seul (22 juin → 11 septembre, 48 commits)
 
@@ -26,31 +31,38 @@ l'historique git : 162 commits depuis le 22 juin 2026. Un commit compte comme
 
 ## Ce qu'il en reste aujourd'hui
 
-Mesuré avec `git blame` le 2026-10-06 :
+Mesuré avec `git blame` le 2026-12-09 (lignes de code dont le dernier commit
+date d'avant le 12 septembre) :
 
-| Partie | Lignes encore issues de tes commits |
-|---|---|
-| Cœur ECS (`engine/*/ecs`) | **1753 / 2856 (61 %)** |
-| Chargement des plugins (`engine/*/environment`) | **320 / 334 (96 %)** |
-| Renderer raylib (`graphics/src`) | 140 / 2219 |
-| Physique 3D | 0 / 1821 |
-| bullethell | 0 / 1290 |
+| Partie | Lignes encore issues de tes commits | Le 2026-10-06 |
+|---|---|---|
+| Cœur ECS (`engine/*/ecs`) | **1754 / 3316 (52 %)** | 1753 / 2856 (61 %) |
+| Chargement des plugins (`engine/*/environment`) | **316 / 448 (70 %)** | 320 / 334 (96 %) |
+| Renderer raylib (`graphics`) | 186 / 3224 | 140 / 2219 |
+| Physique (`plugins/physics`) | 0 / 3419 | 0 / 1821 |
+| bullethell | 0 / 3697 | 0 / 1290 |
+| Renderer ASCII (`ascii`) | 0 / 2638 | — |
+| Réseau (`plugins/network`) | 0 / 3804 | — |
 
+Tes lignes n'ont presque pas bougé : la part baisse parce que le moteur a
+grandi autour d'elles (UI dans le monde, plugins déchargeables, réseau).
 Les fondations sont les tiennes, et elles ont tenu. Les optimisations du
 6 octobre (accès aux composants par numéro de type, validité des entités) ont
 accéléré ton registry sans toucher à sa conception.
 
 ## Ce qui a été fait avec Claude (depuis le 17 septembre)
 
-- 76 commits portent la mention de co-auteur : le rendu 3D (lumières, ombres,
-  shaders, modèles animés), le jeu bullethell, la physique 2D puis 3D, et les
-  passes d'optimisation.
-- 38 commits de la même période n'ont pas de mention de co-auteur.
+- 103 commits portaient la mention de co-auteur (76 au 2026-10-06) : le rendu
+  3D (lumières, ombres, shaders, modèles animés), le jeu bullethell, la
+  physique 2D puis 3D, les passes d'optimisation, puis le renderer ASCII, le
+  build Windows, l'UI dans le monde, les plugins déchargeables et le réseau.
+- 38 commits du 18 au 26 septembre n'ont jamais eu de mention de co-auteur.
   L'historique ne permet pas de savoir s'ils sont de toi seul ou issus de
   sessions sans attribution.
-- La physique 3D a été entièrement écrite pendant ces sessions. C'est normal
-  de ne pas la connaître de l'intérieur. La section « Physics 3D » du README
-  en donne un résumé.
+- La physique, le renderer ASCII et le réseau ont été entièrement écrits
+  pendant ces sessions. C'est normal de ne pas les connaître de l'intérieur.
+  Les sections « Physics 3D », « The ASCII renderer » et « Networking » du
+  README en donnent un résumé.
 
 ## Ce qui n'apparaît pas dans les lignes
 
