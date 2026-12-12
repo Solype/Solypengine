@@ -1,0 +1,286 @@
+// Headless tests of the renderers' shared, window-free parts: what hides
+// what (renderer::SceneOccluders and collect_occluders) and the camera's
+// frustum (renderer::Frustum). No ECS registry: collect_occluders gets a
+// stand-in for the render system's accessor. Run with `./build.sh test`,
+// `ctest --test-dir build` or ./build/engine/render_tests.
+#include "graphics/Frustum.hpp"
+#include "graphics/SceneOccluders.hpp"
+#include <glm/gtc/matrix_transform.hpp>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <optional>
+#include <random>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(condition, ...)                                                   \
+    do {                                                                        \
+        ++g_checks;                                                             \
+        if (!(condition)) {                                                     \
+            ++g_failures;                                                       \
+            std::printf("  FAILED %s:%d: %s\n    ", __FILE__, __LINE__, #condition); \
+            std::printf(__VA_ARGS__);                                           \
+            std::printf("\n");                                                  \
+        }                                                                       \
+    } while (0)
+
+ecs::GlobalTransform placed_at(glm::vec3 at, float yaw_degrees = 0.0f)
+{
+    ecs::GlobalTransform global{};
+    global.matrix = glm::rotate(glm::mat4(1.0f), glm::radians(yaw_degrees), glm::vec3(0.0f, 0.0f, 1.0f));
+    global.matrix[3] = glm::vec4(at, 1.0f);
+    return global;
+}
+
+// The part of a render system's accessor collect_occluders uses:
+// query<T>() (entity, component pairs) and get<T>(entity) (empty when
+// the entity has none).
+struct FakeAccessor {
+    template <typename T>
+    using Table = std::map<std::size_t, std::optional<T>>;
+
+    std::tuple<Table<ecs::GlobalTransform>, Table<components2d::Visibility>, Table<components3d::NotOccluding>,
+        Table<components3d::Cuboid>, Table<components3d::Sphere3D>, Table<components3d::Plane>,
+        Table<components3d::MeshRenderer>> tables;
+
+    template <typename T>
+    Table<T>& table() { return std::get<Table<T>>(tables); }
+
+    template <typename T>
+    std::optional<T>& get(ecs::entity entity)
+    {
+        return table<T>()[static_cast<std::size_t>(entity)];
+    }
+
+    template <typename T>
+    std::vector<std::pair<ecs::entity, T>> query()
+    {
+        std::vector<std::pair<ecs::entity, T>> out;
+        for (auto& [id, component] : table<T>())
+            if (component)
+                out.emplace_back(ecs::entity(id), *component);
+        return out;
+    }
+};
+
+// Same scene, rays walked linearly (no index) and through the grid: same
+// answers, distance and entity.
+void test_grid_matches_linear()
+{
+    std::mt19937 rng(1234);
+    std::uniform_real_distribution<float> spread(-400.0f, 400.0f);
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+
+    for (int scene_index = 0; scene_index < 6; ++scene_index) {
+        renderer::SceneOccluders linear;
+        std::size_t entity = 1;
+        for (int i = 0; i < 300; ++i) {
+            components3d::Cuboid box;
+            // Mostly small, a few walls far longer than the grid's cells.
+            float const length = i % 37 == 0 ? 600.0f : 4.0f + unit(rng) * 40.0f;
+            box.size = { length, 5.0f + unit(rng) * 60.0f, 4.0f + unit(rng) * 30.0f };
+            ecs::GlobalTransform const at = placed_at({ spread(rng), spread(rng), unit(rng) * 20.0f }, unit(rng) * 360.0f);
+            linear.boxes.push_back({ entity++, glm::inverse(renderer::cuboid_render_matrix(at, box)) });
+        }
+        for (int i = 0; i < 80; ++i)
+            linear.balls.push_back({ entity++, renderer::swap_yz({ spread(rng), spread(rng), unit(rng) * 50.0f }),
+                2.0f + unit(rng) * 20.0f });
+        linear.floors.push_back({ entity++, 0.0f, { 0.0f, 0.0f }, { 0.0f, 0.0f }, true });
+
+        renderer::SceneOccluders grid = linear;
+        grid.build_index(scene_index % 2 == 0 ? renderer::SceneOccluders::kCellSize : 7.0f);
+        CHECK(grid.indexed() && !linear.indexed(), "scene %d: index state", scene_index);
+
+        int mismatches = 0;
+        int hits = 0;
+        for (int ray = 0; ray < 2000; ++ray) {
+            glm::vec3 const origin{ spread(rng) * 1.3f, spread(rng) * 1.3f, 1.0f + unit(rng) * 120.0f };
+            glm::vec3 direction{ unit(rng) - 0.5f, unit(rng) - 0.5f, (unit(rng) - 0.7f) * (ray % 5 == 0 ? 0.0f : 0.6f) };
+            if (ray % 97 == 0)
+                direction = { 0.0f, 0.0f, -1.0f }; // straight down
+            direction = glm::normalize(direction);
+            float const reach = ray % 3 == 0 ? 1e30f : 50.0f + unit(rng) * 900.0f;
+            std::size_t const ignored = 1 + static_cast<std::size_t>(unit(rng) * 300.0f);
+
+            auto const a = linear.raycast(origin, direction, reach, { ignored });
+            auto const b = grid.raycast(origin, direction, reach, { ignored });
+            if (a)
+                ++hits;
+            // Starting inside two overlapping boxes, both are hit at 0:
+            // either answer is right.
+            bool const same = a.has_value() == b.has_value()
+                && (!a || (std::abs(a->distance - b->distance) < 1e-3f && (a->entity == b->entity || a->distance < 1e-3f)));
+            if (!same && ++mismatches <= 3)
+                std::printf("    ray %d: linear %s %f #%zu, grid %s %f #%zu\n", ray, a ? "hit" : "miss",
+                    a ? a->distance : 0.0f, a ? a->entity : 0, b ? "hit" : "miss", b ? b->distance : 0.0f,
+                    b ? b->entity : 0);
+        }
+        CHECK(mismatches == 0, "scene %d: %d rays out of 2000 differ", scene_index, mismatches);
+        CHECK(hits > 200, "scene %d: only %d hits, the scene tests little", scene_index, hits);
+    }
+}
+
+// Added to after build_index: walked linearly again, nothing missed.
+void test_stale_index_falls_back()
+{
+    renderer::SceneOccluders scene;
+    components3d::Cuboid box;
+    box.size = { 10.0f, 10.0f, 10.0f };
+    scene.boxes.push_back({ 1, glm::inverse(renderer::cuboid_render_matrix(placed_at({ 100.0f, 0.0f, 0.0f }), box)) });
+    scene.build_index();
+    CHECK(scene.indexed(), "not indexed");
+    scene.boxes.push_back({ 2, glm::inverse(renderer::cuboid_render_matrix(placed_at({ 50.0f, 0.0f, 0.0f }), box)) });
+    CHECK(!scene.indexed(), "a stale index is still used");
+    auto hit = scene.raycast({ 0.0f, 0.0f, 5.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f);
+    CHECK(hit && hit->entity == 2 && std::abs(hit->distance - 45.0f) < 1e-3f, "hit %zu at %f",
+        hit ? hit->entity : 0, hit ? hit->distance : -1.0f);
+}
+
+// collect_occluders with a cache: what didn't move isn't recomputed, what
+// moved is, what's gone is gone, and the result is the same as without.
+void test_collect_with_cache()
+{
+    FakeAccessor scene;
+    for (std::size_t e = 1; e <= 50; ++e) {
+        scene.get<ecs::GlobalTransform>(ecs::entity(e)) = placed_at({ static_cast<float>(e) * 20.0f, 0.0f, 0.0f });
+        components3d::Cuboid box;
+        box.size = { 10.0f, 10.0f, 10.0f };
+        scene.get<components3d::Cuboid>(ecs::entity(e)) = box;
+    }
+    // A mesh, its model 4 x 4 x 4 around its origin.
+    scene.get<ecs::GlobalTransform>(ecs::entity(60)) = placed_at({ 0.0f, 100.0f, 0.0f });
+    components3d::MeshRenderer mesh;
+    mesh.model = renderer::AssetId(3);
+    scene.get<components3d::MeshRenderer>(ecs::entity(60)) = mesh;
+    // Hidden and see-through ones don't count.
+    scene.get<components2d::Visibility>(ecs::entity(5)) = components2d::Visibility{ false };
+    scene.get<components3d::NotOccluding>(ecs::entity(6)) = components3d::NotOccluding{};
+
+    int bounds_asked = 0;
+    auto model_bounds = [&bounds_asked](renderer::AssetId model, glm::vec3& low, glm::vec3& high) {
+        ++bounds_asked;
+        if (model.value() != 3)
+            return false;
+        low = glm::vec3(-2.0f);
+        high = glm::vec3(2.0f);
+        return true;
+    };
+
+    renderer::OccluderCache cache;
+    renderer::SceneOccluders first;
+    renderer::collect_occluders(scene, first, model_bounds, &cache);
+    CHECK(first.boxes.size() == 49 && cache.recomputed == 49, "first frame: %zu boxes, %zu computed",
+        first.boxes.size(), cache.recomputed);
+    CHECK(first.indexed(), "collect didn't index");
+
+    // Nothing moved: nothing recomputed, the model's bounds not asked.
+    bounds_asked = 0;
+    renderer::SceneOccluders second;
+    renderer::collect_occluders(scene, second, model_bounds, &cache);
+    CHECK(cache.recomputed == 0 && bounds_asked == 0, "still frame: %zu computed, bounds asked %d",
+        cache.recomputed, bounds_asked);
+    CHECK(second.boxes.size() == 49, "%zu boxes", second.boxes.size());
+
+    // One box moves, one grows, one goes away.
+    scene.get<ecs::GlobalTransform>(ecs::entity(10)) = placed_at({ 200.0f, 300.0f, 0.0f });
+    scene.get<components3d::Cuboid>(ecs::entity(11))->size.x = 30.0f;
+    scene.get<components3d::Cuboid>(ecs::entity(12)).reset();
+    renderer::SceneOccluders third;
+    renderer::collect_occluders(scene, third, model_bounds, &cache);
+    CHECK(cache.recomputed == 2 && third.boxes.size() == 48, "moving frame: %zu computed, %zu boxes",
+        cache.recomputed, third.boxes.size());
+
+    // Same as computed from scratch, ray for ray.
+    renderer::SceneOccluders scratch;
+    renderer::collect_occluders(scene, scratch, model_bounds);
+    int differ = 0;
+    for (int i = 0; i < 200; ++i) {
+        glm::vec3 const origin{ static_cast<float>(i) * 6.0f - 100.0f, -50.0f, 5.0f };
+        glm::vec3 const direction = glm::normalize(glm::vec3{ 0.1f * static_cast<float>(i % 7) - 0.3f, 1.0f, 0.0f });
+        auto const a = third.raycast(origin, direction, 2000.0f);
+        auto const b = scratch.raycast(origin, direction, 2000.0f);
+        if (a.has_value() != b.has_value() || (a && (a->entity != b->entity || std::abs(a->distance - b->distance) > 1e-3f)))
+            ++differ;
+    }
+    CHECK(differ == 0, "%d rays differ from a fresh collect", differ);
+
+    // The moved box is where it went, the mesh where it stands.
+    auto hit = third.raycast({ 200.0f, 0.0f, 5.0f }, { 0.0f, 1.0f, 0.0f }, 1000.0f);
+    CHECK(hit && hit->entity == 10 && std::abs(hit->distance - 295.0f) < 1e-2f, "moved box: %zu at %f",
+        hit ? hit->entity : 0, hit ? hit->distance : -1.0f);
+    hit = third.raycast({ -50.0f, 100.0f, 1.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f);
+    CHECK(hit && hit->entity == 60 && std::abs(hit->distance - 48.0f) < 1e-2f, "mesh: %zu at %f",
+        hit ? hit->entity : 0, hit ? hit->distance : -1.0f);
+
+    // Handing it over by swap leaves a usable object behind.
+    std::swap(first, third);
+    CHECK(first.indexed() && first.boxes.size() == 48, "swapped-in scene lost its index");
+}
+
+renderer::CameraView looking_down_x()
+{
+    renderer::CameraView view;
+    view.active = true;
+    view.eye = { 0.0f, 10.0f, 0.0f };
+    view.target = { 1.0f, 10.0f, 0.0f };
+    view.forward = { 1.0f, 0.0f, 0.0f };
+    view.right = glm::normalize(glm::cross(view.forward, glm::vec3{ 0.0f, 1.0f, 0.0f }));
+    view.up = glm::cross(view.right, view.forward);
+    view.fov = 60.0f;
+    view.near_plane = 0.5f;
+    view.far_plane = 500.0f;
+    view.width = 800.0f;
+    view.height = 600.0f;
+    return view;
+}
+
+void test_frustum()
+{
+    renderer::Frustum const frustum(looking_down_x());
+    // Render space: in front, behind, past the far plane, off to a side.
+    CHECK(frustum.sees_sphere({ 100.0f, 10.0f, 0.0f }, 1.0f), "in front not seen");
+    CHECK(!frustum.sees_sphere({ -100.0f, 10.0f, 0.0f }, 1.0f), "behind seen");
+    CHECK(!frustum.sees_sphere({ 600.0f, 10.0f, 0.0f }, 1.0f), "past the far plane seen");
+    CHECK(!frustum.sees_sphere({ 100.0f, 10.0f, 300.0f }, 1.0f), "far to the side seen");
+    // Straddling a side plane: still seen.
+    CHECK(frustum.sees_sphere({ 100.0f, 10.0f, 80.0f }, 30.0f), "straddling not seen");
+    // The vertical extent is 60 degrees: tan(30) * 100 = 57.7 up.
+    CHECK(frustum.sees_sphere({ 100.0f, 10.0f + 55.0f, 0.0f }, 1.0f), "just inside the top not seen");
+    CHECK(!frustum.sees_sphere({ 100.0f, 10.0f + 62.0f, 0.0f }, 1.0f), "just over the top seen");
+    // The horizontal one is wider (4:3): 57.7 * 4/3 = 77 to the side.
+    CHECK(frustum.sees_sphere({ 100.0f, 10.0f, 74.0f }, 1.0f), "just inside the side not seen");
+    CHECK(!frustum.sees_sphere({ 100.0f, 10.0f, 80.0f }, 1.0f), "just past the side seen");
+    // An inactive view sees everything (nothing is culled).
+    renderer::Frustum const none{ renderer::CameraView{} };
+    CHECK(none.sees_sphere({ -1e4f, 0.0f, 0.0f }, 1.0f), "an inactive view culls");
+}
+
+}
+
+int main()
+{
+    struct Test {
+        char const* name;
+        void (*run)();
+    };
+    Test const tests[] = {
+        { "grid raycast matches linear", test_grid_matches_linear },
+        { "stale index falls back", test_stale_index_falls_back },
+        { "collect with cache", test_collect_with_cache },
+        { "frustum", test_frustum },
+    };
+    for (Test const& test : tests) {
+        int const before = g_failures;
+        test.run();
+        std::printf("%s %s\n", g_failures == before ? "ok  " : "FAIL", test.name);
+    }
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

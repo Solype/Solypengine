@@ -2,6 +2,7 @@
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
+#include "graphics/Frustum.hpp"
 #include "graphics/Picking.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "components/components2d.hpp"
@@ -10,9 +11,12 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -205,7 +209,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     SceneUniforms base_scene;
     base_scene.ambient = { 0.0f, 0.0f, 0.0f };
-    int shadow_light = -1; // the first directional light casts shadows
+    // Every light: each view gets the kMaxLights that matter most to it
+    // (select_lights, below). The first directional one casts shadows.
+    std::vector<SceneUniforms::Light>& all_lights = _all_lights;
+    all_lights.clear();
+    int shadow_light = -1; // in all_lights
     bool any_light = false;
     for (auto [entity, light] : sys_con.query<components3d::Light>())
     {
@@ -219,8 +227,6 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             base_scene.ambient = Vector3Add(base_scene.ambient, color);
             continue;
         }
-        if (base_scene.lights.size() >= static_cast<std::size_t>(SceneUniforms::kMaxLights))
-            continue;
 
         // `direction` is in the entity's own space: turn it by the
         // entity's rotation (if it has one), then map it to render axes.
@@ -244,7 +250,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             case components3d::Light::Type::Directional:
                 out.type = SceneUniforms::LightType::Directional;
                 if (shadow_light < 0)
-                    shadow_light = static_cast<int>(base_scene.lights.size());
+                    shadow_light = static_cast<int>(all_lights.size());
                 break;
             case components3d::Light::Type::Point:
                 if (!global)
@@ -261,7 +267,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             case components3d::Light::Type::Ambient:
                 break;
         }
-        base_scene.lights.push_back(out);
+        all_lights.push_back(out);
     }
     // No lights at all: fully lit, i.e. exactly what an unlit scene
     // looked like.
@@ -275,6 +281,63 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     base_scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };
     base_scene.fog_start = environment.fog_start;
     base_scene.fog_end = environment.fog_end;
+
+    // The lights for a view looking at `focus` (render space), at most
+    // kMaxLights: directional ones first (the shadow caster, if any, at
+    // index 0 — returned, -1 without one), then point and spot lights,
+    // those whose reach comes closest to `focus` first (torches along a
+    // corridor: the ones around the player).
+    auto select_lights = [&](SceneUniforms& scene, glm::vec3 focus) {
+        std::size_t const max_lights = static_cast<std::size_t>(SceneUniforms::kMaxLights);
+        scene.lights.clear();
+        int shadow = -1;
+        if (shadow_light >= 0) {
+            scene.lights.push_back(all_lights[static_cast<std::size_t>(shadow_light)]);
+            shadow = 0;
+        }
+        std::vector<std::pair<float, std::size_t>> local;
+        for (std::size_t i = 0; i < all_lights.size(); ++i) {
+            SceneUniforms::Light const& light = all_lights[i];
+            if (light.type == SceneUniforms::LightType::Directional) {
+                if (static_cast<int>(i) != shadow_light && scene.lights.size() < max_lights)
+                    scene.lights.push_back(light);
+                continue;
+            }
+            glm::vec3 const position{ light.position.x, light.position.y, light.position.z };
+            local.emplace_back(glm::length(position - focus) - light.range, i);
+        }
+        std::size_t const room = max_lights - std::min(max_lights, scene.lights.size());
+        if (local.size() > room) {
+            std::partial_sort(local.begin(), local.begin() + static_cast<std::ptrdiff_t>(room), local.end());
+            local.resize(room);
+        }
+        for (auto const& [score, i] : local)
+            scene.lights.push_back(all_lights[i]);
+        return shadow;
+    };
+
+    // Opaque cuboids and spheres without a Material, gathered by look
+    // (color, specular) and drawn a batch at a time (instanced), see
+    // flush_batches in render_world.
+    auto batch_key = [](::Color color, float specular) {
+        std::uint32_t specular_bits = 0;
+        static_assert(sizeof(specular_bits) == sizeof(specular));
+        std::memcpy(&specular_bits, &specular, sizeof(specular));
+        return (static_cast<std::uint64_t>(color.r) << 56) | (static_cast<std::uint64_t>(color.g) << 48)
+            | (static_cast<std::uint64_t>(color.b) << 40) | (static_cast<std::uint64_t>(color.a) << 32)
+            | specular_bits;
+    };
+
+    // The shadow map, rendered once a frame (for the screen's view, or the
+    // first one drawn without a screen camera) and shared by every view:
+    // a render target's camera sees the screen's shadows, not its own.
+    struct SharedShadows {
+        bool done = false;  // tried this frame
+        bool real = false;  // and rendered
+        Matrix light_view_projection{};
+        unsigned int shadow_map = 0;
+        float shadow_texel = 0.0f;
+    } shared_shadows;
 
     auto material_of = [&sys_con](ecs::entity entity) -> components3d::Material const* {
         auto &material = sys_con.get<components3d::Material>(entity);
@@ -423,18 +486,24 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     };
 
     // The 3D world as `view` sees it, into `target` (nullptr: the screen,
-    // already cleared). Drawn twice when shadows are on: into the shadow
-    // map (depth only, nothing outside the shadow area, no floors — they
-    // only receive), then for real. Entities with a custom Material are
-    // held back in the real pass and drawn last, grouped by shader, so the
-    // GPU switches programs once per shader rather than once per entity.
-    auto render_world = [&](CameraView const& view, std::size_t target_id, RenderTexture2D const* target) {
+    // already cleared). The first call of the frame also renders the
+    // shared shadow map (depth only, nothing outside the shadow area, no
+    // floors — they only receive); shadows_only: only that. What's outside
+    // the view's frustum is skipped. Cuboids and spheres without a
+    // Material are drawn in batches, one instanced draw per look. Entities
+    // with a custom Material are held back and drawn last, grouped by
+    // shader, so the GPU switches programs once per shader rather than
+    // once per entity.
+    auto render_world = [&](CameraView const& view, std::size_t target_id, RenderTexture2D const* target,
+        bool shadows_only) {
         // The ground point looked at: where infinite floors are recentered
         // and the shadow map is focused.
         Vector3 const camera_look_at{ view.target.x, 0.0f, view.target.z };
 
         SceneUniforms scene = base_scene;
         scene.view_position = to_vector3(view.eye);
+        int const view_shadow_light = select_lights(scene, view.target);
+        Frustum const frustum(view);
 
         struct CustomDraw {
             std::size_t shader;
@@ -505,6 +574,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 return true;
             };
 
+            // Shadow pass: inside the shadow area; otherwise: in the view.
+            auto skipped = [&](Vec3 const& gameplay_position, glm::vec3 center, float radius) {
+                return shadow_pass ? outside_shadow_area(gameplay_position) : !frustum.sees_sphere(center, radius);
+            };
+
             if (!shadow_pass) {
                 for (auto [entity, plane] : sys_con.query<components3d::Plane>()) {
                     auto &global = sys_con.get<ecs::GlobalTransform>(entity);
@@ -517,28 +591,110 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             }
             for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-                if (!is_visible(entity) || !global || (shadow_pass && outside_shadow_area(global->get_position())))
+                if (!is_visible(entity) || !global)
+                    continue;
+                glm::mat4 const box = cuboid_render_matrix(*global, cuboid);
+                float const radius = 0.5f * (glm::length(glm::vec3(box[0])) + glm::length(glm::vec3(box[1]))
+                    + glm::length(glm::vec3(box[2])));
+                if (skipped(global->get_position(), glm::vec3(box[3]), radius))
                     continue;
                 components3d::Material const* material = material_of(entity);
                 if (!defer(entity, material, 1))
-                    draw_cuboid(cuboid, *global, material);
+                    _cube_batches[batch_key(to_raylib_color(cuboid.color), cuboid.specular)].push_back(to_raylib_matrix(box));
             }
             for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-                if (!is_visible(entity) || !global || (shadow_pass && outside_shadow_area(global->get_position())))
+                if (!is_visible(entity) || !global)
+                    continue;
+                float const radius = sphere_render_radius(sphere, *global);
+                glm::vec3 const center = sphere_render_center(sphere, *global);
+                if (skipped(global->get_position(), center, radius))
                     continue;
                 components3d::Material const* material = material_of(entity);
                 if (!defer(entity, material, 2))
-                    draw_sphere(sphere, *global, material);
+                    _sphere_batches[batch_key(to_raylib_color(sphere.color), sphere.specular)].push_back(
+                        MatrixMultiply(MatrixScale(radius, radius, radius), MatrixTranslate(center.x, center.y, center.z)));
             }
             for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-                if (!is_visible(entity) || !global || (shadow_pass && outside_shadow_area(global->get_position())))
+                if (!is_visible(entity) || !global)
                     continue;
+                glm::vec3 low;
+                glm::vec3 high;
+                glm::mat4 const placement = mesh_render_matrix(*global, mesh);
+                if (_renderer.model_bounds(mesh.model, low, high)) {
+                    float const scale = std::max({ glm::length(glm::vec3(placement[0])),
+                        glm::length(glm::vec3(placement[1])), glm::length(glm::vec3(placement[2])) });
+                    glm::vec3 const center(placement * glm::vec4((low + high) * 0.5f, 1.0f));
+                    if (skipped(global->get_position(), center, 0.5f * glm::length(high - low) * scale))
+                        continue;
+                } else if (shadow_pass && outside_shadow_area(global->get_position())) {
+                    continue;
+                }
                 components3d::Material const* material = material_of(entity);
-                if (!defer(entity, material, 3))
-                    draw_mesh(entity, mesh, *global, material);
+                if (defer(entity, material, 3))
+                    continue;
+                // Batched by model, drawn instanced below (robots: posed on
+                // the GPU, no bone matrices sent per entity).
+                RaylibRenderer::ModelInstance instance{ to_raylib_matrix(placement), to_raylib_color(mesh.tint), -1, 0.0f, true };
+                if (auto &anim = sys_con.get<components3d::SkeletalAnimation>(entity)) {
+                    instance.clip = anim->clip;
+                    instance.time = anim->time;
+                    instance.looping = anim->looping;
+                }
+                std::uint32_t specular_bits = 0;
+                std::memcpy(&specular_bits, &mesh.specular, sizeof(specular_bits));
+                _model_batches[{ mesh.model.value(), specular_bits }].push_back(instance);
             }
+
+            // The batches: one instanced draw each (one by one for a
+            // single item, or without instanced shaders).
+            auto flush = [&](BatchMap& batches, bool cubes) {
+                for (auto& [key, matrices] : batches) {
+                    if (matrices.empty())
+                        continue;
+                    ::Color const color{ static_cast<unsigned char>(key >> 56), static_cast<unsigned char>(key >> 48),
+                        static_cast<unsigned char>(key >> 40), static_cast<unsigned char>(key >> 32) };
+                    std::uint32_t const specular_bits = static_cast<std::uint32_t>(key);
+                    float specular = 0.0f;
+                    std::memcpy(&specular, &specular_bits, sizeof(specular));
+                    int const count = static_cast<int>(matrices.size());
+                    bool const instanced = count > 1 && (cubes
+                        ? _renderer.draw_cubes_instanced(matrices.data(), count, color, specular)
+                        : _renderer.draw_spheres_instanced(matrices.data(), count, color, specular));
+                    if (!instanced) {
+                        for (Matrix const& m : matrices) {
+                            if (cubes)
+                                _renderer.draw_cube(m, color, specular);
+                            else
+                                _renderer.draw_sphere({ m.m12, m.m13, m.m14 }, m.m0, color, specular);
+                        }
+                    }
+                    matrices.clear();
+                }
+                // Looks come and go (a color fading out): don't keep them all.
+                if (batches.size() > 256)
+                    batches.clear();
+            };
+            flush(_cube_batches, true);
+            flush(_sphere_batches, false);
+
+            for (auto& [key, instances] : _model_batches) {
+                if (instances.empty())
+                    continue;
+                AssetId const model(key.first);
+                float specular = 0.0f;
+                std::memcpy(&specular, &key.second, sizeof(specular));
+                int const count = static_cast<int>(instances.size());
+                if (count < 2 || !_renderer.draw_models_instanced(model, instances.data(), count, specular)) {
+                    for (RaylibRenderer::ModelInstance const& instance : instances)
+                        _renderer.draw_model(model, instance.transform, instance.tint, instance.clip, instance.time,
+                            instance.looping, specular);
+                }
+                instances.clear();
+            }
+            if (_model_batches.size() > 256)
+                _model_batches.clear();
         };
 
         // Billboards into the shadow map, turned as `view` sees them (so a
@@ -578,14 +734,29 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             rlEnableBackfaceCulling();
         };
 
-        bool real_shadows = false;
-        if (environment.shadows && shadow_light >= 0
-            && _renderer.begin_shadow_pass(camera_look_at, scene.lights[static_cast<std::size_t>(shadow_light)].direction,
-                environment.shadow_area)) {
-            draw_world(true);
-            cast_billboard_shadows();
-            _renderer.end_shadow_pass(scene, shadow_light);
-            real_shadows = true;
+        if (!shared_shadows.done) {
+            shared_shadows.done = true;
+            if (environment.shadows && shadow_light >= 0
+                && _renderer.begin_shadow_pass(camera_look_at,
+                    all_lights[static_cast<std::size_t>(shadow_light)].direction, environment.shadow_area)) {
+                draw_world(true);
+                cast_billboard_shadows();
+                SceneUniforms rendered;
+                _renderer.end_shadow_pass(rendered, 0);
+                shared_shadows.real = true;
+                shared_shadows.light_view_projection = rendered.light_view_projection;
+                shared_shadows.shadow_map = rendered.shadow_map;
+                shared_shadows.shadow_texel = rendered.shadow_texel;
+            }
+        }
+        if (shadows_only)
+            return;
+        bool const real_shadows = shared_shadows.real && view_shadow_light >= 0;
+        if (real_shadows) {
+            scene.shadow_light = view_shadow_light;
+            scene.light_view_projection = shared_shadows.light_view_projection;
+            scene.shadow_map = shared_shadows.shadow_map;
+            scene.shadow_texel = shared_shadows.shadow_texel;
         }
         _renderer.set_scene(scene);
         _renderer.set_current_target(AssetId(target_id));
@@ -624,27 +795,32 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
         // Blob shadows under anything off the ground — only a stand-in for
         // when real shadows aren't being rendered.
+        // Only those whose disc is in view.
         if (!real_shadows) {
+            auto blob = [&](Vec3 const& pos, float radius) {
+                // The disc is at most 1.6 x radius wide, see draw_ground_shadow.
+                if (frustum.sees_sphere({ pos.x, 0.05f, pos.y }, radius * 1.6f))
+                    draw_ground_shadow(pos, radius);
+            };
             for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
                 if (!is_visible(entity) || !global || global->get_position().z <= 0.5f)
                     continue;
                 Vec3 const scale = global->get_scale();
-                draw_ground_shadow(global->get_position(), std::max(cuboid.size.x * scale.x, cuboid.size.z * scale.y) * 0.6f);
+                blob(global->get_position(), std::max(cuboid.size.x * scale.x, cuboid.size.z * scale.y) * 0.6f);
             }
             for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
                 if (!is_visible(entity) || !global || global->get_position().z <= 0.5f)
                     continue;
-                draw_ground_shadow(global->get_position(), sphere_radius(sphere, *global));
+                blob(global->get_position(), sphere_radius(sphere, *global));
             }
             for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
                 if (!is_visible(entity) || !global || global->get_position().z <= 0.5f)
                     continue;
                 Vec3 const scale = global->get_scale();
-                draw_ground_shadow(global->get_position(),
-                    _renderer.model_radius(mesh.model) * mesh.scale * std::max(scale.x, scale.y));
+                blob(global->get_position(), _renderer.model_radius(mesh.model) * mesh.scale * std::max(scale.x, scale.y));
             }
         }
 
@@ -827,9 +1003,36 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // through the resource: picking)
     collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
         return _renderer.model_bounds(model, low, high);
-    });
-    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
-        *occluders.operator->().operator->() = _occluders;
+    }, &_occluder_cache);
+
+    // --- The screen's camera --- First active components3d::Camera
+    // without a target wins, same "first active one found, fall back if
+    // none" convention as Camera2D above. When one is active, the 3D pass
+    // draws the world, and every 2d component (Sprites/Rects/Circles/Text)
+    // becomes a screen-space overlay drawn on top of it — HUD, menus —
+    // since there's no 2D world camera to place them in anymore (a
+    // WorldAnchor pins one to a 3D point). Found first: the shadow map
+    // every view shares is rendered around what it looks at.
+    CameraView screen_view;
+    for (auto [entity, cam] : sys_con.query<components3d::Camera>())
+    {
+        if (!cam.active || cam.target.value() != 0) {
+            continue;
+        }
+        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+        if (!global) {
+            continue;
+        }
+        screen_view = camera_view(cam, *global,
+            static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()));
+        break;
+    }
+    if (auto view_resource = sys_con.resource<CameraView>(); view_resource.is_valid()) {
+        *view_resource.operator->().operator->() = screen_view;
+    }
+    if (screen_view.active) {
+        render_world(screen_view, 0, nullptr, true);
+    }
 
     // --- Render targets --- (before the screen, so what's shown of them
     // there is this frame's)
@@ -847,7 +1050,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         CameraView const view = camera_view(cam, *global,
             static_cast<float>(target->texture.width), static_cast<float>(target->texture.height));
         target_views.emplace(target_id, view);
-        render_world(view, target_id, target);
+        render_world(view, target_id, target, false);
     }
 
     // Then the 2D canvases, over their camera's picture if they have one.
@@ -885,32 +1088,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // --- The screen ---
     ClearBackground(clear_color);
 
-    // First active components3d::Camera without a target wins, same "first
-    // active one found, fall back if none" convention as Camera2D above.
-    // When one is active, the 3D pass draws the world, and every 2d
-    // component (Sprites/Rects/Circles/Text) becomes a screen-space overlay
-    // drawn on top of it — HUD, menus — since there's no 2D world camera
-    // to place them in anymore (a WorldAnchor pins one to a 3D point).
-    CameraView screen_view;
-    for (auto [entity, cam] : sys_con.query<components3d::Camera>())
-    {
-        if (!cam.active || cam.target.value() != 0) {
-            continue;
-        }
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!global) {
-            continue;
-        }
-        screen_view = camera_view(cam, *global,
-            static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()));
-        break;
-    }
-    if (auto view_resource = sys_con.resource<CameraView>(); view_resource.is_valid()) {
-        *view_resource.operator->().operator->() = screen_view;
-    }
-
     if (screen_view.active) {
-        render_world(screen_view, 0, nullptr);
+        render_world(screen_view, 0, nullptr, false);
     }
 
     // A Camera2D only drives a 2D world when no 3D camera took over.
@@ -918,6 +1097,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     draw_2d(0, screen_view.active ? &screen_view : nullptr, world_2d ? &camera : nullptr);
 
     EndDrawing();
+
+    // Handed over, not copied: the resource gets this frame's, and
+    // _occluders last frame's storage, refilled next frame.
+    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
+        std::swap(*occluders.operator->().operator->(), _occluders);
 
     // Only ever raised here, never lowered: a game may have requested a
     // stop itself this frame (a "Quit" menu entry) — overwriting with the

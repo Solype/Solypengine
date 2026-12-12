@@ -90,8 +90,12 @@ private:
     std::vector<glm::vec3> _positions;
     std::vector<glm::vec3> _normals;
     Clock::time_point _next_frame{};
-    // This frame's, kept from one to the next for its storage.
+    // This frame's, swapped into the SceneOccluders resource once the
+    // frame is drawn: what comes back is last frame's, refilled next
+    // frame in its storage.
     SceneOccluders _occluders;
+    // Boxes that did not move are not recomputed, see collect_occluders.
+    OccluderCache _occluder_cache;
 };
 
 }
