@@ -10,7 +10,12 @@
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
+#include <cstdint>
+#include <map>
 #include <optional>
+#include <utility>
+#include <unordered_map>
+#include <vector>
 
 namespace renderer {
 
@@ -52,7 +57,21 @@ private:
     // only gets re-applied when a system changes it (empty until the
     // first frame applies the initial one).
     std::optional<WindowInfo::CursorMode> _applied_cursor_mode;
-    // This frame's, kept from one to the next for its storage.
+    // This frame's, swapped into the SceneOccluders resource once the
+    // frame is drawn: what comes back is last frame's, refilled next
+    // frame in its storage.
     SceneOccluders _occluders;
+    // Boxes that did not move are not recomputed, see collect_occluders.
+    OccluderCache _occluder_cache;
+    // Every light this frame, kept for its storage (see select_lights).
+    std::vector<SceneUniforms::Light> _all_lights;
+    // Cuboids and spheres waiting for their instanced draw, by look
+    // (color and specular packed), kept for their storage.
+    using BatchMap = std::unordered_map<std::uint64_t, std::vector<Matrix>>;
+    BatchMap _cube_batches;
+    BatchMap _sphere_batches;
+    // Models waiting for their instanced draw, by model and specular
+    // (its bits).
+    std::map<std::pair<std::size_t, std::uint32_t>, std::vector<RaylibRenderer::ModelInstance>> _model_batches;
 };
 }
