@@ -17,12 +17,12 @@ public:
     using const_iterator = typename container_t::const_iterator;
 
     sparse_array();
-    sparse_array(sparse_array const &other);
-    sparse_array(sparse_array &&other) noexcept;
+    sparse_array(sparse_array const &other) = default;
+    sparse_array(sparse_array &&other) noexcept = default;
     ~sparse_array() = default;
 
-    sparse_array& operator=(sparse_array const&);
-    sparse_array& operator=(sparse_array&&) noexcept;
+    sparse_array& operator=(sparse_array const&) = default;
+    sparse_array& operator=(sparse_array&&) noexcept = default;
     reference_type operator[](size_t idx);
     const_reference_type operator[](size_t idx) const;
 
@@ -52,8 +52,12 @@ public:
 
 private:
     std::vector<size_type> _used_indices;
+    // _positions[pos]: where pos sits in _used_indices, for O(1) erase.
+    std::vector<size_type> _positions;
     container_t _data;
     void ensure_size(size_type size);
+    bool is_used(size_type pos) const;
+    void mark_used(size_type pos);
 };
 
 // Inclusion des définitions de la classe template
