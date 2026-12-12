@@ -82,6 +82,15 @@ Options parse_options(std::vector<std::string> const& args)
                 options.conditions.loss = *percent / 100.0;
             else
                 fail("--net-loss: invalid percentage \"" + *value + "\"");
+        } else if (auto value = option_value(arg, "--net-interp")) {
+            if (*value == "auto")
+                options.interpolation = -1.0;
+            else if (*value == "off")
+                options.interpolation = 0.0;
+            else if (auto ms = parse_number(*value, 1, 1000))
+                options.interpolation = *ms / 1000.0;
+            else
+                fail("--net-interp: invalid milliseconds \"" + *value + "\"");
         }
     }
 
@@ -110,6 +119,7 @@ std::unique_ptr<ITransport> make_transport(Options const& options, std::uint16_t
 }
 
 Network::Network(Options const& options, double now)
+    : _interpolation(options.interpolation)
 {
     if (options.mode == Mode::Server) {
         ServerConfig config;

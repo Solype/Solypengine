@@ -113,9 +113,12 @@ Voir le README, « Replication ».)*
 🟡 *(en partie : le serveur simule tout le jeu en coop — robots, tirs de tous
 les joueurs, impacts, caisses, soins et robots demandés au terminal — et
 réplique robots (animation et mort comprises), balles, caisses, santé, scores
-et nuit, en snapshots complets ; un joueur mort réapparaît, les autres
-continuent. Voir `NetWorld.hpp` et le README. Restent l'interpolation et les
-balles envoyées une seule fois.)*
+et nuit ; un joueur mort réapparaît, les autres continuent. Voir
+`NetWorld.hpp` et le README. Le client rejoue les ticks avec un léger
+retard, adapté à l'arrivée des snapshots (environ 2 ticks en LAN, pas
+100 ms fixes), et mélange les transforms entre deux ticks
+(`Replication::present`, `--net-interp`). Restent les balles envoyées une
+seule fois.)*
 
 - **Interpolation.** Le client affiche le monde avec environ 100 ms de retard,
   en interpolant entre deux snapshots. C'est ce qui rend le mouvement fluide.
@@ -135,6 +138,17 @@ balles envoyées une seule fois.)*
   sont morts.
 
 ## Étape 4 : tenir dans le budget
+
+🟡 *(en partie, dans le plugin seulement : chaque client reçoit le delta
+contre le dernier tick qu'il a confirmé (message 3), ou tout s'il n'en a
+confirmé aucun que le serveur garde encore (64 ticks) ; les transforms
+partent en 13 à 19 octets au lieu de 40 (rotation en « smallest three » sur
+48 bits, échelle omise quand elle vaut 1). Dans les tests, 500 entités :
+13 Ko en entier, 14 octets quand rien ne bouge, 6,7 Ko quand 300 bougent.
+Restent les positions quantifiées, les priorités et les mesures dans F3.
+Côté bullethell, le temps d'animation des robots change à chaque tick : un
+robot qui marche est donc dans chaque delta ; envoyer le début du clip
+suffirait.)*
 
 À faire en mesurant, comme pour la physique. Il faut rester sous environ
 1 200 octets par paquet pour ne pas dépasser la taille maximale d'un paquet
