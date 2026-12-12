@@ -39,21 +39,16 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     if (players.empty())
         return;
 
-    // One asked for from the terminal drops right away; otherwise, on the
-    // timer, if robots drop in on their own.
+    // On the timer, while the terminal has robots dropping in. Switched
+    // on, the first one comes right away.
     auto controls = sys_con.resource<bullethell::ArenaControls>();
-    bool requested = false;
-    if (controls.is_valid() && controls->spawn_requests > 0) {
-        controls->spawn_requests -= 1;
-        requested = true;
+    if (controls.is_valid() && !controls->auto_spawn) {
+        _spawn_timer = 0.0f;
+        return;
     }
-    if (!requested) {
-        if (controls.is_valid() && !controls->auto_spawn)
-            return;
-        _spawn_timer -= dt;
-        if (_spawn_timer > 0.0f)
-            return;
-    }
+    _spawn_timer -= dt;
+    if (_spawn_timer > 0.0f)
+        return;
 
     std::uniform_real_distribution<float> interval_dist(1.0f, 1.6f);
     std::uniform_real_distribution<float> angle_dist(0.0f, 2.0f * std::numbers::pi_v<float>);

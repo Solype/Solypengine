@@ -18,7 +18,8 @@ namespace net {
 
 // Game, every tick: drains what the transport received (its thread queued
 // it meanwhile), runs the handshakes and timeouts, and sorts the messages:
-//   - snapshots (client) go to the net::Replication resource,
+//   - snapshots (client) and their acknowledgements (server) go to the
+//     net::Replication resource,
 //   - inputs (server) are written into the input::PlayerInput of the
 //     entity whose net::Owner sent them (the newest one wins),
 //   - the game's own (kind >= kFirstGameMessage) become net::Message
@@ -36,10 +37,14 @@ private:
     std::unordered_map<ClientId, std::uint32_t> _last_input_tick;
 };
 
-// Update, once per frame, only when a tick ran since the last time:
-//   - server: snapshot of every net::Replicated entity, to every client;
-//   - client: applies the newest complete snapshot, then sends the
-//     PlayerInput of its net::LocalAvatar.
+// Update, once per frame:
+//   - server, when a tick ran since the last time: captures every
+//     net::Replicated entity, and sends each client what changed since the
+//     last tick it acknowledged (Replication::snapshot_for);
+//   - client: plays the snapshots back (Replication::present, or apply()
+//     with --net-interp=off), then, when a tick ran, sends the PlayerInput
+//     of its net::LocalAvatar and acknowledges the newest snapshot it
+//     rebuilt.
 // Does nothing without a net::Replication resource (the game emplaces
 // it). Works on the registry directly, for the component types the game
 // registered at run time: safe because Update systems run one at a time,

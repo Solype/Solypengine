@@ -683,10 +683,15 @@ void test_options()
     CHECK(client.mode == net::Mode::Client && client.server == "example.org:5000", "--connect");
     CHECK(client.conditions.latency == 0.04 && client.conditions.jitter == 0.005 && client.conditions.loss == 0.025,
         "link conditions %f %f %f", client.conditions.latency, client.conditions.jitter, client.conditions.loss);
+    CHECK(client.interpolation < 0.0, "playback delay not adaptive by default");
+    CHECK(net::parse_options({ "--connect=h", "--net-interp=off" }).interpolation == 0.0, "--net-interp=off");
+    CHECK(net::parse_options({ "--connect=h", "--net-interp=80" }).interpolation == 0.08, "--net-interp=80");
+    CHECK(net::parse_options({ "--connect=h", "--net-interp=auto" }).interpolation < 0.0, "--net-interp=auto");
 
     for (auto const& bad : std::vector<std::vector<std::string>> {
              { "--server=0" }, { "--server=70000" }, { "--server=abc" }, { "--connect=" },
              { "--net-loss=150" }, { "--net-latency=-3" }, { "--max-clients=0" },
+             { "--net-interp=0" }, { "--net-interp=soon" },
              { "--server", "--connect=host" } }) {
         auto options = net::parse_options(bad);
         CHECK(!options.error.empty() && options.mode == net::Mode::Offline, "accepted %s", bad.front().c_str());
@@ -889,10 +894,10 @@ void test_snapshot_parts()
     net::Replication sent = make_replication();
     net::Replication received = make_replication();
 
-    for (int i = 0; i < 150; ++i)
+    for (int i = 0; i < 300; ++i)
         server.create_entity(at(float(i), 0.f, 0.f), net::Replicated {}, Team { std::uint8_t(i) });
     auto messages = sent.write_snapshot(server, 10);
-    CHECK(messages.size() >= 5, "150 entities in %zu messages", messages.size());
+    CHECK(messages.size() >= 5, "300 entities in %zu messages", messages.size());
     for (auto const& message : messages)
         CHECK(message.size() <= net::Connection::kMaxMessageSize, "snapshot part of %zu bytes", message.size());
 
@@ -903,7 +908,7 @@ void test_snapshot_parts()
     received.receive_snapshot(messages[1]); // a duplicate changes nothing
     received.receive_snapshot(messages[0]);
     CHECK(received.apply(client, 0), "complete snapshot not applied");
-    CHECK(copies(client) == 150, "%zu copies of 150", copies(client));
+    CHECK(copies(client) == 300, "%zu copies of 300", copies(client));
     CHECK(received.applied_tick() == 10, "applied tick %u", received.applied_tick());
 
     // An empty world empties the client.
@@ -945,14 +950,326 @@ void test_snapshot_garbage()
     }
     CHECK(client.alive_entity_count() <= 5 + 1, "garbage created %zu entities", client.alive_entity_count());
 
-    // Non-finite transforms are refused.
-    Bytes bad;
-    net::ByteWriter out(bad);
-    for (int i = 0; i < 10; ++i)
-        out.f32(i == 3 ? std::numeric_limits<float>::quiet_NaN() : 1.f);
-    net::ByteReader in(bad);
-    ecs::Transform transform;
-    CHECK(!net::read_transform(in, transform), "NaN rotation accepted");
+}
+
+Bytes transform_bytes(ecs::Transform const& transform)
+{
+    Bytes bytes;
+    net::ByteWriter out(bytes);
+    net::write_transform(transform, out);
+    return bytes;
+}
+
+bool read_transform_bytes(Bytes const& bytes, ecs::Transform& transform)
+{
+    net::ByteReader in(bytes);
+    return net::read_transform(in, transform);
+}
+
+void test_transform_encoding()
+{
+    // A position alone: flags and 3 floats.
+    ecs::Transform const plain = at(1.5f, -2.f, 1000.25f);
+    Bytes const short_form = transform_bytes(plain);
+    CHECK(short_form.size() == 13, "a position alone takes %zu bytes", short_form.size());
+    ecs::Transform read;
+    read.set_local_rotation(glm::angleAxis(1.f, Vec3(0.f, 0.f, 1.f)));
+    read.set_local_scale({ 3.f, 3.f, 3.f });
+    CHECK(read_transform_bytes(short_form, read) && read == plain, "position alone not read back as it was");
+
+    // Rotations on 48 bits: within a hundredth of a degree; positions and
+    // scales exact.
+    std::mt19937 random(7);
+    std::uniform_real_distribution<float> unit(-1.f, 1.f);
+    float worst = 0.f;
+    for (int i = 0; i < 2000; ++i) {
+        ecs::Transform transform;
+        transform.set_local_position({ unit(random) * 500.f, unit(random) * 500.f, unit(random) * 500.f });
+        Quat const rotation = glm::normalize(Quat { unit(random), unit(random), unit(random), unit(random) });
+        transform.set_local_rotation(rotation);
+        if (i % 3 == 1)
+            transform.set_local_scale({ 2.5f, 2.5f, 2.5f });
+        else if (i % 3 == 2)
+            transform.set_local_scale({ 1.f, 2.f, 0.5f });
+        Bytes const bytes = transform_bytes(transform);
+        std::size_t const expected = i % 3 == 0 ? 19 : i % 3 == 1 ? 23 : 31;
+        CHECK(bytes.size() == expected, "transform %d in %zu bytes, not %zu", i, bytes.size(), expected);
+        ecs::Transform back;
+        CHECK(read_transform_bytes(bytes, back), "transform %d not read back", i);
+        CHECK(back.get_local_position() == transform.get_local_position()
+                && back.get_local_scale() == transform.get_local_scale(),
+            "transform %d: position or scale changed", i);
+        // The angle between them (atan2: acos is too coarse near 1 in float).
+        Quat const difference = glm::conjugate(rotation) * back.get_local_rotation();
+        float const sine = glm::length(Vec3(difference.x, difference.y, difference.z));
+        worst = std::max(worst, 2.f * std::atan2(sine, std::abs(difference.w)));
+    }
+    CHECK(worst < glm::radians(0.01f), "rotation off by up to %f degrees", glm::degrees(worst));
+
+    // Refused: truncated, trailing bytes, unknown flags, non-finite values.
+    ecs::Transform turned = at(1.f, 2.f, 3.f);
+    turned.set_local_rotation(glm::angleAxis(0.5f, Vec3(1.f, 0.f, 0.f)));
+    turned.set_local_scale({ 2.f, 2.f, 2.f });
+    Bytes const valid = transform_bytes(turned);
+    ecs::Transform scratch;
+    for (std::size_t length = 0; length < valid.size(); ++length)
+        CHECK(!read_transform_bytes(Bytes(valid.begin(), valid.begin() + length), scratch), "truncated (%zu) accepted", length);
+    Bytes longer = valid;
+    longer.push_back(0);
+    CHECK(!read_transform_bytes(longer, scratch), "trailing bytes accepted");
+    Bytes flags = valid;
+    flags[0] |= 8;
+    CHECK(!read_transform_bytes(flags, scratch), "unknown flag accepted");
+    Bytes nan_position = valid;
+    for (int i = 0; i < 4; ++i)
+        nan_position[1 + i] = 0xFF;
+    CHECK(!read_transform_bytes(nan_position, scratch), "NaN position accepted");
+    Bytes infinite_scale = valid; // the uniform scale is its last 4 bytes
+    std::uint32_t const infinity = 0x7F800000;
+    for (int i = 0; i < 4; ++i)
+        infinite_scale[valid.size() - 4 + i] = static_cast<std::uint8_t>(infinity >> (8 * i));
+    CHECK(!read_transform_bytes(infinite_scale, scratch), "infinite scale accepted");
+
+    // Blending: halfway in position, along the short arc in rotation.
+    ecs::Transform from = at(0.f, 0.f, 0.f);
+    ecs::Transform to = at(10.f, 0.f, 0.f);
+    from.set_local_rotation(glm::angleAxis(glm::radians(10.f), Vec3(0.f, 0.f, 1.f)));
+    to.set_local_rotation(-glm::angleAxis(glm::radians(30.f), Vec3(0.f, 0.f, 1.f))); // same rotation, other sign
+    ecs::Transform mid;
+    net::blend_transform(from, to, 0.5f, mid);
+    float const angle = glm::degrees(glm::angle(mid.get_local_rotation()));
+    CHECK(mid.get_local_position() == Vec3(5.f, 0.f, 0.f), "halfway position");
+    CHECK(std::abs(angle - 20.f) < 0.01f || std::abs(angle - 340.f) < 0.01f, "halfway rotation at %f degrees", angle);
+}
+
+// Every replicated entity of the server has a copy on the client, at the
+// same place, with the same owner and team, and nothing else is copied.
+bool same_world(ecs::registry& server, net::Replication& received, ecs::registry& client)
+{
+    auto& replicated = server.get_components<net::Replicated>();
+    auto& owners = server.get_components<net::Owner>();
+    auto& teams = server.get_components<Team>();
+    std::size_t count = 0;
+    for (auto index : replicated.used_indices()) {
+        ecs::entity const e(index);
+        auto copy = received.find(replicated[index]->id);
+        if (!copy || !client.is_entity_valid(*copy))
+            return false;
+        ++count;
+        if (client.get_components<ecs::Transform>()[*copy]->get_local_position()
+            != server.get_components<ecs::Transform>()[e]->get_local_position())
+            return false;
+        net::ClientId const owner = owners.contains(e) ? owners[e]->client : 0;
+        if (client.get_components<net::Owner>()[*copy]->client != owner)
+            return false;
+        auto& copied_teams = client.get_components<Team>();
+        if (teams.contains(e) != copied_teams.contains(*copy))
+            return false;
+        if (teams.contains(e) && teams[e]->number != copied_teams[*copy]->number)
+            return false;
+    }
+    return count == received.entity_count();
+}
+
+void test_delta_snapshots()
+{
+    ecs::registry server;
+    ecs::registry client;
+    setup_registry(server);
+    setup_registry(client);
+    net::Replication sent = make_replication();
+    net::Replication received = make_replication();
+    net::ClientId const me = 2;
+
+    std::vector<ecs::entity> crates;
+    for (int i = 0; i < 500; ++i)
+        crates.push_back(server.create_entity(at(float(i), 0.f, 0.f), net::Replicated {}, Team { std::uint8_t(i % 7) }));
+    auto move = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            auto& transform = *server.get_components<ecs::Transform>()[crates[i]];
+            transform.set_local_position(transform.get_local_position() + Vec3(0.f, 1.f, 0.f));
+        }
+    };
+
+    // One tick: capture, send (unless it's lost), apply, acknowledge.
+    std::uint32_t tick = 0;
+    std::uint8_t flags = 0;
+    auto step = [&](bool delivered) {
+        sent.capture(server, ++tick);
+        std::size_t bytes = 0;
+        auto const& messages = sent.snapshot_for(me);
+        flags = messages.front()[9];
+        for (auto const& message : messages) {
+            bytes += message.size();
+            CHECK(message.size() <= net::Connection::kMaxMessageSize, "snapshot part of %zu bytes", message.size());
+            if (delivered)
+                received.receive_snapshot(message);
+        }
+        received.apply(client, me);
+        sent.acknowledge(me, received.received_tick());
+        return bytes;
+    };
+
+    std::size_t const whole = step(true);
+    CHECK(flags == 0 && received.received_tick() == 1, "first snapshot: flags %u, tick %u", flags, received.received_tick());
+    CHECK(same_world(server, received, client), "first snapshot: worlds differ");
+
+    std::size_t const idle = step(true);
+    CHECK(flags == 1 && idle < 30, "an idle tick: flags %u, %zu bytes", flags, idle);
+    move(300);
+    std::size_t const busy = step(true);
+    CHECK(busy * 3 < whole * 2, "300 of 500 moving: %zu bytes, %zu whole", busy, whole);
+    CHECK(same_world(server, received, client), "after a move: worlds differ");
+    std::printf("  500 entities: %zu bytes whole, %zu idle, %zu with 300 moving\n", whole, idle, busy);
+
+    // Every kind of change: deleted, created, changed, lost, new owner.
+    server.delete_entity(crates[0]);
+    server.create_entity(at(-1.f, -1.f, -1.f), net::Replicated {}, net::Owner { 5 }, Team { 4 });
+    server.get_components<Team>()[crates[1]]->number = 99;
+    server.remove_component<Team>(crates[2]);
+    server.emplace_component<net::Owner>(crates[3], net::Owner { 3 });
+    crates.erase(crates.begin());
+    step(true);
+    CHECK(flags == 1 && same_world(server, received, client), "after every kind of change: worlds differ");
+
+    // Lost ticks: the next delta starts from the last one acknowledged.
+    move(10);
+    step(false);
+    move(10);
+    step(false);
+    CHECK(received.received_tick() == tick - 2, "lost ticks rebuilt (%u)", received.received_tick());
+    move(10);
+    step(true);
+    CHECK(flags == 1 && received.received_tick() == tick && same_world(server, received, client),
+        "after lost ticks: worlds differ");
+
+    // Nothing acknowledged for longer than the server remembers: whole.
+    for (std::uint32_t i = 0; i <= net::Replication::kHistoryTicks; ++i)
+        step(false);
+    move(5);
+    step(true);
+    CHECK(flags == 0 && received.received_tick() == tick && same_world(server, received, client),
+        "after a long silence: flags %u", flags);
+
+    // A delta against a tick the client doesn't have is dropped, so it's
+    // never acknowledged; forgotten, the client gets everything.
+    ecs::registry stranger;
+    setup_registry(stranger);
+    net::Replication stranger_received = make_replication();
+    sent.capture(server, ++tick);
+    sent.acknowledge(9, tick - 1);
+    sent.capture(server, ++tick);
+    for (auto const& message : sent.snapshot_for(9))
+        stranger_received.receive_snapshot(message);
+    CHECK(stranger_received.received_tick() == 0, "delta against an unknown tick rebuilt");
+    sent.forget(9);
+    for (auto const& message : sent.snapshot_for(9))
+        stranger_received.receive_snapshot(message);
+    CHECK(stranger_received.apply(stranger, 9) && same_world(server, stranger_received, stranger),
+        "whole snapshot after forget: worlds differ");
+
+    // Time going back (a new game): everyone gets everything.
+    sent.capture(server, 1);
+    CHECK(sent.snapshot_for(me).front()[9] == 0, "delta after time went back");
+}
+
+// A server with an entity running along x (at x = tick) and client 2's
+// player along y; a client playing them back.
+struct PlaybackRig {
+    ecs::registry server;
+    ecs::registry client;
+    net::Replication sent = make_replication();
+    net::Replication received = make_replication();
+    bool ready = (setup_registry(server), setup_registry(client), true);
+    ecs::entity runner = server.create_entity(at(0.f, 0.f, 0.f), net::Replicated {}, Team { 1 });
+    ecs::entity player = server.create_entity(at(0.f, 0.f, 0.f), net::Replicated {}, net::Owner { 2 });
+    ecs::entity avatar = client.create_entity(at(0.f, 0.f, 0.f), net::LocalAvatar {}, input::PlayerInput {});
+
+    // Tick `tick`, arriving at `arrival` (lost if < 0).
+    void step(std::uint32_t tick, double arrival)
+    {
+        server.get_components<ecs::Transform>()[runner]->set_local_position({ float(tick), 0.f, 0.f });
+        server.get_components<ecs::Transform>()[player]->set_local_position({ 0.f, float(tick), 0.f });
+        sent.capture(server, tick);
+        if (arrival >= 0.0)
+            for (auto const& message : sent.snapshot_for(2))
+                received.receive_snapshot(message, arrival);
+        sent.acknowledge(2, received.received_tick());
+    }
+
+    std::optional<Vec3> runner_position()
+    {
+        auto copy = received.find(server.get_components<net::Replicated>()[runner]->id);
+        if (!copy)
+            return std::nullopt;
+        return client.get_components<ecs::Transform>()[*copy]->get_local_position();
+    }
+    float avatar_y() { return client.get_components<ecs::Transform>()[avatar]->get_local_position().y; }
+};
+
+void test_playback()
+{
+    double const tick = 1.0 / 60.0;
+    double const latency = 0.05;
+    auto near = [](float a, double b) { return std::abs(a - b) < 1e-3; };
+
+    PlaybackRig rig;
+    for (std::uint32_t t = 1; t <= 10; ++t)
+        rig.step(t, t * tick + latency);
+    // Steady arrivals: the playback stays a tick and a quarter behind the
+    // newest, between the two ticks before it.
+    CHECK(rig.received.present(rig.client, 2, 10 * tick + latency, tick), "nothing applied");
+    CHECK(std::abs(rig.received.playback_delay() - 1.25 * tick) < 1e-6, "delay %f", rig.received.playback_delay());
+    CHECK(rig.received.applied_tick() == 8, "applied tick %u", rig.received.applied_tick());
+    auto position = rig.runner_position();
+    CHECK(position && near(position->x, 8.75), "runner at %f, not 8.75", position ? position->x : -1.f);
+    CHECK(near(rig.avatar_y(), 8.75), "our player at %f, not 8.75", rig.avatar_y());
+
+    // Half a tick later, the next tick in.
+    rig.step(11, 11 * tick + latency);
+    rig.received.present(rig.client, 2, 10.5 * tick + latency, tick);
+    position = rig.runner_position();
+    CHECK(position && near(position->x, 9.25), "runner at %f, not 9.25", position ? position->x : -1.f);
+
+    // Created at tick 12: there once the playback reaches it.
+    ecs::entity const late = rig.server.create_entity(at(100.f, 0.f, 0.f), net::Replicated {}, Team { 3 });
+    rig.step(12, 12 * tick + latency);
+    rig.step(13, 13 * tick + latency);
+    rig.step(14, 14 * tick + latency);
+    std::uint32_t const late_id = rig.server.get_components<net::Replicated>()[late]->id;
+    rig.received.present(rig.client, 2, 13 * tick + latency, tick);
+    CHECK(!rig.received.find(late_id), "shown before its tick");
+    rig.received.present(rig.client, 2, 14 * tick + latency, tick);
+    CHECK(rig.received.find(late_id).has_value(), "not shown at its tick");
+
+    // Nothing newer (the server stalls): stays on the newest.
+    rig.received.present(rig.client, 2, 20 * tick + latency, tick);
+    position = rig.runner_position();
+    CHECK(position && position->x == 14.f, "runner at %f past the newest tick", position ? position->x : -1.f);
+
+    // A lost tick: blended across the gap.
+    PlaybackRig gap;
+    for (std::uint32_t t = 1; t <= 10; ++t)
+        gap.step(t, t == 9 ? -1.0 : t * tick + latency);
+    gap.received.present(gap.client, 2, 10 * tick + latency, tick);
+    position = gap.runner_position();
+    CHECK(position && position->x > 8.f && position->x < 10.f, "runner at %f across a lost tick", position ? position->x : -1.f);
+
+    // Jitter: snapshots up to 20 ms late push the playback 20 ms further back.
+    PlaybackRig jitter;
+    for (std::uint32_t t = 1; t <= 20; ++t)
+        jitter.step(t, t * tick + latency + (t % 2 ? 0.02 : 0.0));
+    jitter.received.present(jitter.client, 2, 20 * tick + latency, tick);
+    CHECK(std::abs(jitter.received.playback_delay() - (1.25 * tick + 0.02)) < 1e-6,
+        "delay %f with jitter", jitter.received.playback_delay());
+
+    // A fixed delay is kept as given.
+    PlaybackRig fixed;
+    for (std::uint32_t t = 1; t <= 10; ++t)
+        fixed.step(t, t * tick + latency);
+    fixed.received.present(fixed.client, 2, 10 * tick + latency, tick, 0.05);
+    position = fixed.runner_position();
+    CHECK(position && near(position->x, 7.f), "runner at %f, 50 ms behind", position ? position->x : -1.f);
 }
 
 void test_input_messages()
@@ -977,6 +1294,12 @@ void test_input_messages()
     for (int i = 0; i < 4; ++i)
         nan[10 + i] = 0xFF;
     CHECK(!net::read_input(nan, read, tick), "NaN axis accepted");
+
+    Bytes const ack = net::write_snapshot_ack(77);
+    std::uint32_t acked = 0;
+    CHECK(ack.front() == net::kSnapshotAckMessage && net::read_snapshot_ack(ack, acked) && acked == 77, "ack not read back");
+    CHECK(!net::read_snapshot_ack(std::span(ack.data(), ack.size() - 1), acked), "truncated ack accepted");
+    CHECK(!net::read_snapshot_ack(message, acked), "input taken for an ack");
 }
 
 // --- Real sockets --- //
@@ -1065,6 +1388,9 @@ int main()
         { "replication", test_replication },
         { "snapshot parts", test_snapshot_parts },
         { "snapshot garbage", test_snapshot_garbage },
+        { "transform encoding", test_transform_encoding },
+        { "delta snapshots", test_delta_snapshots },
+        { "playback", test_playback },
         { "input messages", test_input_messages },
         { "UDP loopback", test_udp_loopback },
     };
