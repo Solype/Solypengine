@@ -148,7 +148,10 @@ The suites run with no window and no plugin loading:
   random or damaged datagrams.
   Replication between two registries is covered too: copies, updates,
   deletion, binding to the LocalAvatar, snapshots split into parts and
-  arriving out of order, and damaged snapshots. All of it runs on the
+  arriving out of order, damaged snapshots, deltas (every kind of
+  change, lost ticks, a baseline too old or unknown), the compact
+  transform encoding, and the playback (blending, lost ticks, jitter,
+  stalls). All of it runs on the
   in-memory transport and a fake clock, so the results are the same on
   every run, plus one round trip through real UDP sockets on loopback.
   Built with the ECS core sources.
@@ -451,9 +454,9 @@ camera whose feed, with a REC/kill-count overlay, plays on a monitor and
 on the top crate of the pyramid; floating signs; a marker over each
 robot; and a terminal left of the start. Hold the right mouse button to
 use it (the cursor is freed and the player stops), then left-click an
-entry: day/night, the camera's pan, a heal on a cooldown, or dropping a
-robot. For now robots only come from that button
-(`ArenaControls::auto_spawn`, off).
+entry: day/night, the camera's pan, a heal on a cooldown, or robots
+dropping in on their own (a switch, `ArenaControls::auto_spawn`, off at
+start: no robot comes until it's on).
 
 ### The ASCII renderer (`ascii/`)
 
@@ -621,10 +624,10 @@ mapped: its code isn't replaced). Not undone: assets registered in the
 
 ### Networking (`plugins/network`)
 
-Stages 1 and 2 of `NetworkPlan.md`, and most of stage 3: the **transport
-and sessions**, **replication** with full snapshots, and bullethell in
-coop with an authoritative server. Interpolation is still to come. A
-game can also start, change or stop the network while running
+Stages 1 to 3 of `NetworkPlan.md`, and part of stage 4: the **transport
+and sessions**, **replication** with delta snapshots and a client that
+plays them back blended, and bullethell in coop with an authoritative
+server. A game can also start, change or stop the network while running
 (`Network::restart`): bullethell's menu hosts and joins that way.
 
 ```bash
@@ -640,6 +643,7 @@ game can also start, change or stop the network while running
 | `--connect=host[:port]` | join a server (resolved once, at startup) |
 | `--max-clients=N` | refuse clients past N (4 by default) |
 | `--net-latency=MS`, `--net-jitter=MS`, `--net-loss=PERCENT` | simulate a bad network, each way |
+| `--net-interp=MS` | client: show the world that far behind the server (`auto`, the default, adapts it; `off` applies each snapshot as soon as it's whole, unblended) |
 
 Without `--server` or `--connect` the plugin stays **offline**: no socket,
 its systems return at once, solo is unchanged. An invalid option is
@@ -694,8 +698,8 @@ The plugin's systems (`NetworkSystems.hpp`):
 
 | System | Category | What it does |
 |---|---|---|
-| `NetworkReceiveSystem` | Game, every tick | `update`; snapshots to `net::Replication`, inputs into the senders' `PlayerInput`, then the tick's `net::PeerEvent` and `net::Message` events |
-| `ReplicationSystem` | Update, every frame a tick ran | server: snapshot to every client; client: apply the newest, send the `LocalAvatar`'s input |
+| `NetworkReceiveSystem` | Game, every tick | `update`; snapshots and their acks to `net::Replication`, inputs into the senders' `PlayerInput`, then the tick's `net::PeerEvent` and `net::Message` events |
+| `ReplicationSystem` | Update, every frame | server, when a tick ran: capture, then each client's delta; client: play back (`present`), and when a tick ran send the `LocalAvatar`'s input and the ack |
 | `NetworkSendSystem` | Update, every frame | `flush` |
 | `NetworkShutdownSystem` | Shutdown | disconnects everyone, or leaves |
 
@@ -721,15 +725,36 @@ and the clients mirror them.
 - **Server**: an entity with `net::Replicated` is sent (its `id` is given
   by the resource), with its `net::Owner` (the client whose inputs drive
   it, 0 for nobody or the host) and the registered components it has.
-- **Full snapshots** on the unreliable channel, every tick that has
+- **Delta snapshots** on the unreliable channel, every tick that has
   clients, split into parts under the message size limit (at most 255).
-  A client applies the newest snapshot whose parts have all arrived:
-  - an entity that appears is created;
-  - one that disappears is deleted;
-  - a registered component missing from it is removed;
-  - an older snapshot arriving late is dropped.
-  This is robust to losses, unlike separate spawn and despawn events. The
-  delta against the last acknowledged snapshot is stage 4.
+  The server keeps the last 64 ticks it captured. Each client
+  acknowledges, every tick, the newest tick it rebuilt (message 3), and
+  gets what changed since that one: the entities and components whose
+  bytes differ, the components lost, the entities deleted. Entities that
+  didn't change cost nothing. A client that acknowledged nothing the
+  server still remembers (new, or silent for over a second) gets
+  everything. A lost part only loses its tick: the next delta starts
+  from the last tick acknowledged, so there are no spawn or despawn
+  events to lose. Entities past what 255 parts hold are left out of the
+  capture, so it can always be sent whole.
+- **Client playback**: a tick whose parts have all arrived is rebuilt
+  (from the tick it's a delta against, which the client keeps too) and
+  acknowledged. `present()` then plays the ticks back slightly late,
+  every frame: it applies the newest tick at or before the playback
+  time (an entity that appears is created, one that disappears is
+  deleted, a registered component missing is removed) and **blends**
+  the `ecs::Transform`s toward the next tick (positions linearly,
+  rotations along the short arc). The delay adapts to how the snapshots
+  arrive: the gap between two, plus how late one can be (the worst but
+  one of the last second), so the next tick is always there already;
+  about 2 ticks on a LAN. Past the newest tick it stays on it. A game
+  can blend its own components with `add<T>(id, write, read, blend)`.
+- **Encoding**: a component is its type, a one-byte length and its
+  bytes. `net::write_transform` sends flags and the position, then the
+  rotation (smallest three, 15 bits each: 6 bytes, within 0.01°) and the
+  scale only when they aren't the identity: 13 bytes for a position
+  alone, 19 with a rotation, instead of 40. In the tests, 500 entities
+  take 13 KB whole, 14 bytes when nothing moves, 6.7 KB when 300 move.
 - **The local player**: a client entity with `net::LocalAvatar` takes the
   state of the replicated entity the server gives *this* client, instead
   of a copy being created. Its `input::PlayerInput` is sent to the
@@ -738,12 +763,13 @@ and the clients mirror them.
   wins, and reordered ones are dropped.
 - **Messages**: the first byte of a message is its kind. Below
   `net::kFirstGameMessage` (16) they belong to the engine (1: snapshot,
-  2: input) and are consumed by the plugin. The others reach the game as
-  `net::Message`.
-- `ReplicationSystem` (Update, once per frame when a tick ran) does both
-  sides. It works on the registry directly, for types only known at run
-  time. Update systems run one at a time on the main thread, so this is
-  safe.
+  2: input, 3: snapshot ack) and are consumed by the plugin. The others
+  reach the game as `net::Message`.
+- `ReplicationSystem` (Update, every frame) does both sides. It works on
+  the registry directly, for types only known at run time. Update
+  systems run one at a time on the main thread, so this is safe. The
+  blended transforms reach the screen at the tick rate, as everything
+  else does: `TransformSystem` runs in the ticks.
 
 **In bullethell** (`bullethell/includes/NetPlayers.hpp` for the players,
 `NetWorld.hpp` for the rest), coop against the robots:
@@ -766,26 +792,32 @@ and the clients mirror them.
   dedicated server (`--headless`) starts in Playing, and its own player
   has no body.
 - **Client**: simulates nothing of the world. Its player has no local
-  physics and follows the server one round trip late (no prediction or
-  interpolation yet). `WorldVisualSystem` draws the copies (robot model
+  physics and follows the server one round trip plus the playback delay
+  late (no prediction yet). `WorldVisualSystem` draws the copies (robot model
   and marker, bullet spheres, crates and balls, the crate TV), and takes
   the scores and night from `ArenaState`. The others are drawn as cubes
   in their client's color, with a barrel (`AvatarVisualSystem`); every
   player blinks while invulnerable. Pillars and the floor are static and
   local.
-- **Terminal**: on a client, night, heal and "drop a robot" are sent to
-  the server as a game message (`kTerminalMessage`, reliable); the
-  server heals that client's player (one heal per 15 s each). The camera
-  pan stays local.
+- **Terminal**: on a client, night, heal and the robots switch are sent
+  to the server as a game message (`kTerminalMessage`, reliable); the
+  server heals that client's player (one heal per 15 s each). Night and
+  the robots switch come back to every client in `ArenaState`. The
+  camera pan stays local.
 - **Menus**: online, the menus and pause never stop time, and a
   client's "new run" doesn't touch the shared world.
 - F3 shows how many entities are replicated.
 
 Not done yet (see the later stages of the plan):
 
-- interpolation and prediction;
-- bullets sent once at creation instead of in every snapshot;
-- delta snapshots and quantization;
+- prediction of the local player (stage 5): on a client, the camera
+  turns with the server's player, one round trip and the playback delay
+  late;
+- bullets sent once at creation instead of in every snapshot, and
+  robots sending their animation's start instead of its time (which
+  changes every tick, so every walking robot is in every delta);
+- priorities and relevance (stage 4): every change goes out every tick;
+- positions quantized to the arena's bounds (they're still 3 floats);
 - handshake tokens against spoofed addresses, and per-client rate limits;
 - a client sharing its process with the server (hosting currently means
   a windowed `--server`);
@@ -817,8 +849,8 @@ Highlights (details in `TODO.md`): finishing 3D (instancing, cascaded
 shadows, more lights, capsules/CCD), polishing the bullethell showcase
 (particles, sound, waves), then networking: the transport and replication are in
 (`plugins/network`), and bullethell plays in coop online (server
-authoritative); interpolation, delta snapshots and prediction follow
-`NetworkPlan.md`.
+authoritative), with delta snapshots and blended playback; prediction
+follows `NetworkPlan.md`.
 
 ## Use of AI
 

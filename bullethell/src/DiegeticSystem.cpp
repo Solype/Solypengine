@@ -340,8 +340,8 @@ void TerminalSystem::activate(Accessor &sys_con, int entry)
             }
             break;
         case 3:
-            // Dropped by EnemySpawnSystem on its next tick.
-            controls->spawn_requests += 1;
+            // EnemySpawnSystem drops robots while it's on.
+            controls->auto_spawn = !controls->auto_spawn;
             break;
         default:
             break;
@@ -404,6 +404,7 @@ void TerminalSystem::execute(float dt, Accessor sys_con, ecs::Command &)
     auto controls = sys_con.resource<bullethell::ArenaControls>();
     bool const night = controls.is_valid() && controls->night;
     bool const pan = !controls.is_valid() || controls->camera_pan;
+    bool const dropping = controls.is_valid() && controls->auto_spawn;
     std::string const heal = _heal_cooldown > 0.0f
         ? "SOIN +1 PV   (" + std::to_string(static_cast<int>(std::ceil(_heal_cooldown))) + " s)"
         : "SOIN +1 PV   (pret)";
@@ -411,7 +412,7 @@ void TerminalSystem::execute(float dt, Accessor sys_con, ecs::Command &)
         std::string("LUMIERE     ") + (night ? "[NUIT]" : "[JOUR]"),
         std::string("CAMERA 01   ") + (pan ? "[PANO]" : "[FIXE]"),
         heal,
-        std::string("ROBOT       [LARGUER]"),
+        std::string("ROBOTS      ") + (dropping ? "[LARGAGE]" : "[ARRET]"),
     };
     for (int i = 0; i < kEntryCount; ++i)
         if (auto &text = sys_con.get<components2d::Text>(_entities.entries[static_cast<std::size_t>(i)]))

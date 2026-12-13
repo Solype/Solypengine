@@ -15,8 +15,7 @@
 // a ring around a player (one at random, online) (the 3D physics does the falling — it's a
 // physics::RigidBody3D from the start), inactive until it touches down
 // (see EnemyLandingSystem). Only while the world runs, and while
-// ArenaControls::auto_spawn is on — plus one per
-// ArenaControls::spawn_requests (the terminal's button), right away.
+// ArenaControls::auto_spawn is on (the terminal's ROBOTS switch).
 // Online it runs whatever the host's menu shows (see world_running).
 class EnemySpawnSystem : public ecs::BaseSystem<
     ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::PlayerAvatar, bullethell::Health>,

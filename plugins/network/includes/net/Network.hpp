@@ -26,6 +26,10 @@ struct Options {
     std::string server;                // client: "host" or "host:port"
     std::size_t max_clients = 4;
     LinkConditions conditions;         // --net-latency/jitter/loss
+    // Client: how far behind the server it shows the world, in seconds
+    // (Replication::present): < 0 adapts it, 0 shows each snapshot as soon
+    // as it is whole, without blending.
+    double interpolation = -1.0;
     std::string error;                 // set if an argument was invalid
 };
 
@@ -37,6 +41,8 @@ struct Options {
 //   --net-latency=MS        added to each datagram, each way
 //   --net-jitter=MS         +/- that much at random on top
 //   --net-loss=PERCENT      drop that share of datagrams, each way
+//   --net-interp=MS         client: show the world MS behind the server
+//                           ("auto": adapted, the default; "off": at once)
 // An invalid value, or both --server and --connect, sets `error` and
 // leaves the mode Offline.
 Options parse_options(std::vector<std::string> const& args);
@@ -97,6 +103,8 @@ public:
     std::vector<Message> take_messages();
 
     NetworkSummary summary() const;
+    // Options::interpolation, as launched.
+    double interpolation() const { return _interpolation; }
 
     Server* server() { return _server.get(); }
     Client* client() { return _client.get(); }
@@ -106,6 +114,7 @@ private:
     std::unique_ptr<Server> _server;
     std::unique_ptr<Client> _client;
     std::string _status;
+    double _interpolation = -1.0;
 };
 
 // Seconds on the steady clock: the `now` the plugin's systems use.
