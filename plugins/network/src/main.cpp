@@ -14,7 +14,8 @@ void NetworkReceiveSystem::execute(float, Accessor sys, ecs::Command&)
     auto network = sys.resource<Network>();
     if (!network.is_valid() || network->mode() == Mode::Offline)
         return;
-    network->update(clock_seconds());
+    double const now = clock_seconds();
+    network->update(now);
     auto events = network->take_events();
     auto messages = network->take_messages();
 
@@ -48,7 +49,11 @@ void NetworkReceiveSystem::execute(float, Accessor sys, ecs::Command&)
         if (kind >= kFirstGameMessage) {
             game_messages.push_back(std::move(message));
         } else if (kind == kSnapshotMessage && !server && replication.is_valid()) {
-            replication->receive_snapshot(message.data);
+            replication->receive_snapshot(message.data, now);
+        } else if (kind == kSnapshotAckMessage && server && replication.is_valid()) {
+            std::uint32_t tick = 0;
+            if (read_snapshot_ack(message.data, tick))
+                replication->acknowledge(message.client, tick);
         } else if (kind == kInputMessage && server) {
             input::PlayerInput input;
             std::uint32_t tick = 0;
@@ -71,9 +76,14 @@ void NetworkReceiveSystem::execute(float, Accessor sys, ecs::Command&)
             player_input.tick = it->second.first;
         }
     }
-    for (auto const& event : events)
+    for (auto const& event : events) {
         if (event.kind != PeerEvent::Kind::Connected)
             _last_input_tick.erase(event.client);
+        // A client that comes or goes starts from nothing: its next
+        // snapshot is whole.
+        if (server && replication.is_valid())
+            replication->forget(event.client);
+    }
 
     if (auto queue = sys.event<PeerEvent>(); queue.is_valid())
         queue->replace(std::move(events));
@@ -88,29 +98,43 @@ void ReplicationSystem::execute(float, Accessor sys, ecs::Command&)
     if (!network.is_valid() || !replication.is_valid() || network->mode() == Mode::Offline)
         return;
     std::uint64_t tick = 0;
-    if (auto state = sys.resource<ecs::EngineState>(); state.is_valid())
+    double tick_seconds = 1.0 / 60.0;
+    if (auto state = sys.resource<ecs::EngineState>(); state.is_valid()) {
         tick = state->tick;
-    if (tick == _last_tick)
-        return;
+        if (state->fixed_delta_time > 0.0f)
+            tick_seconds = state->fixed_delta_time;
+    }
+    bool const new_tick = tick != _last_tick;
     _last_tick = tick;
 
     if (network->is_server()) {
-        if (network->summary().peers == 0)
+        Server* server = network->server();
+        if (!new_tick || !server || network->summary().peers == 0)
             return;
-        for (auto const& message : replication->write_snapshot(_reg, static_cast<std::uint32_t>(tick)))
-            network->send(Channel::Unreliable, message);
+        // Each client gets what changed since the last tick it confirmed.
+        replication->capture(_reg, static_cast<std::uint32_t>(tick));
+        for (ClientId id : server->clients())
+            for (auto const& message : replication->snapshot_for(id))
+                network->send_to(id, Channel::Unreliable, message);
         return;
     }
 
     Client* client = network->client();
     if (!client || client->state() != Client::State::Connected)
         return;
-    if (replication->apply(_reg, client->id()) && !_logged_first_snapshot) {
+    // Every frame: the playback moves on between ticks too.
+    double const delay = network->interpolation();
+    bool const applied = delay == 0.0
+        ? replication->apply(_reg, client->id())
+        : replication->present(_reg, client->id(), clock_seconds(), tick_seconds, delay);
+    if (applied && !_logged_first_snapshot) {
         _logged_first_snapshot = true;
         std::printf("network: first snapshot applied (tick %u, %zu entities)\n",
             replication->applied_tick(), replication->entity_count());
         std::fflush(stdout);
     }
+    if (!new_tick)
+        return;
     auto& avatars = _reg.get_components<LocalAvatar>();
     auto& inputs = _reg.get_components<input::PlayerInput>();
     for (auto index : avatars.used_indices()) {
@@ -119,6 +143,10 @@ void ReplicationSystem::execute(float, Accessor sys, ecs::Command&)
         network->send(Channel::Unreliable, write_input(*inputs[index], static_cast<std::uint32_t>(tick)));
         break;
     }
+    // Every tick, though it may not have changed: a lost ack is covered by
+    // the next one.
+    if (replication->received_tick() != 0)
+        network->send(Channel::Unreliable, write_snapshot_ack(replication->received_tick()));
 }
 
 void NetworkSendSystem::execute(float, Accessor sys, ecs::Command&)

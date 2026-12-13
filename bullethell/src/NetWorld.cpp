@@ -90,17 +90,20 @@ void write_arena(ArenaState const& arena, net::ByteWriter& out)
     out.f32(arena.survived_time);
     out.u32(static_cast<std::uint32_t>(std::max(arena.kills, 0)));
     out.u8(arena.night ? 1 : 0);
+    out.u8(arena.auto_spawn ? 1 : 0);
 }
 bool read_arena(net::ByteReader& in, ArenaState& arena)
 {
     float const survived = in.f32();
     std::uint32_t const kills = in.u32();
     std::uint8_t const night = in.u8();
+    std::uint8_t const auto_spawn = in.u8();
     if (!done(in) || !finite(survived))
         return false;
     arena.survived_time = survived;
     arena.kills = static_cast<int>(std::min<std::uint32_t>(kills, 1'000'000'000u));
     arena.night = night != 0;
+    arena.auto_spawn = auto_spawn != 0;
     return true;
 }
 
@@ -144,8 +147,10 @@ void ReplicateWorldSystem::execute(float, Accessor sys, ecs::Command& command)
             arena.survived_time = stats->survived_time;
             arena.kills = stats->kills;
         }
-        if (controls.is_valid())
+        if (controls.is_valid()) {
             arena.night = controls->night;
+            arena.auto_spawn = controls->auto_spawn;
+        }
     }
 }
 
@@ -216,8 +221,11 @@ void WorldVisualSystem::execute(float, Accessor sys, ecs::Command& command)
             stats->survived_time = arena.survived_time;
             stats->kills = arena.kills;
         }
-        if (controls.is_valid())
+        if (controls.is_valid()) {
             controls->night = arena.night;
+            // Shown on the terminal; the server alone drops robots.
+            controls->auto_spawn = arena.auto_spawn;
+        }
     }
 }
 
@@ -271,7 +279,7 @@ void TerminalRequestSystem::execute(float dt, Accessor sys, ecs::Command&)
             break;
         }
         case 3:
-            controls->spawn_requests += 1;
+            controls->auto_spawn = !controls->auto_spawn;
             break;
         default:
             break;
