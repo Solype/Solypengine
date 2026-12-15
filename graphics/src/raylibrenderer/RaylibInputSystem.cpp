@@ -113,6 +113,7 @@ input::KeyCode map_key(int raylib_key)
         case KEY_PERIOD:        return input::KeyCode::Period;
         case KEY_SLASH:         return input::KeyCode::Slash;
         case KEY_GRAVE:         return input::KeyCode::Grave;
+        case KEY_PAUSE:         return input::KeyCode::Pause;
 
         default: return input::KeyCode::Unknown;
     }
@@ -141,6 +142,7 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
 
     // A tool's share of the input (the editor): all of it, and the game
     // gets none of what the tool captures.
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     UiOverlay::Input tool_input;
     bool keyboard_captured = false;
     bool mouse_captured = false;
@@ -149,6 +151,10 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         keyboard_captured = overlay->capture_keyboard;
         mouse_captured = overlay->capture_mouse;
     }
+#else
+    constexpr bool keyboard_captured = false;
+    constexpr bool mouse_captured = false;
+#endif
 
     // No clear() here: just_pressed/just_released last until a tick has
     // seen them, and Core clears them then (see ButtonInput). key_events
@@ -168,7 +174,9 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     while ((raylib_key = GetKeyPressed()) != 0) {
         input::KeyCode code = map_key(raylib_key);
         _held_keys.insert(raylib_key);
+#ifdef SOLYPENGINE_EDITOR_TOOLS
         tool_input.keys.push_back({code, true});
+#endif
 
         if (!keyboard_captured) {
             _game_keys.insert(raylib_key);
@@ -179,14 +187,18 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     auto text_events = sys_con.event<input::TextEvent>();
     int codepoint;
     while ((codepoint = GetCharPressed()) != 0) {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
         tool_input.text.push_back(static_cast<char32_t>(codepoint));
+#endif
         if (text_events.is_valid() && !keyboard_captured)
             text_events->send({ static_cast<char32_t>(codepoint) });
     }
 
     for (auto it = _held_keys.begin(); it != _held_keys.end(); ) {
         if (IsKeyUp(*it)) {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
             tool_input.keys.push_back({map_key(*it), false});
+#endif
             it = _held_keys.erase(it);
         } else {
             ++it;
@@ -210,12 +222,17 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         --_frames_to_skip_motion;
 
     Vector2 const position = GetMousePosition();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     tool_input.cursor = { position.x, position.y };
     tool_input.wheel = GetMouseWheelMove();
+#endif
+    Vector2 const delta = skip_motion ? Vector2{ 0.0f, 0.0f } : GetMouseDelta();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    tool_input.cursor_delta = { delta.x, delta.y };
+#endif
 
     auto cursor = sys_con.event<input::CursorMovedEvent>();
     if (cursor.is_valid() && !mouse_captured) {
-        Vector2 delta = skip_motion ? Vector2{ 0.0f, 0.0f } : GetMouseDelta();
         if (position.x != _last_cursor_x || position.y != _last_cursor_y || delta.x != 0.0f || delta.y != 0.0f) {
             cursor->send({position.x, position.y, delta.x, delta.y});
             _last_cursor_x = position.x;
@@ -244,25 +261,31 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         input::MouseButton button = map_mouse_button(b);
 
         if (IsMouseButtonPressed(b)) {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
             tool_input.buttons.push_back({button, true});
+#endif
             if (!mouse_captured) {
                 _game_buttons[b] = true;
                 send_button(button, true);
             }
         }
+#ifdef SOLYPENGINE_EDITOR_TOOLS
         if (IsMouseButtonReleased(b))
             tool_input.buttons.push_back({button, false});
+#endif
         if (_game_buttons[b] && (mouse_captured || !IsMouseButtonDown(b))) {
             _game_buttons[b] = false;
             send_button(button, false);
         }
     }
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     if (overlay.is_valid()) {
         overlay->supported = true;
         overlay->display_size = { static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()) };
         overlay->input = std::move(tool_input);
     }
+#endif
 }
 
 }

@@ -14,11 +14,13 @@
 #include "graphics/components3d.hpp"
 #include "physics/Descriptions.hpp"
 #include "scene/Scene.hpp"
+#include "systems/PhysicsSystem3D.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -69,6 +71,12 @@ ecs::ComponentInfo const& info_of(ecs::registry& reg, std::string const& name)
             return *info;
     std::printf("no component %s\n", name.c_str());
     std::abort();
+}
+
+template<typename T>
+std::string readable_name()
+{
+    return ecs::detail::readable_type_name(typeid(T));
 }
 
 void set_position(ecs::registry& reg, ecs::entity e, glm::vec3 position)
@@ -204,6 +212,75 @@ void test_editing()
     CHECK(!scene.contains(reg, child) && reg.is_entity_valid(child), "removed from the scene, or deleted?");
 }
 
+// The editor's Stop: the game is reloaded, not what was being edited.
+void test_draft()
+{
+    ecs::registry reg;
+    register_everything(reg);
+    reg.emplace_resource<ecs::SceneDraft>();
+    std::string error;
+    ecs::Scene edited;
+    edited.path = "level.json";
+    CHECK(!edited.resume(reg), "something to resume already");
+    ecs::entity const box = reg.create_entity(ecs::Transform{}, ecs::Name{ "Box" });
+    edited.add(reg, box);
+    edited.keep(reg);
+
+    ecs::Scene other;
+    other.path = "other.json";
+    CHECK(!other.resume(reg), "another file's scene");
+    ecs::Scene scene;
+    scene.path = "level.json";
+    CHECK(scene.resume(reg) && scene.to_json() == edited.to_json(), "not the same scene");
+    CHECK(scene.modified(), "unsaved changes taken for saved");
+    CHECK(!scene.resume(reg), "resumed twice");
+}
+
+struct Pair {
+    std::optional<ecs::entity> other;
+};
+
+// Two entities pointing to each other, saved and read back.
+void test_entity_fields()
+{
+    auto const describe = [](ecs::registry& reg) {
+        register_everything(reg);
+        reg.describe_component<Pair>().select_entity("other", &Pair::other).allow_recursion();
+    };
+    ecs::registry reg;
+    describe(reg);
+    ecs::Scene scene;
+    ecs::entity const left = reg.create_entity(Pair{}, ecs::Name{ "Left" });
+    ecs::entity const right = reg.create_entity(Pair{}, ecs::Name{ "Right" });
+    scene.add(reg, left);
+    scene.add(reg, right);
+    auto const& info = info_of(reg, readable_name<Pair>());
+    reg.get_components<Pair>()[left]->other = right;
+    reg.get_components<Pair>()[right]->other = left;
+    scene.record_field(reg, left, info, info.fields[0]);
+    scene.record_field(reg, right, info, info.fields[0]);
+
+    ecs::registry loaded;
+    describe(loaded);
+    // So that entities don't have the numbers they had.
+    loaded.create_entity(ecs::Transform{});
+    std::string error;
+    ecs::Scene copy;
+    CHECK(copy.parse(scene.to_json(), error), "%s", error.c_str());
+    for (auto const& problem : copy.instantiate(loaded))
+        CHECK(false, "%s", problem.c_str());
+    auto const l = named(loaded, "Left");
+    auto const r = named(loaded, "Right");
+    CHECK(l && r && loaded.get_components<Pair>()[*l]->other == *r && loaded.get_components<Pair>()[*r]->other == *l,
+        "they don't point to each other anymore");
+
+    // One of them gone: the other points to nobody, with no complaint.
+    scene.remove(reg, right);
+    ecs::registry alone;
+    describe(alone);
+    CHECK(copy.parse(scene.to_json(), error) && copy.instantiate(alone).empty(), "points to an entity that is gone");
+}
+
 void test_filter_and_unknown()
 {
     ecs::registry reg;
@@ -223,6 +300,106 @@ void test_filter_and_unknown()
     std::string const text = scene.to_json();
     CHECK(text.find("gone::Component") != std::string::npos && text.find("bullethell::Prop") != std::string::npos,
         "saving drops what this build skipped");
+}
+
+void test_bodies_settle()
+{
+    ecs::registry reg;
+    register_everything(reg);
+    reg.emplace_resource<physics::PhysicsWorld3D>();
+    reg.register_event<physics::Contact3DEvent>();
+    reg.register_event<physics::LandedEvent>();
+    reg.systems().add_system(std::make_unique<PhysicsSystem3D>());
+    reg.systems().build_dependencies();
+
+    ecs::Scene scene;
+    std::string error;
+    CHECK(scene.load(ARENA_FILE, error), "%s", error.c_str());
+    scene.instantiate(reg);
+
+    // One of the loose pieces, put high in the air, away from the others.
+    auto& bodies = reg.get_components<physics::RigidBody3D>();
+    auto& transforms = reg.get_components<ecs::Transform>();
+    std::optional<ecs::entity> lifted;
+    for (std::size_t const index : bodies.used_indices()) {
+        CHECK(!bodies[index]->asleep, "entity %zu starts asleep: it would hang in the air", index);
+        if (!lifted && reg.get_components<bullethell::Prop>().contains(index))
+            lifted = ecs::entity(index);
+    }
+    CHECK(lifted.has_value(), "nothing to lift");
+    if (!lifted)
+        return;
+    set_position(reg, *lifted, { 700.0f, 700.0f, 150.0f });
+
+    for (int tick = 0; tick < 60 * 10; ++tick)
+        reg.run_tick(1.0f / 60.0f);
+    float const height = transforms[*lifted]->get_local_position().z;
+    CHECK(height < 5.0f && height > -5.0f, "still at %f", height);
+    for (std::size_t const index : bodies.used_indices())
+        CHECK(bodies[index]->asleep, "entity %zu never comes to rest", index);
+}
+
+// Bodies under a parent: simulated where they are seen.
+void test_attached_bodies()
+{
+    ecs::registry reg;
+    register_everything(reg);
+    reg.emplace_resource<physics::PhysicsWorld3D>();
+    reg.register_event<physics::Contact3DEvent>();
+    reg.register_event<physics::LandedEvent>();
+    reg.systems().add_system(std::make_unique<PhysicsSystem3D>());
+    reg.systems().build_dependencies();
+
+    auto const body = [&](glm::vec3 position, glm::vec3 half_extents, bool dynamic, std::optional<ecs::entity> parent) {
+        ecs::entity const e = reg.create_entity();
+        reg.emplace_component<ecs::Transform>(e).set_local_position(position);
+        reg.emplace_component<ecs::GlobalTransform>(e, ecs::GlobalTransform{ parent, glm::mat4(1.0f) });
+        reg.emplace_component<physics::Collider3D>(e, physics::Collider3D::box(half_extents));
+        if (dynamic)
+            reg.emplace_component<physics::RigidBody3D>(e);
+        return e;
+    };
+    auto const world = [&](ecs::entity e) {
+        glm::mat4 matrix(1.0f);
+        for (std::optional<ecs::entity> at = e; at; at = reg.get_components<ecs::GlobalTransform>()[*at]->_parent)
+            matrix = reg.get_components<ecs::Transform>()[*at]->get_local_matrix() * matrix;
+        return glm::vec3(matrix[3]);
+    };
+    body({ 0.0f, 0.0f, -10.0f }, { 500.0f, 500.0f, 10.0f }, false, std::nullopt);
+
+    // A shelf under a turned, raised entity: at (-100, 0, 50) in the world.
+    ecs::entity const pivot = reg.create_entity();
+    auto& turned = reg.emplace_component<ecs::Transform>(pivot);
+    turned.set_local_position({ 0.0f, 0.0f, 50.0f });
+    turned.set_local_rotation(glm::angleAxis(glm::radians(90.0f), glm::vec3{ 0.0f, 0.0f, 1.0f }));
+    reg.emplace_component<ecs::GlobalTransform>(pivot);
+    body({ 0.0f, 100.0f, 0.0f }, { 20.0f, 20.0f, 5.0f }, false, pivot);
+    ecs::entity const dropped = body({ -100.0f, 0.0f, 90.0f }, { 5.0f, 5.0f, 5.0f }, true, std::nullopt);
+
+    // Two crates, one under the other: each falls on its own.
+    ecs::entity const first = body({ 100.0f, 0.0f, 40.0f }, { 10.0f, 10.0f, 10.0f }, true, std::nullopt);
+    ecs::entity const second = body({ 60.0f, 0.0f, 60.0f }, { 10.0f, 10.0f, 10.0f }, true, first);
+
+    // A crate with a part of it sticking in and out.
+    ecs::entity const carrier = body({ 0.0f, 200.0f, 60.0f }, { 10.0f, 10.0f, 10.0f }, true, std::nullopt);
+    ecs::entity const part = body({ 12.0f, 0.0f, 5.0f }, { 5.0f, 5.0f, 5.0f }, false, carrier);
+
+    for (int tick = 0; tick < 60 * 4; ++tick)
+        reg.run_tick(1.0f / 60.0f);
+
+    auto const close = [](glm::vec3 a, glm::vec3 b) { return glm::length(a - b) < 1.5f; };
+    glm::vec3 at = world(dropped);
+    CHECK(close(at, { -100.0f, 0.0f, 60.0f }), "through the shelf: %f %f %f", at.x, at.y, at.z);
+    at = world(first);
+    CHECK(close(at, { 100.0f, 0.0f, 10.0f }), "the parent crate at %f %f %f", at.x, at.y, at.z);
+    at = world(second);
+    CHECK(close(at, { 160.0f, 0.0f, 10.0f }), "the child crate at %f %f %f", at.x, at.y, at.z);
+    at = world(carrier);
+    CHECK(close(at, { 0.0f, 200.0f, 10.0f }), "pushed by its own part: %f %f %f", at.x, at.y, at.z);
+    at = world(part);
+    CHECK(close(at, { 12.0f, 200.0f, 15.0f }), "the part isn't carried: %f %f %f", at.x, at.y, at.z);
+    for (ecs::entity const e : { dropped, first, second, carrier })
+        CHECK(reg.get_components<physics::RigidBody3D>()[e]->asleep, "#%zu never rests", static_cast<std::size_t>(e));
 }
 
 void test_bad_files()
@@ -260,7 +437,11 @@ int main()
         { "the arena writes back the same", test_arena_writes_back_the_same },
         { "the simulation stays out", test_simulation_stays_out },
         { "editing", test_editing },
+        { "kept across a reload", test_draft },
+        { "entities pointing to each other", test_entity_fields },
         { "filter and unknown components", test_filter_and_unknown },
+        { "bodies settle by themselves", test_bodies_settle },
+        { "bodies under a parent", test_attached_bodies },
         { "bad files", test_bad_files },
     };
     for (auto const& test : tests) {

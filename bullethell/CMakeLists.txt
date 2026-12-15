@@ -24,6 +24,7 @@ set_target_properties(bullethell PROPERTIES
     # on Windows the engine adds ./plugins to the DLL search path).
     BUILD_RPATH "$ORIGIN/../plugins"
 )
+solypengine_claim_output(bullethell)
 
 # Plugins (plugins/) the game uses: linking gives it their headers
 # (components, systems, resources) and code. Also listed in
@@ -45,20 +46,20 @@ file(COPY
     DESTINATION ${CMAKE_SOURCE_DIR}/games
 )
 
-# Game shaders: shipped in ./games/shaders; Debug builds point the game at
+# Game shaders: shipped in ./games/shaders; Debug and editor builds point the game at
 # the source files instead, so the renderer's hot reload picks up edits
 # made here (same arrangement as the engine's graphics/shaders).
 set(BULLETHELL_SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dissolve.fs)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BULLETHELL_SHADERS})
 file(COPY ${BULLETHELL_SHADERS} DESTINATION ${CMAKE_SOURCE_DIR}/games/shaders)
 target_compile_definitions(bullethell PRIVATE
-    BULLETHELL_SHADER_DIR="$<IF:$<CONFIG:Debug>,${CMAKE_CURRENT_SOURCE_DIR}/shaders,./games/shaders>"
+    BULLETHELL_SHADER_DIR="$<IF:${SOLYPENGINE_READ_SOURCES},${CMAKE_CURRENT_SOURCE_DIR}/shaders,./games/shaders>"
 )
 
 # --- Scene ---
 # scenes/arena.json, edited in the game's editor, is the one source of
 # truth. It's built into the game, so a release ships no file for it;
-# saving it makes the next build re-run this. Debug builds read the file
+# saving it makes the next build re-run this. Debug and editor builds read the file
 # itself instead, and any build with the editor saves to it: a path into
 # the source tree, left out of builds without it.
 set(BULLETHELL_SCENE ${CMAKE_CURRENT_SOURCE_DIR}/scenes/arena.json)
@@ -82,7 +83,7 @@ else()
 endif()
 target_compile_definitions(bullethell PRIVATE
     BULLETHELL_SCENE_FILE="${BULLETHELL_SCENE_FILE}"
-    BULLETHELL_SCENE_FROM_FILE=$<IF:$<CONFIG:Debug>,true,false>
+    BULLETHELL_SCENE_FROM_FILE=$<IF:${SOLYPENGINE_READ_SOURCES},true,false>
 )
 
 # Headless tests of the scene files (ecs::Scene), on the real arena with
@@ -96,12 +97,16 @@ add_executable(scene_tests
     ${SCENE_TESTS_ECS_SOURCES}
     ${CMAKE_SOURCE_DIR}/engine/src/scene/Scene.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/components/GlobalTransform.cpp
+    ${CMAKE_SOURCE_DIR}/engine/src/components/Hierarchy.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/components/NativeDescriptions.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/components/Transform.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/graphics/AssetStore.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/graphics/Color.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/Descriptions.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/components/Velocity.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/physics/src/systems/PhysicsSystem3D.cpp
 )
 target_include_directories(scene_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/includes
@@ -112,5 +117,6 @@ target_link_libraries(scene_tests PRIVATE glm nlohmann_json::nlohmann_json)
 target_compile_features(scene_tests PRIVATE cxx_std_20)
 target_compile_options(scene_tests PRIVATE ${SOLYPENGINE_ASAN})
 target_link_options(scene_tests PRIVATE ${SOLYPENGINE_ASAN})
-target_compile_definitions(scene_tests PRIVATE ARENA_FILE="${BULLETHELL_SCENE}")
+# Editing is tested in every build, those without the editor included.
+target_compile_definitions(scene_tests PRIVATE ARENA_FILE="${BULLETHELL_SCENE}" SOLYPENGINE_EDITOR_TOOLS)
 add_test(NAME scene COMMAND scene_tests)

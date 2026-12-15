@@ -88,7 +88,8 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
 
 ```bash
 ./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
-./build.sh release    # Release -> build-release/  (-O3, no ASan)
+./build.sh release    # Release -> build-release/  (-O3, no ASan, no editor): to ship
+./build.sh editor     # editor  -> build-editor/   (-O2): opens in the editor, see "The editor"
 ./build.sh test       # headless tests -> build-tests/ (Debug + ASan, no raylib)
 ./solypengine         # run from the repo root
 ./solypengine --headless   # no renderer, no window: the simulation alone
@@ -109,15 +110,16 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   raylib is neither downloaded nor compiled, and the raylib renderer plugin
   is skipped. You get the engine, the games, the tests and the ASCII
   renderer. `./build.sh test` uses it. `-DSOLYPENGINE_ASCII=OFF` skips the
-  ASCII renderer. `-DSOLYPENGINE_EDITOR=OFF` skips the editor (and Dear
-  ImGui's download), for a build to ship.
+  ASCII renderer. `-DSOLYPENGINE_EDITOR=OFF` leaves out the editor (and Dear
+  ImGui's download), as Release does.
 
 - The scripts compile 4 files at once; `JOBS=8 ./build.sh` for another number.
   Never `cmake --build <dir> -j` without one: make then starts every file
   together and fills the RAM.
 
-- The two build types use separate directories, so switching between them
-  never needs a clean rebuild.
+- Each build has its own directory, so switching between them never needs
+  a clean rebuild: what lands in the source tree (below) is only linked
+  again. `.built-by/` remembers which build each output comes from.
 - **Never judge performance on a Debug build.** ASan combined with `-O0` is
   about 20× slower on the ECS and physics hot paths.
 - Outputs land in the source tree: `./solypengine` (engine),
@@ -198,7 +200,7 @@ systems: read them as relative weights and spikes, then confirm in Release.
 | Right mouse button (hold) | Use the in-world terminal (free cursor, left-click an entry) |
 | Escape | Pause / resume |
 | Mouse (hover, left click), or Z/S / arrows + Enter | Navigate menus |
-| F1 | Open / close the editor (F2: give the input to the game and back) |
+| F1 | Open / close the editor (F2: back into the game, and out) |
 | F3 | Debug overlay (FPS, ms/frame, entities, physics stats, network when online) |
 
 The main menu also hosts and joins network games: **Héberger une
@@ -373,8 +375,11 @@ sit at the **bottom** of the shape, so colliders use `offset = {0, 0, half_heigh
 
 `Transform` is local. `TransformSystem` computes `GlobalTransform` through
 the `GlobalTransform::_parent` chain (for example, the barrel, the lights
-and the camera are children of the player). 3D physics only handles
-**root** entities and ignores `Transform` scale.
+and the camera are children of the player). 3D physics ignores
+`Transform` scale. A collider under a parent is simulated where it is in
+the world: without a `RigidBody3D` it follows its parent (under a dynamic
+one, as a solid part that doesn't weigh on it), with a dynamic one it goes
+its own way (see `PhysicsSystem3D.hpp`).
 
 To make something follow an entity, parent it rather than copying its
 `Transform` in a system: `TransformSystem` runs right after the physics, so
@@ -643,18 +648,68 @@ mapped: its code isn't replaced). Not undone: assets registered in the
 
 ### The editor (`plugins/editor`)
 
-F1 opens it over the running game. It then takes the keyboard and mouse;
-F2 hands them to the game and back, panels still showing. Closing it gives
-everything back, and resumes the game if the editor had paused it.
+Modelled on Unreal's. `./build.sh editor` makes an engine that opens in it,
+on the level, with nothing running (`./solypengine --editor` does the same
+with the other builds). The level is seen through a free camera, the keyboard
+and mouse are the editor's, and the toolbar plays it:
 
-- **Entities**: every alive entity, children under their
+| Button | Key | |
+|---|---|---|
+| Play | Alt P | Plays the level from its start, past the game's menus |
+| Simulate | Alt S | The same, seen through the free camera |
+| Pause / Resume | Pause | Freezes everything; Step then runs one tick |
+| Eject / Possess | F8 | Out of the game with the free camera while it runs, and back |
+| Stop | Esc | Back to the level as it was edited, whatever happened in it |
+| | Shift F1 | Frees the mouse from the game; a click in the game gives it back |
+
+Stop reloads the game and hands it the scene as it was in the editor, saved
+or not. Changes made to the scene's objects while playing are edits like the
+others: they are kept. The game's own "Quit" stops too.
+
+**Release has no editor at all**: neither the plugin, nor what is there for
+it in the engine, the renderer and the games (`#ifdef
+SOLYPENGINE_EDITOR_TOOLS`, set by the CMake option `SOLYPENGINE_EDITOR`):
+saving scenes, pausing, the free camera, the checks on edited fields. What
+code only a tool needs goes under it too. For the editor at full speed:
+`./build.sh editor`.
+
+In Debug, F1 opens it over the running game, paused, and closes
+it. F2 goes back into the game, and out of it again, paused.
+
+In the world, as in Unreal (keys by position: WASD is ZQSD on AZERTY):
+
+| Input | Action |
+|---|---|
+| Right button held | Look; WASD to fly, E / Q up and down, Shift faster, wheel: speed |
+| Middle button held / wheel | Pan / go forward |
+| Left click | Select (an object or an icon) |
+| W, E, R (Z, E, R on AZERTY) | Move, turn, scale with the handles; Ctrl held: by steps |
+| F | Go to the selection |
+
+- **Invisible things** get icons: lights, cameras, sounds, hidden and empty
+  entities. Colliders are outlined in green. Selected, a light shows its
+  reach and a camera what it sees. The toolbar turns each off, and brings
+  back the HUD and the fog. A light without a position is a button there.
+- The handles turn with the selection: it moves, turns and scales along its
+  own axes. The toolbar's `Own axes` button switches moving and turning to
+  the world's.
+- Scaling doesn't resize a `Collider3D` (physics ignores the scale): change
+  its size in Details. Moving something wakes the
+  bodies up: what nothing holds falls once the simulation runs.
+- The free camera needs a game in 3D; a 2D one is shown as it is.
+
+The panels:
+
+- **Outliner**: every alive entity, children under their
   `GlobalTransform::_parent`. The filter takes a name, any component or
-  `#id`. Right click or Del deletes, children included.
-- **Inspector**: the selected entity's components, edited in place, added
-  and removed. Naming an entity gives it an `ecs::Name`.
-- **Pause / Step**: `EngineState::frozen` and `frozen_steps`, apart from the
-  game's own `time_scale`. Ticks keep running with dt 0, so an edited
-  `Transform` still shows.
+  `#id`. Right click or Del deletes, children included. Drop a row on
+  another to attach it, below the rows to detach it: it stays where it is in
+  the world. In a scene, the parent must be in the scene too.
+- **Details**: the selected entity's components, edited in place, added
+  and removed. Naming an entity gives it an `ecs::Name`. A field
+  pointing to another entity (a parent, a target) is a list, "Go" selects
+  what it points to.
+- They are hidden while the game has the mouse.
 
 - **Save** (Ctrl S): writes the scene file, see "Scenes" below. Entities
   that aren't part of the scene are dimmed, and edits to them last until
@@ -666,18 +721,34 @@ replicates.
 
 How it fits:
 
+- Pausing is `EngineState::frozen` and `frozen_steps`, apart from the game's
+  own `time_scale`. Ticks keep running with dt 0, so an edited `Transform`
+  still shows.
+- Play sets `EngineState::start_level`, for the game to skip its menus
+  (bullethell: `GameFlowSystem`). Stop asks for a `ReloadGame`, after
+  `Scene::keep`; the game takes the scene back with `Scene::resume`.
 - `registry::describe_component<T>()` lists a component's fields (see
   `ecs/ComponentInfo.hpp`); the engine's are in `NativeDescriptions.cpp`, a
   plugin or a game describes its own in `on_init`. A component nobody
   described still shows up, without fields. Systems computing a value
   every frame win over an edit: list those fields with `read_only`.
+- `select_entity("target", &T::target)` describes a
+  `std::optional<ecs::entity>`, saved in scenes as that entity's id there.
+  What would lead back to the first entity is refused, unless it's followed
+  by `.allow_recursion()`: for two entities to point to each other.
 - `renderer::UiOverlay` is all the editor and the renderer share: raw input
   and captures one way, triangles and one texture the other. ImGui stays
   in the plugin, raylib in the renderer.
+- `UiOverlay::camera` replaces the game's camera on the screen while set;
+  `hide_2d` and `hide_fog` clear the view. The handles are ImGuizmo.
 - `WindowInfo::cursor_override` frees the cursor whatever the game asks.
   Backends apply `effective_cursor_mode()`.
 
 Panel positions are kept in `editor.ini` (git-ignored).
+
+`plugins/editor/tests` drives the whole editor without a window, clicks and
+drags included. `./build.sh test` builds without graphics, so it skips it:
+run `ctest` in `build/` or `build-editor/`.
 
 ### Scenes (`engine/includes/scene/Scene.hpp`)
 
@@ -693,9 +764,9 @@ emplaces it as a resource; the editor saves whichever it finds.
 - bullethell's is `bullethell/scenes/arena.json`: floor, sun and fill
   light, crates, balls, pillars. The player, the HUD and the diegetic
   screens are still made in C++.
-- The file is built into `libbullethell`. **Debug** builds read the file
-  itself instead: save, then relaunch. **Release** builds use the built-in
-  copy: save, then rebuild. If the file can't be read, Debug says why,
+- The file is built into `libbullethell`. **Debug** and **editor** builds read
+  the file itself instead: save, then relaunch. **Release** builds only have
+  the built-in copy: rebuild after saving. If the file can't be read, Debug says why,
   uses the built-in copy and turns saving off.
 - The sun and the fill light are found by name (`Sun`, `Ambient light`) to
   dim them at night.

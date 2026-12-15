@@ -4,6 +4,11 @@ rem mingw-w64-x86_64-toolchain and cmake on PATH). Same modes and build
 rem directories; no ASan on Windows, so Debug and test only differ from
 rem Release by -O0 and the asserts.
 setlocal
+set mode=%1
+if "%mode%"=="" set mode=debug
+if "%mode%"=="-h" goto help
+if "%mode%"=="--help" goto help
+
 rem Build directories and outputs are relative to the repo root, whatever
 rem directory this is called from.
 cd /d "%~dp0"
@@ -29,24 +34,40 @@ rem Files compiled at once. Never a bare -j: make then starts them all
 rem together, which fills the RAM.
 if "%JOBS%"=="" set JOBS=4
 
-set mode=%1
-if "%mode%"=="" set mode=debug
-
+set options=
 if "%mode%"=="debug" (
     set build_dir=build
     set build_type=Debug
 ) else if "%mode%"=="release" (
     set build_dir=build-release
     set build_type=Release
+    set options=-DSOLYPENGINE_EDITOR=OFF
+) else if "%mode%"=="editor" (
+    set build_dir=build-editor
+    set build_type=RelWithDebInfo
+    set options=-DSOLYPENGINE_EDITOR_BUILD=ON
 ) else if "%mode%"=="test" (
     cmake -B build-tests -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit /b 1
     cmake --build build-tests -j %JOBS% --target physics3d_tests ecs_tests network_tests render_tests scene_tests || exit /b 1
     ctest --test-dir build-tests --output-on-failure
     exit /b
 ) else (
-    echo Usage: %0 [debug^|release^|test] 1>&2
+    echo Usage: %0 [debug^|release^|editor^|test] 1>&2
     exit /b 1
 )
 
-cmake -B %build_dir% -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=%build_type% || exit /b 1
+cmake -B %build_dir% -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=%build_type% %options% || exit /b 1
 cmake --build %build_dir% -j %JOBS%
+exit /b
+
+:help
+echo Usage: %0 [debug^|release^|editor^|test]
+echo.
+echo   debug    (default) no optimization, in build\
+echo   release  -O3, without the editor: to ship, in build-release\
+echo   editor   opens in the editor, with a Play button; -O2, in build-editor\
+echo   test     builds and runs the headless tests, in build-tests\
+echo.
+echo Environment: JOBS, files compiled at once (default 4: each takes RAM).
+echo Example: %0 editor
+exit /b 0

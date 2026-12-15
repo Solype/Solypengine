@@ -77,29 +77,29 @@ renderer::Color const kSky = renderer::Color::from_rgba8(14, 18, 30);
 void create_arena(ecs::registry &reg, bool loose_props)
 {
     auto &scene = reg.emplace_resource<ecs::Scene>();
-    std::string const file = BULLETHELL_SCENE_FILE;
     std::string error;
     bool loaded = false;
 
-    // Debug builds read the file itself: saving in the editor is enough to
-    // find it changed at the next launch or reload.
-    if (BULLETHELL_SCENE_FROM_FILE && !file.empty()) {
-        loaded = scene.load(file, error);
-        if (!loaded)
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // Stopped in the editor: the level as it was being edited, saved or not.
+    scene.path = BULLETHELL_SCENE_FILE;
+    loaded = scene.resume(reg);
+    // The file itself: saving in the editor is enough to find it changed at
+    // the next launch or reload.
+    if (!loaded && BULLETHELL_SCENE_FROM_FILE && !scene.path.empty()) {
+        loaded = scene.load(scene.path, error);
+        if (!loaded) {
             std::fprintf(stderr, "bullethell: scene %s: %s\nbullethell: using the one built in, saving is off\n",
-                file.c_str(), error.c_str());
-        else
-            scene.path = file;
-    }
-    if (!loaded) {
-        if (!scene.parse(bullethell::embedded_scenes::arena_json, error))
-            std::fprintf(stderr, "bullethell: built-in scene: %s\n", error.c_str());
-        // Not over a file that couldn't be read: it may only have a typo.
-        else if (!BULLETHELL_SCENE_FROM_FILE) {
-            scene.path = file;
-            scene.saved_note = "rebuild to play with it (Release)";
+                scene.path.c_str(), error.c_str());
+            // Not over a file that couldn't be read: it may only have a typo.
+            scene.path.clear();
         }
     }
+    if (!BULLETHELL_SCENE_FROM_FILE)
+        scene.saved_note = "rebuild to play with it";
+#endif
+    if (!loaded && !scene.parse(bullethell::embedded_scenes::arena_json, error))
+        std::fprintf(stderr, "bullethell: built-in scene: %s\n", error.c_str());
 
     auto const wanted = [loose_props](std::vector<std::string> const &components) {
         return loose_props || std::find(components.begin(), components.end(), "bullethell::Prop") == components.end();

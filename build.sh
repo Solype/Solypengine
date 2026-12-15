@@ -6,6 +6,23 @@
 # build), builds and runs only the headless tests.
 # Kept in separate build directories so switching back and forth never
 # needs a clean rebuild (see top-level CMakeLists.txt).
+# Editor: the engine opens in the editor, the game is played from it. -O2,
+# no ASan; scenes and shaders are read from the source tree, as in Debug.
+usage() {
+    cat <<EOF
+Usage: $0 [debug|release|editor|test]
+
+  debug    (default) -O0 and AddressSanitizer, in build/
+  release  -O3, without the editor: to ship, in build-release/
+  editor   opens in the editor, with a Play button; -O2, in build-editor/
+  test     builds and runs the headless tests, in build-tests/
+
+The first three give ./solypengine, to run from the repo root.
+Environment: JOBS, files compiled at once (default 4: each takes RAM).
+Example: JOBS=8 $0 editor
+EOF
+}
+
 mode="${1:-debug}"
 
 # How many files are compiled at once. Never a bare -j: make then starts
@@ -13,7 +30,12 @@ mode="${1:-debug}"
 # PC with 12 cores and 15 GB of RAM froze on it).
 jobs="${JOBS:-4}"
 
+options=()
 case "$mode" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
     debug)
         build_dir="build"
         build_type="Debug"
@@ -21,6 +43,13 @@ case "$mode" in
     release)
         build_dir="build-release"
         build_type="Release"
+        # Explicit: directories made before remember it on.
+        options=(-DSOLYPENGINE_EDITOR=OFF)
+        ;;
+    editor)
+        build_dir="build-editor"
+        build_type="RelWithDebInfo"
+        options=(-DSOLYPENGINE_EDITOR_BUILD=ON)
         ;;
     test)
         cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit 1
@@ -28,10 +57,10 @@ case "$mode" in
         exec ctest --test-dir build-tests --output-on-failure
         ;;
     *)
-        echo "Usage: $0 [debug|release|test]" >&2
+        usage >&2
         exit 1
         ;;
 esac
 
-cmake -B "$build_dir" -DCMAKE_BUILD_TYPE="$build_type"
+cmake -B "$build_dir" -DCMAKE_BUILD_TYPE="$build_type" "${options[@]}" || exit 1
 cmake --build "$build_dir" -j "$jobs"

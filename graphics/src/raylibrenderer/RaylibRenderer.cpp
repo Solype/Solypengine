@@ -958,6 +958,7 @@ void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
     }
 }
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
 void RaylibRenderer::draw_ui_overlay(UiOverlay const& overlay) const
 {
     if (overlay.draws.empty())
@@ -1019,15 +1020,18 @@ void RaylibRenderer::draw_ui_overlay(UiOverlay const& overlay) const
     rlSetTexture(0);
     rlEnableBackfaceCulling();
 }
+#endif
 
 void RaylibRenderer::close_window()
 {
     unload_all();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     if (_ui_atlas.id != 0) {
         UnloadTexture(_ui_atlas);
         _ui_atlas = Texture2D{};
         _ui_atlas_version = 0;
     }
+#endif
     if (_meshes_loaded) {
         UnloadMesh(_sphere_mesh);
         UnloadMesh(_cube_mesh);

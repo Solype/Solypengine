@@ -17,8 +17,9 @@ public:
     ImGuiBridge& operator=(ImGuiBridge const&) = delete;
 
     // `with_input` off: the interface is drawn but reacts to nothing (the
-    // game has the input).
-    void begin_frame(renderer::UiOverlay const& overlay, float dt, bool with_input);
+    // game has the input). `cursor_locked`: it has no position to speak
+    // of, the last one stays.
+    void begin_frame(renderer::UiOverlay const& overlay, float dt, bool with_input, bool cursor_locked);
     void end_frame(renderer::UiOverlay& overlay);
 
     // Forgets what is held: before not being fed for a while.

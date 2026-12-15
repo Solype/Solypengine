@@ -44,7 +44,11 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::Text3D,
         components3d::NotOccluding
     >,
-    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders, UiOverlay>
+    ecs::Resources<
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        UiOverlay,
+#endif
+        ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders>
 > {
 
 public:

@@ -56,9 +56,9 @@ void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
         *transform = *start;
         body->linear_velocity = glm::vec3{0.0f};
         body->angular_velocity = glm::vec3{0.0f};
-        // Settled where it was placed: no need to simulate it until
-        // something touches it.
-        body->asleep = true;
+        // Awake: what was placed in the air falls, the rest settles and
+        // goes to sleep by itself.
+        body->wake_up();
     }
 
     if (auto &health = sys_con.get<bullethell::Health>(_player)) {
@@ -177,6 +177,15 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
     auto keys = sys_con.resource<input::ButtonInput<input::KeyCode>>();
     if (!flow.is_valid() || !keys.is_valid())
         return;
+
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // Play, in the editor: the arena at once, not the main menu.
+    if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid() && state->start_level) {
+        state->start_level = false;
+        if (flow->phase == bullethell::Phase::Menu)
+            activate(sys_con, command, bullethell::MenuAction::Play);
+    }
+#endif
 
     bullethell::Phase const phase = flow->phase;
     bool const online = flow->online;

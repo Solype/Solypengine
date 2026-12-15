@@ -224,7 +224,10 @@ void Core::register_native_resources()
     _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<renderer::CameraView>();
     _reg.emplace_resource<renderer::SceneOccluders>();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     _reg.emplace_resource<renderer::UiOverlay>();
+    _reg.emplace_resource<ecs::SceneDraft>();
+#endif
     auto &state = _reg.emplace_resource<ecs::EngineState>();
     state.headless = _headless;
     state.arguments = _arguments;
@@ -582,10 +585,12 @@ void Core::run()
                 ++state->tick;
                 // Re-read every tick: a tick may pause or resume the game.
                 time_scale = state->effective_time_scale();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
                 if (state->frozen && state->frozen_steps > 0) {
                     --state->frozen_steps;
                     time_scale = state->time_scale;
                 }
+#endif
                 if (fixed_dt > 0.0f)
                     tick_dt = fixed_dt;
             }

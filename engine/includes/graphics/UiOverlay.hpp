@@ -1,8 +1,13 @@
 #pragma once
 
+// Only for tools: left out of Release builds, with all that uses it.
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+
+#include "graphics/CameraView.hpp"
 #include "input/InputEvents.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <optional>
 #include <vector>
 
 namespace renderer {
@@ -23,6 +28,9 @@ struct UiOverlay {
     // This frame's input, sent here whether or not it's captured (below).
     struct Input {
         glm::vec2 cursor{ 0.0f, 0.0f };
+        // Movement since last frame, which is all there is to go by while
+        // the cursor is locked.
+        glm::vec2 cursor_delta{ 0.0f, 0.0f };
         float wheel = 0.0f;
         std::vector<input::KeyEvent> keys;
         std::vector<input::MouseButtonEvent> buttons;
@@ -35,6 +43,15 @@ struct UiOverlay {
     // what it was holding is released. Applies from the next frame.
     bool capture_keyboard = false;
     bool capture_mouse = false;
+
+    // The world seen from here instead of from the game's camera, while
+    // set: a free camera. The renderer fills in the picture's size. Render
+    // targets keep their own cameras.
+    std::optional<CameraView> camera;
+    // Without the 2D drawn on the screen (HUD, menus, WorldAnchors).
+    bool hide_2d = false;
+    // Without the distance fog.
+    bool hide_fog = false;
 
     struct Vertex {
         glm::vec2 position;
@@ -72,3 +89,5 @@ struct UiOverlay {
 };
 
 }
+
+#endif
