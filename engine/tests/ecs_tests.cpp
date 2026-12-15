@@ -10,6 +10,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <stdexcept>
 #include <thread>
@@ -439,6 +440,84 @@ void test_scene_occluders()
     CHECK(!scene.raycast({ 0.0f, -300.0f, 20.0f }, { 0.0f, 0.0f, -1.0f }, 1000.0f), "hit past the floor's edge");
 }
 
+enum class Mood : std::uint8_t { Calm, Angry };
+
+struct Described {
+    float speed = 1.5f;
+    std::uint8_t lives = 3;
+    Mood mood = Mood::Calm;
+    glm::vec3 home{ 0.0f };
+    bool ready = false;
+
+    int hidden() const { return _hidden; }
+    void set_hidden(int value) { _hidden = value; }
+
+private:
+    int _hidden = 4;
+};
+
+struct NoDefault {
+    explicit NoDefault(int v) : value(v) {}
+    int value;
+};
+
+void test_component_descriptions()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    reg.register_component<NoDefault>();
+    reg.begin_owner("game");
+    reg.describe_component<Described>()
+        .field("speed", &Described::speed).range(0.0f, 10.0f).step(0.5f)
+        .field("lives", &Described::lives)
+        .enumeration("mood", &Described::mood, { "Calm", "Angry" })
+        .field("home", &Described::home)
+        .read_only("ready", &Described::ready)
+        .property("hidden", [](Described const& d) { return d.hidden(); },
+            [](Described& d, int v) { d.set_hidden(v); });
+    reg.end_owner();
+
+    auto infos = reg.component_infos();
+    CHECK(infos.size() == 3, "%zu infos", infos.size());
+    CHECK(!infos[0]->described && infos[0]->fields.empty(), "Position described by nobody");
+    CHECK(infos[0]->short_name() == "Position", "named %s", infos[0]->short_name().c_str());
+    CHECK(infos[1]->add == nullptr, "a type with no default constructor can be added");
+
+    ecs::ComponentInfo const& info = *infos[2];
+    CHECK(info.described && info.fields.size() == 6, "%zu fields", info.fields.size());
+    CHECK(info.fields[0].max == 10.0f && info.fields[0].step == 0.5f, "range or step lost");
+    CHECK(info.fields[2].labels.size() == 2, "enum labels lost");
+    CHECK(!info.fields[4].set, "a read-only field can be set");
+
+    ecs::entity const e = reg.create_entity();
+    CHECK(info.find(reg, e) == nullptr, "found on an entity without it");
+    info.add(reg, e);
+    void *component = info.find(reg, e);
+    CHECK(component != nullptr, "add did nothing");
+    CHECK(std::get<float>(info.fields[0].get(component)) == 1.5f, "wrong float");
+    CHECK(std::get<std::int64_t>(info.fields[5].get(component)) == 4, "wrong property");
+
+    info.fields[0].set(component, 7.0f);
+    info.fields[1].set(component, std::int64_t{ 300 });
+    info.fields[2].set(component, std::int64_t{ 1 });
+    info.fields[3].set(component, glm::vec3{ 1.0f, 2.0f, 3.0f });
+    info.fields[5].set(component, std::int64_t{ -9 });
+    Described const& value = *reg.get_components<Described>()[e];
+    CHECK(value.speed == 7.0f, "float not set");
+    CHECK(value.lives == 255, "300 in a byte gave %d", value.lives);
+    CHECK(value.mood == Mood::Angry, "enum not set");
+    CHECK(value.home.z == 3.0f, "vector not set");
+    CHECK(value.hidden() == -9, "property not set");
+
+    info.remove(reg, e);
+    CHECK(info.find(reg, e) == nullptr, "remove did nothing");
+    CHECK(reg.entity_id_limit() == 1, "id limit %zu", reg.entity_id_limit());
+
+    // Its functions are the owner's code: gone with it.
+    reg.unload_owner("game");
+    CHECK(reg.component_infos().size() == 2, "description outlived its owner");
+}
+
 }
 
 int main()
@@ -459,6 +538,7 @@ int main()
         { "commands flush per tick", test_commands_flush_per_tick },
         { "unload owner", test_unload_owner },
         { "unload features", test_unload_features },
+        { "component descriptions", test_component_descriptions },
         { "scene occluders", test_scene_occluders },
     };
     for (auto const& test : tests) {

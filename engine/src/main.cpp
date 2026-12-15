@@ -3,7 +3,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <thread>
+#include <vector>
 
 void rndm_task()
 {
@@ -31,9 +33,22 @@ int main(int ac, char **av, char **env)
     // (needed when stdin is not a console), e.g. --renderer=graphics.
     // The whole command line also goes to the plugins (EngineState::
     // arguments): --server, --connect=host and the network plugin's others.
-    Core app(params.has_flag("--headless"),
-        params.get_option("--renderer"),
-        params.get_option("--game"),
-        params.arguments());
+    std::string renderer = params.get_option("--renderer");
+    std::vector<std::string> arguments = params.arguments();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // --editor: opens in the editor plugin instead of in the game, with the
+    // renderer that can draw it unless told otherwise. `./build.sh editor`
+    // makes an engine that always does.
+    bool editor = params.has_flag("--editor");
+#ifdef SOLYPENGINE_EDITOR_BUILD
+    if (!editor)
+        arguments.push_back("--editor");
+    editor = true;
+#endif
+    if (editor && renderer.empty())
+        renderer = "graphics";
+#endif
+
+    Core app(params.has_flag("--headless"), renderer, params.get_option("--game"), arguments);
     app.run();
 }

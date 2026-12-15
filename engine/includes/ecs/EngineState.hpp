@@ -42,6 +42,33 @@ struct EngineState {
     // (UI animation, FPS counters) read unscaled_delta_time instead.
     float time_scale = 1.0f;
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // --- The editor's: left out of Release builds ---
+    // A tool's own pause (the editor's), on top of the game's: every dt is
+    // 0 whatever time_scale says, which the game keeps writing as it
+    // likes. Games leave both alone.
+    bool frozen = false;
+    // Ticks to let through while frozen, at the game's own time_scale: one
+    // by one, to watch a simulation step. Core counts it down.
+    int frozen_steps = 0;
+
+    // A tool wants the level played now (the editor's Play): a game goes
+    // straight into it, past its menus. Set by the tool, put back to false
+    // by the game once done; one without menus can ignore it.
+    bool start_level = false;
+#endif
+
+    // The time scale that applies now, `frozen` included (frozen_steps
+    // aside: that's for the next ticks only).
+    float effective_time_scale() const
+    {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        if (frozen)
+            return 0.0f;
+#endif
+        return time_scale;
+    }
+
     // This frame's real elapsed time in seconds, before time_scale.
     // Written by Core before any system runs. Per frame, not per tick: a
     // Game system sees the same value on every tick of a frame.
@@ -53,6 +80,11 @@ struct EngineState {
     // with dt = fixed_delta_time * time_scale. 0 = the old variable step:
     // exactly one tick per frame, with the frame's own dt.
     float fixed_delta_time = 1.0f / 60.0f;
+
+    // Frames drawn per second, at most: Core sleeps off what is left of
+    // each one. 0 = no limit. Doesn't change the tick rate, and headless
+    // ignores it (it runs at the tick rate already).
+    float max_fps = 120.0f;
 
     // Ticks run since startup. Core increments it before each tick, so
     // during a tick it is that tick's number (the first one is 1).
