@@ -8,6 +8,11 @@
 # needs a clean rebuild (see top-level CMakeLists.txt).
 mode="${1:-debug}"
 
+# How many files are compiled at once. Never a bare -j: make then starts
+# them all together, and each compiler takes up to several hundred MB (a
+# PC with 12 cores and 15 GB of RAM froze on it).
+jobs="${JOBS:-4}"
+
 case "$mode" in
     debug)
         build_dir="build"
@@ -19,7 +24,7 @@ case "$mode" in
         ;;
     test)
         cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit 1
-        cmake --build build-tests -j --target physics3d_tests ecs_tests network_tests render_tests || exit 1
+        cmake --build build-tests -j "$jobs" --target physics3d_tests ecs_tests network_tests render_tests || exit 1
         exec ctest --test-dir build-tests --output-on-failure
         ;;
     *)
@@ -29,4 +34,4 @@ case "$mode" in
 esac
 
 cmake -B "$build_dir" -DCMAKE_BUILD_TYPE="$build_type"
-cmake --build "$build_dir" -j
+cmake --build "$build_dir" -j "$jobs"

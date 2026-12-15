@@ -25,6 +25,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem Files compiled at once. Never a bare -j: make then starts them all
+rem together, which fills the RAM.
+if "%JOBS%"=="" set JOBS=4
+
 set mode=%1
 if "%mode%"=="" set mode=debug
 
@@ -36,7 +40,7 @@ if "%mode%"=="debug" (
     set build_type=Release
 ) else if "%mode%"=="test" (
     cmake -B build-tests -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit /b 1
-    cmake --build build-tests -j --target physics3d_tests ecs_tests network_tests render_tests || exit /b 1
+    cmake --build build-tests -j %JOBS% --target physics3d_tests ecs_tests network_tests render_tests || exit /b 1
     ctest --test-dir build-tests --output-on-failure
     exit /b
 ) else (
@@ -45,4 +49,4 @@ if "%mode%"=="debug" (
 )
 
 cmake -B %build_dir% -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=%build_type% || exit /b 1
-cmake --build %build_dir% -j
+cmake --build %build_dir% -j %JOBS%
