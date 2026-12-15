@@ -8,6 +8,7 @@
 #include "physics/CollisionEvent.hpp"
 #include "physics/CollisionStats.hpp"
 #include "physics/Contact3DEvent.hpp"
+#include "physics/Descriptions.hpp"
 #include "physics/LandedEvent.hpp"
 #include "physics/PhysicsWorld3D.hpp"
 #include "spatialgrid/SpatialGrid.hpp"
@@ -32,6 +33,7 @@ struct PhysicsPlugin : PluginInterface {
         reg.register_component<physics::Airborne>();
         reg.register_component<physics::Collider3D>();
         reg.register_component<physics::RigidBody3D>();
+        physics::describe_components(reg);
 
         // Shared broad-phase spatial index: MovementSystem rebuilds it every
         // frame, CollisionSystem (and anything else that declares it) can

@@ -60,3 +60,4 @@ set_target_properties(ascii PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/renderers
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/renderers
 )
+solypengine_claim_output(ascii)

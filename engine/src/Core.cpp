@@ -1,6 +1,8 @@
 #include "Core.hpp"
 #include "components/AudioSource.hpp"
 #include "components/MusicSource.hpp"
+#include "components/Name.hpp"
+#include "components/NativeDescriptions.hpp"
 #include "graphics/AssetStore.hpp"
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
@@ -19,6 +21,7 @@
 #include "graphics/CameraView.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
+#include "graphics/UiOverlay.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
@@ -26,6 +29,7 @@
 #include "input/MouseButton.hpp"
 #include "input/InputBindings.hpp"
 #include "input/PlayerInput.hpp"
+#include "scene/Scene.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -209,6 +213,9 @@ void Core::register_native_components()
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
+    _reg.register_component<ecs::Name>();
+    _reg.register_component<ecs::SceneObject>();
+    describe_native_components(_reg);
 }
 
 void Core::register_native_resources()
@@ -217,6 +224,10 @@ void Core::register_native_resources()
     _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<renderer::CameraView>();
     _reg.emplace_resource<renderer::SceneOccluders>();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    _reg.emplace_resource<renderer::UiOverlay>();
+    _reg.emplace_resource<ecs::SceneDraft>();
+#endif
     auto &state = _reg.emplace_resource<ecs::EngineState>();
     state.headless = _headless;
     state.arguments = _arguments;
@@ -529,6 +540,8 @@ void Core::run()
     GameTime time;
     // Real time not simulated yet, in seconds.
     float accumulator = 0.0f;
+    // When the next frame may start, see EngineState::max_fps.
+    auto next_frame = std::chrono::steady_clock::now();
 
     _reg.systems().build_dependencies();
     _reg.run_startup_systems();
@@ -545,7 +558,7 @@ void Core::run()
             if (g_interrupted)
                 state->should_stop = true;
             state->unscaled_delta_time = dt;
-            time_scale = state->time_scale;
+            time_scale = state->effective_time_scale();
             fixed_dt = state->fixed_delta_time;
         }
 
@@ -571,7 +584,13 @@ void Core::run()
                 auto state = _reg.resource<ecs::EngineState>();
                 ++state->tick;
                 // Re-read every tick: a tick may pause or resume the game.
-                time_scale = state->time_scale;
+                time_scale = state->effective_time_scale();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+                if (state->frozen && state->frozen_steps > 0) {
+                    --state->frozen_steps;
+                    time_scale = state->time_scale;
+                }
+#endif
                 if (fixed_dt > 0.0f)
                     tick_dt = fixed_dt;
             }
@@ -581,15 +600,27 @@ void Core::run()
         {
             auto state = _reg.resource<ecs::EngineState>();
             state->tick_alpha = fixed_dt > 0.0f ? accumulator / fixed_dt : 0.0f;
-            time_scale = state->time_scale;
+            time_scale = state->effective_time_scale();
         }
         _reg.run_update_systems(dt * time_scale);
         _reg.run_graphics_systems(dt * time_scale);
         // No system running: plugins and the game can come and go.
         process_library_requests();
 
-        // Nothing to draw, so nothing to do until the next tick is due
-        // (a window would wait on vsync instead).
+        // Counted from when this frame was due rather than from now: one
+        // sleeping a bit too long is made up for by the next. A frame that
+        // is late for real starts the count over, with no burst after it.
+        if (float const max_fps = _reg.resource<ecs::EngineState>()->max_fps; !_headless && max_fps > 0.0f) {
+            next_frame += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(1.0 / max_fps));
+            auto const now = std::chrono::steady_clock::now();
+            if (next_frame > now)
+                std::this_thread::sleep_until(next_frame);
+            else
+                next_frame = now;
+        }
+
+        // Nothing to draw, so nothing to do until the next tick is due.
         if (_headless && fixed_dt > 0.0f && fixed_dt > accumulator)
             std::this_thread::sleep_for(std::chrono::duration<float>(fixed_dt - accumulator));
     }

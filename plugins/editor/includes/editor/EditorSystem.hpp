@@ -1,0 +1,99 @@
+#pragma once
+
+#include "ecs/BaseSystem.hpp"
+#include "ecs/Registry.hpp"
+#include "editor/EntityList.hpp"
+#include "editor/ImGuiBridge.hpp"
+#include "editor/Inspector.hpp"
+#include "editor/Viewport.hpp"
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace editor {
+
+// The editor, made to feel like Unreal's. Two ways in:
+// - standalone (--editor, `./build.sh editor`): it's what opens, on the
+//   level, nothing running. Play starts the game from it.
+// - otherwise over the running game: F1 opens and closes it, F2 goes
+//   between the game and the editor.
+//
+// Nothing playing, the level is edited: the simulation is frozen, the
+// world seen through a free camera (Viewport), the keyboard and the mouse
+// are the editor's. Playing, the game has them back, until ejected from
+// (F8). Stop reloads the game: the level is as it was edited again,
+// whatever happened in it.
+//
+// Update category: alone on the main thread, after the ticks and before
+// the frame is drawn. That's what lets it go through the registry itself,
+// and touch component types it doesn't know, instead of declaring them.
+class EditorSystem : public ecs::BaseSystem<ecs::Components<>> {
+public:
+    explicit EditorSystem(ecs::registry& reg, bool standalone = false);
+    // Gives the game its input, cursor and time back.
+    ~EditorSystem() override;
+
+    ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
+    void execute(float dt, Accessor sys_con, ecs::Command& command) override;
+
+private:
+    enum class Session {
+        None,   // the level is being edited
+        Editor, // played from here
+        Game,   // the game was running, the editor opened over it
+    };
+    enum class Action { Play, Simulate, PauseOrResume, Step, Stop, EjectOrPossess };
+
+    void handle_shortcuts();
+    void open(Session session);
+    void close();
+    void act(Action action);
+    void start(bool possessed);
+    void stop();
+    // Into the game, or out of it with the free camera.
+    void possess(bool possessed);
+    // Tells the engine who has the input, the screen and the time, from
+    // the members below.
+    void apply_mode();
+    // What ImGui is told of the input, while the game has it.
+    void share_input(bool fed);
+    // The game is about to be reloaded, by Stop or by itself: what was
+    // being edited must come back with it.
+    void keep_scene_if_reloading();
+    void reselect();
+
+    void draw_menu_bar();
+    // Save, the Play controls in the middle, what is going on.
+    void draw_toolbar();
+    void save_scene();
+    void draw_dock_space();
+    // The top left corner of what the panels leave free.
+    glm::vec2 viewport_corner() const;
+
+    ecs::registry& _reg;
+    bool const _standalone;
+    // Made when first opened: a game played without it pays nothing.
+    std::unique_ptr<ImGuiBridge> _imgui;
+    EntityList _entities;
+    Inspector _inspector;
+    Viewport _viewport;
+
+    bool _started = false; // standalone: opened by itself, once
+    bool _open = false;
+    Session _session = Session::None;
+    bool _possessed = false;  // the game has the camera and the input
+    bool _mouse_free = false; // possessed, but the input is the editor's for now
+    bool _paused = false;
+    bool _fed = true; // ImGui had the input last frame
+    bool _shift = false;
+    bool _alt = false;
+    std::optional<Action> _asked; // while drawing
+
+    std::optional<ecs::entity> _selected;
+    std::optional<std::uint32_t> _selected_object; // across a reload
+    std::string _save_error;
+    bool _saved = false;
+};
+
+}

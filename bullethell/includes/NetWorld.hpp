@@ -8,6 +8,7 @@
 #include "Prop.hpp"
 #include "Stats.hpp"
 #include "components/GlobalTransform.hpp"
+#include "components/Name.hpp"
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
 #include "ecs/BaseSystem.hpp"
@@ -84,18 +85,23 @@ private:
 };
 
 // Every frame, everywhere: the sun and the fill light follow
-// ArenaControls::night (switched by the terminal, or by the server).
+// ArenaControls::night (switched by the terminal, or by the server). They
+// are the scene's lights named kSunName and kAmbientName. Touched only when
+// the night falls or ends: the day's intensities are the scene's own.
+inline constexpr char const *kSunName = "Sun";
+inline constexpr char const *kAmbientName = "Ambient light";
+
 class NightLightSystem : public ecs::BaseSystem<
-    ecs::Components<components3d::Light>,
+    ecs::Components<components3d::Light, ecs::Name>,
     ecs::Resources<ArenaControls>
 > {
 public:
-    NightLightSystem(ecs::entity sun, ecs::entity ambient);
     void execute(float dt, Accessor sys, ecs::Command& command) override;
 
 private:
-    ecs::entity _sun;
-    ecs::entity _ambient;
+    bool _night = false;
+    // By entity, while it's night.
+    std::unordered_map<std::size_t, float> _day_intensity;
 };
 
 // Server, every tick: carries out the terminal entries clients used —

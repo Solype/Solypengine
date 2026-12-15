@@ -2,11 +2,13 @@
 
 #include "graphics/IRenderer.hpp"
 #include "graphics/AssetStore.hpp"
+#include "graphics/UiOverlay.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
 #include "ecs/ISystem.hpp"
 #include <raylib.h>
+#include <cstdint>
 #include <unordered_map>
 #include <memory>
 #include <vector>
@@ -45,6 +47,11 @@ public:
     void init_window(int width, int height, const std::string& title) const;
     void set_cursor_mode(WindowInfo::CursorMode mode) const;
     void set_close_on_escape(bool enabled) const;
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // A tool's interface, over the finished frame (see UiOverlay). Between
+    // BeginDrawing and EndDrawing, outside of any 2D/3D mode.
+    void draw_ui_overlay(UiOverlay const& overlay) const;
+#endif
     // Releases every loaded asset (while the GL context and audio device
     // still exist — unloading GPU resources after CloseWindow() would talk
     // to a dead context), then closes the audio device and the window.
@@ -217,6 +224,12 @@ private:
     mutable bool _meshes_loaded = false;
 
     mutable ShaderLibrary _library;
+
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // UiOverlay::atlas as uploaded, and which version of it.
+    mutable Texture2D _ui_atlas{};
+    mutable std::uint64_t _ui_atlas_version = 0;
+#endif
 
     mutable RenderTexture2D _shadow_target{};
     mutable Matrix _light_view_projection{};

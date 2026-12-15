@@ -30,6 +30,15 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(asio)
 
+# JSON, header-only, for the scene files (engine/src/scene). A release
+# archive with its headers alone: the git repository is far heavier.
+FetchContent_Declare(
+    json
+    URL      https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+)
+FetchContent_MakeAvailable(json)
+
 
 
 project(MyEngine
@@ -48,7 +57,7 @@ project(MyEngine
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif()
-set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release")
+set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "RelWithDebInfo")
 
 # AddressSanitizer flags for the engine and its tests, Debug only. Not on
 # Windows: MinGW's GCC ships no ASan runtime.
@@ -86,6 +95,42 @@ option(SOLYPENGINE_GRAPHICS "Build the raylib renderer plugin" ON)
 # The terminal renderer (ncurses, no raylib): independent of the option
 # above, so a build without raylib can still play in a terminal.
 option(SOLYPENGINE_ASCII "Build the ASCII terminal renderer plugin" ON)
+# The editor: its plugin (plugins/editor, F1), which needs the raylib
+# renderer, and everything there is for it in the engine, the renderer and
+# the games (SOLYPENGINE_EDITOR_TOOLS). Nothing of it is left in Release: a
+# build to ship.
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(editor_default OFF)
+else()
+    set(editor_default ON)
+endif()
+option(SOLYPENGINE_EDITOR "Build the editor" ${editor_default})
+if(SOLYPENGINE_EDITOR)
+    add_compile_definitions(SOLYPENGINE_EDITOR_TOOLS)
+endif()
+
+# `./build.sh editor`: the engine opens in the editor instead of in the
+# game, and everything made to be edited (scenes, shaders) is read from the
+# source tree, as in Debug.
+option(SOLYPENGINE_EDITOR_BUILD "Start in the editor" OFF)
+if(SOLYPENGINE_EDITOR_BUILD AND NOT (SOLYPENGINE_GRAPHICS AND SOLYPENGINE_EDITOR))
+    message(FATAL_ERROR "SOLYPENGINE_EDITOR_BUILD needs SOLYPENGINE_GRAPHICS and SOLYPENGINE_EDITOR")
+endif()
+set(SOLYPENGINE_READ_SOURCES $<OR:$<CONFIG:Debug>,$<BOOL:${SOLYPENGINE_EDITOR_BUILD}>>)
+
+# solypengine_claim_output(<target>): for what is built into the source tree
+# (the engine, games, plugins, renderers), the same files whatever the build
+# directory. Switching from one build to another links them again.
+function(solypengine_claim_output target)
+    add_custom_target(${target}_claim
+        COMMAND ${CMAKE_COMMAND}
+            "-DOUTPUT=$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_NAME:${target}>"
+            "-DSTAMP=${CMAKE_SOURCE_DIR}/.built-by/${target}"
+            "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+            -P ${CMAKE_SOURCE_DIR}/cmake/ClaimOutput.cmake
+        VERBATIM)
+    add_dependencies(${target} ${target}_claim)
+endfunction()
 
 # Before the games: defines solypengine_add_plugin, and games may link
 # against plugins.

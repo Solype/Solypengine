@@ -48,12 +48,13 @@ set_target_properties(graphics PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/renderers
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/renderers
 )
+solypengine_claim_output(graphics)
 
 # --- Shaders ---
 # graphics/shaders/ is the one source of truth. From it:
 # - a copy ships next to the renderer (./renderers/shaders), which Release
 #   builds load at startup;
-# - Debug builds load the source files themselves, so editing one is
+# - Debug and editor builds load the source files themselves, so editing one is
 #   picked up live by the renderer's hot reload;
 # - a generated header embeds them too, as the fallback when the files are
 #   missing or fail to compile — the renderer never ends up without one.
@@ -83,5 +84,5 @@ file(CONFIGURE OUTPUT ${GRAPHICS_GENERATED_DIR}/EmbeddedShaders.hpp CONTENT "${E
 
 target_include_directories(graphics PRIVATE ${GRAPHICS_GENERATED_DIR})
 target_compile_definitions(graphics PRIVATE
-    SOLYPENGINE_SHADER_DIR="$<IF:$<CONFIG:Debug>,${CMAKE_CURRENT_SOURCE_DIR}/shaders,./renderers/shaders>"
+    SOLYPENGINE_SHADER_DIR="$<IF:${SOLYPENGINE_READ_SOURCES},${CMAKE_CURRENT_SOURCE_DIR}/shaders,./renderers/shaders>"
 )

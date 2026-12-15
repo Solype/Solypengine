@@ -5,7 +5,9 @@
 #include "Controls.hpp"
 #include "CameraFollowSystem.hpp"
 #include "DebugOverlaySystem.hpp"
+#include "Descriptions.hpp"
 #include "DiegeticSystem.hpp"
+#include "EmbeddedScenes.hpp"
 #include "Enemy.hpp"
 #include "EnemyAISystem.hpp"
 #include "EnemyDeathSystem.hpp"
@@ -34,9 +36,11 @@
 #include "net/Network.hpp"
 #include "net/NetworkSystems.hpp"
 #include "net/Replication.hpp"
+#include "scene/Scene.hpp"
 #include "systems/PhysicsSystem3D.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -61,96 +65,47 @@ namespace {
 // horizon instead of stopping at a hard line.
 renderer::Color const kSky = renderer::Color::from_rgba8(14, 18, 30);
 
-// Something to play around: a pyramid of crates straight ahead of the
-// start, a few loose crates and balls, and stone pillars to take cover
-// behind. Loose pieces start asleep (settled where they're put) and are
-// put back on every new run (bullethell::Prop). `loose_props`: false on a
-// client, whose crates and balls are the server's (see NetWorld.hpp).
-void create_scenery(ecs::registry &reg, renderer::AssetId feed, bool loose_props)
+// The floor, the sun and its fill light, and something to play around: a
+// pyramid of crates straight ahead of the start (its top one shows the
+// security camera's feed), loose crates and balls, stone pillars to take
+// cover behind. All of it is scenes/arena.json, made to be changed in the
+// editor (F1); GameFlowSystem puts the loose pieces (bullethell::Prop)
+// back where it says on every new run.
+//
+// `loose_props`: false on a client, whose crates and balls are the
+// server's (see NetWorld.hpp).
+void create_arena(ecs::registry &reg, bool loose_props)
 {
-    renderer::Color const wood = renderer::Color::from_rgba8(150, 105, 62);
-    renderer::Color const stone = renderer::Color::from_rgba8(112, 118, 134);
-    renderer::Color const rubber = renderer::Color::from_rgba8(235, 120, 40);
+    auto &scene = reg.emplace_resource<ecs::Scene>();
+    std::string error;
+    bool loaded = false;
 
-    // Cuboid::size is (width, height, depth) in render axes: gameplay
-    // (x, z, y).
-    auto crate = [&](Vec3 position) {
-        constexpr float kHalf = 12.0f;
-        ecs::entity e = reg.create_entity();
-        reg.emplace_component<ecs::GlobalTransform>(e);
-        reg.emplace_component<ecs::Transform>(e).set_local_position(position);
-        reg.emplace_component<components3d::Cuboid>(e, glm::vec3{ 2 * kHalf }, wood, 0.2f);
-        auto &collider = reg.emplace_component<physics::Collider3D>(e, physics::Collider3D::box(glm::vec3{ kHalf }));
-        collider.offset = { 0.f, 0.f, kHalf };
-        collider.friction = 0.6f;
-        collider.channels = bullethell::channel::kScenery;
-        auto &body = reg.emplace_component<physics::RigidBody3D>(e);
-        body.mass = 2.f;
-        body.asleep = true;
-        reg.emplace_component<bullethell::Prop>(e, position);
-        reg.emplace_component<bullethell::PropLook>(e, bullethell::PropLook::Kind::Crate, 2 * kHalf);
-        return e;
-    };
-
-    auto ball = [&](Vec3 position, float radius) {
-        ecs::entity e = reg.create_entity();
-        reg.emplace_component<ecs::GlobalTransform>(e);
-        reg.emplace_component<ecs::Transform>(e).set_local_position(position);
-        reg.emplace_component<components3d::Sphere3D>(e, radius, rubber, 1.5f);
-        auto &collider = reg.emplace_component<physics::Collider3D>(e, physics::Collider3D::sphere(radius));
-        collider.offset = { 0.f, 0.f, radius };
-        collider.friction = 0.7f;
-        collider.restitution = 0.45f;
-        collider.channels = bullethell::channel::kScenery;
-        auto &body = reg.emplace_component<physics::RigidBody3D>(e);
-        body.mass = 1.5f;
-        body.asleep = true;
-        reg.emplace_component<bullethell::Prop>(e, position);
-        reg.emplace_component<bullethell::PropLook>(e, bullethell::PropLook::Kind::Ball, radius);
-    };
-
-    // No RigidBody3D: static, nothing moves them.
-    auto pillar = [&](Vec3 position) {
-        glm::vec3 const half{ 18.f, 18.f, 70.f };
-        ecs::entity e = reg.create_entity();
-        reg.emplace_component<ecs::GlobalTransform>(e);
-        reg.emplace_component<ecs::Transform>(e).set_local_position(position);
-        reg.emplace_component<components3d::Cuboid>(e, glm::vec3{ 2 * half.x, 2 * half.z, 2 * half.y }, stone, 0.3f);
-        auto &collider = reg.emplace_component<physics::Collider3D>(e, physics::Collider3D::box(half));
-        collider.offset = { 0.f, 0.f, half.z };
-        collider.channels = bullethell::channel::kScenery;
-    };
-
-    // 4-3-2-1 pyramid, 220 units ahead of the start (forward is -y).
-    constexpr float kSpacing = 25.f;
-    for (int layer = 0; loose_props && layer < 4; ++layer) {
-        for (int i = 0; i < 4 - layer; ++i) {
-            ecs::entity const e = crate({ (i - (3 - layer) * 0.5f) * kSpacing, -220.f, layer * 24.f });
-            // The top one is a crate TV: the security camera's feed
-            // (see DiegeticSystem) on all six faces.
-            if (layer == 3) {
-                reg.emplace_component<components3d::Material>(e).texture = feed;
-                reg.get_components<bullethell::PropLook>()[e]->kind = bullethell::PropLook::Kind::Screen;
-            }
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // Stopped in the editor: the level as it was being edited, saved or not.
+    scene.path = BULLETHELL_SCENE_FILE;
+    loaded = scene.resume(reg);
+    // The file itself: saving in the editor is enough to find it changed at
+    // the next launch or reload.
+    if (!loaded && BULLETHELL_SCENE_FROM_FILE && !scene.path.empty()) {
+        loaded = scene.load(scene.path, error);
+        if (!loaded) {
+            std::fprintf(stderr, "bullethell: scene %s: %s\nbullethell: using the one built in, saving is off\n",
+                scene.path.c_str(), error.c_str());
+            // Not over a file that couldn't be read: it may only have a typo.
+            scene.path.clear();
         }
     }
+    if (!BULLETHELL_SCENE_FROM_FILE)
+        scene.saved_note = "rebuild to play with it";
+#endif
+    if (!loaded && !scene.parse(bullethell::embedded_scenes::arena_json, error))
+        std::fprintf(stderr, "bullethell: built-in scene: %s\n", error.c_str());
 
-    if (loose_props) {
-        crate({ 150.f, -60.f, 0.f });
-        crate({ 176.f, -60.f, 0.f });
-        crate({ 163.f, -60.f, 24.f });
-        crate({ -170.f, 40.f, 0.f });
-        crate({ -60.f, 150.f, 0.f });
-
-        ball({ 90.f, 120.f, 0.f }, 14.f);
-        ball({ -130.f, -170.f, 0.f }, 10.f);
-        ball({ 240.f, -200.f, 0.f }, 18.f);
-    }
-
-    pillar({ -210.f, -110.f, 0.f });
-    pillar({ 230.f, 90.f, 0.f });
-    pillar({ -320.f, 290.f, 0.f });
-    pillar({ 330.f, -330.f, 0.f });
+    auto const wanted = [loose_props](std::vector<std::string> const &components) {
+        return loose_props || std::find(components.begin(), components.end(), "bullethell::Prop") == components.end();
+    };
+    for (std::string const &problem : scene.instantiate(reg, wanted))
+        std::fprintf(stderr, "bullethell: scene: %s\n", problem.c_str());
 }
 }
 
@@ -174,6 +129,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     reg.register_component<bullethell::PlayerAvatar>();
     reg.register_component<bullethell::AvatarDressed>();
     reg.register_component<bullethell::AvatarPart>();
+    bullethell::describe_components(reg);
     net::Mode mode = net::Mode::Offline;
     if (auto network = reg.resource<net::Network>(); network.is_valid())
         mode = network->mode();
@@ -281,27 +237,9 @@ void BulletHellGame::on_init(ecs::registry& reg)
         dissolve_shader = store->register_asset<assets::ShaderAsset>(std::string(), std::string(BULLETHELL_SHADER_DIR "/dissolve.fs"));
     }
 
-    // --- Scene: floor and lights ---
-    // An endless checkerboard floor: recentered under the camera every
-    // frame (Plane::infinite), tiles fixed in the world, so running in any
-    // direction never reaches an edge and the ground visibly scrolls by.
-    ecs::entity ground = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(ground);
-    reg.emplace_component<ecs::Transform>(ground);
-    auto &floor = reg.emplace_component<components3d::Plane>(ground);
-    floor.size = { 4000.f, 4000.f };
-    floor.color = renderer::Color::from_rgba8(58, 62, 74);
-    floor.checker_color = renderer::Color::from_rgba8(72, 77, 92);
-    floor.tile_size = 40.f;
-    floor.infinite = true;
-    // ...and physically endless too: a half-space everything stands on.
-    reg.emplace_component<physics::Collider3D>(ground, physics::Collider3D::plane()).channels
-        = bullethell::channel::kSolid | bullethell::channel::kDebris;
-
-    // Before the scenery: the pyramid's top crate shows its camera feed.
     DiegeticSystem::Entities const diegetic = DiegeticSystem::create_entities(reg);
     TerminalSystem::Entities const terminal = TerminalSystem::create_entities(reg);
-    create_scenery(reg, diegetic.feed, !client);
+    create_arena(reg, !client);
 
     // The run's scores and night, as the clients see them.
     if (mode == net::Mode::Server) {
@@ -309,21 +247,6 @@ void BulletHellGame::on_init(ecs::registry& reg)
         reg.emplace_component<bullethell::ArenaState>(arena);
         reg.emplace_component<net::Replicated>(arena);
     }
-
-    // Cool fill light so faces turned away from the sun aren't black...
-    ecs::entity ambient = reg.create_entity();
-    auto &ambient_light = reg.emplace_component<components3d::Light>(ambient);
-    ambient_light.type = components3d::Light::Type::Ambient;
-    ambient_light.color = renderer::Color::from_rgba8(140, 155, 200);
-    ambient_light.intensity = 0.45f;
-
-    // ...and a warm sun coming down at an angle.
-    ecs::entity sun = reg.create_entity();
-    auto &sun_light = reg.emplace_component<components3d::Light>(sun);
-    sun_light.type = components3d::Light::Type::Directional;
-    sun_light.color = renderer::Color::from_rgba8(255, 236, 205);
-    sun_light.intensity = 0.8f;
-    sun_light.direction = { 0.5f, 0.3f, -1.f };
 
     // A glow carried by the player — a point light parented to it, so the
     // floor and nearby robots light up cyan wherever it goes.
@@ -380,7 +303,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
     systems.add_system(std::make_unique<bullethell::AvatarVisualSystem>());
     systems.add_system(std::make_unique<DiegeticSystem>(diegetic));
     systems.add_system(std::make_unique<TerminalSystem>(terminal, player));
-    systems.add_system(std::make_unique<bullethell::NightLightSystem>(sun, ambient));
+    systems.add_system(std::make_unique<bullethell::NightLightSystem>());
     auto player_hit_id = systems.add_system(std::make_unique<PlayerHitSystem>());
 
     // The world is simulated solo and on the server; a client only draws

@@ -44,6 +44,11 @@ struct Body3D {
     std::uint32_t channels = 0xFFFFFFFFu;
     bool is_trigger = false;
 
+    // The dynamic body this one is fixed to (its id), if any: they don't
+    // collide with each other, nor do two bodies fixed to the same one.
+    static constexpr std::uint64_t kNobody = ~std::uint64_t{0};
+    std::uint64_t fixed_to = kNobody;
+
     bool can_sleep = true;
     bool asleep = false;
     float sleep_timer = 0.0f;

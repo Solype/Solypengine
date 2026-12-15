@@ -1,5 +1,7 @@
 #include "systems/PhysicsSystem3D.hpp"
 #include "ecs/Command.hpp"
+#include <algorithm>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -25,6 +27,88 @@ physics::Body3D::Type to_body_type(physics::RigidBody3D::Type type)
     return physics::Body3D::Type::Dynamic;
 }
 
+// How a matrix turns, its scale aside.
+Quat rotation_of(glm::mat4 const& matrix)
+{
+    glm::mat3 axes(matrix);
+    for (int i = 0; i < 3; ++i) {
+        float const length = glm::length(axes[i]);
+        if (length < 1.0e-6f)
+            return Quat{ 1.0f, 0.0f, 0.0f, 0.0f };
+        axes[i] /= length;
+    }
+    if (glm::determinant(axes) < 0.0f)
+        axes[0] = -axes[0];
+    return glm::normalize(glm::quat_cast(axes));
+}
+
+}
+
+std::optional<PhysicsSystem3D::Attachment> PhysicsSystem3D::attachment_of(ecs::entity entity, Accessor &sys_con)
+{
+    auto &transforms = sys_con.components<ecs::Transform>();
+    auto &globals = sys_con.components<ecs::GlobalTransform>();
+    auto &rigid_bodies = sys_con.components<physics::RigidBody3D>();
+    auto &colliders = sys_con.components<physics::Collider3D>();
+
+    // From the Transforms: this tick's GlobalTransforms aren't computed yet.
+    Attachment attachment;
+    // As many as there can be: no further, parents may loop.
+    while (attachment.depth <= static_cast<int>(globals.size())) {
+        if (!globals.contains(entity) || !globals[entity]->_parent)
+            break;
+        entity = *globals[entity]->_parent;
+        if (!sys_con.is_entity_valid(entity) || !transforms.contains(entity))
+            break;
+        attachment.parent = transforms[entity]->get_local_matrix() * attachment.parent;
+        ++attachment.depth;
+        if (!attachment.carrier && rigid_bodies.contains(entity) && colliders.contains(entity)
+            && rigid_bodies[entity]->type == physics::RigidBody3D::Type::Dynamic)
+            attachment.carrier = entity;
+    }
+    return attachment.depth > 0 ? std::optional(attachment) : std::nullopt;
+}
+
+void PhysicsSystem3D::write_back(physics::Body3D const& body, Link const& link, Accessor &sys_con)
+{
+    physics::RigidBody3D &rigid_body = *link.rigid_body;
+    ecs::Transform &transform = *link.transform;
+
+    rigid_body.linear_velocity = body.linear_velocity;
+    rigid_body.angular_velocity = body.angular_velocity;
+    rigid_body.asleep = body.asleep;
+    rigid_body.sleep_timer = body.sleep_timer;
+    rigid_body.grounded = body.grounded;
+
+    Quat rotation;
+    Vec3 position;
+    if (link.attachment == kNoBody) {
+        rotation = body.lock_rotation ? transform.get_local_rotation() : body.rotation;
+        position = body.position - rotation * link.collider->offset;
+    } else {
+        Attachment const& start = _attachments[link.attachment];
+        glm::mat4 parent = start.parent;
+        // Its own way: what its parent did this tick is taken back out.
+        if (body.is_dynamic())
+            if (auto const now = attachment_of(ecs::entity{ static_cast<std::size_t>(body.id) }, sys_con))
+                parent = now->parent;
+        // Nothing moved: not through matrices and back for nothing.
+        if (body.position == start.position && body.rotation == start.rotation && parent == start.parent)
+            return;
+        Quat const turned = body.lock_rotation ? start.rotation : body.rotation;
+        rotation = glm::normalize(glm::inverse(rotation_of(parent)) * turned);
+        position = Vec3(glm::inverse(parent) * glm::vec4(body.position - turned * link.collider->offset, 1.0f));
+        // Under a parent flattened to nothing.
+        if (!std::isfinite(glm::dot(position, position)))
+            return;
+    }
+
+    // Only when something actually changed: writing marks the Transform
+    // dirty, and a sleeping pile should cost TransformSystem nothing.
+    if (position != transform.get_local_position())
+        transform.set_local_position(position);
+    if (rotation != transform.get_local_rotation())
+        transform.set_local_rotation(rotation);
 }
 
 void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
@@ -41,6 +125,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
     // first time. A link left empty afterwards marks a body whose entity
     // (or its Collider3D) is gone.
     _links.assign(world.bodies.size(), Link{});
+    _attachments.clear();
     sparse_array<physics::RigidBody3D> &rigid_bodies = sys_con.components<physics::RigidBody3D>();
     for (auto [entity, transform, collider] : sys_con.query<ecs::Transform, physics::Collider3D>()) {
         std::size_t const id = static_cast<std::size_t>(entity);
@@ -63,10 +148,24 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
         body.channels = collider.channels;
         body.is_trigger = collider.is_trigger;
         body.rotation = transform.get_local_rotation();
-        body.position = transform.get_local_position() + body.rotation * collider.offset;
+        body.position = transform.get_local_position();
+        body.fixed_to = physics::Body3D::kNobody;
+        std::uint32_t attachment_index = kNoBody;
+        auto attachment = attachment_of(entity, sys_con);
+        if (attachment) {
+            body.rotation = glm::normalize(rotation_of(attachment->parent) * body.rotation);
+            body.position = Vec3(attachment->parent * glm::vec4(body.position, 1.0f));
+        }
+        body.position += body.rotation * collider.offset;
+        if (attachment) {
+            attachment->position = body.position;
+            attachment->rotation = body.rotation;
+            attachment_index = static_cast<std::uint32_t>(_attachments.size());
+            _attachments.push_back(*attachment);
+        }
 
         physics::RigidBody3D *rigid_body = rigid_bodies.contains(id) ? &*rigid_bodies[id] : nullptr;
-        _links[index] = { &transform, &collider, rigid_body };
+        _links[index] = { &transform, &collider, rigid_body, attachment_index };
         if (!rigid_body) {
             // Static. Also resets what a RigidBody3D removed since last
             // frame left behind.
@@ -110,32 +209,42 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
             _body_of[static_cast<std::size_t>(world.bodies[i].id)] = static_cast<std::uint32_t>(i);
     }
 
+    // What is fixed to a dynamic body moves with it during the step, and
+    // pushes the others accordingly.
+    for (std::size_t i = 0; i < world.bodies.size(); ++i) {
+        physics::Body3D &body = world.bodies[i];
+        if (_links[i].attachment == kNoBody || body.is_dynamic())
+            continue;
+        auto const& carrier = _attachments[_links[i].attachment].carrier;
+        if (!carrier)
+            continue;
+        physics::Body3D const& carrying = world.bodies[_body_of[static_cast<std::size_t>(*carrier)]];
+        body.fixed_to = carrying.id;
+        if (_links[i].rigid_body || carrying.asleep)
+            continue;
+        body.type = physics::Body3D::Type::Kinematic;
+        body.linear_velocity = carrying.linear_velocity
+            + glm::cross(carrying.angular_velocity, body.position - carrying.position);
+        body.angular_velocity = carrying.angular_velocity;
+    }
+
     world.step(dt);
 
+    _attached.clear();
     for (std::size_t i = 0; i < world.bodies.size(); ++i) {
-        physics::Body3D const& body = world.bodies[i];
-        Link const& link = _links[i];
-        if (body.type == physics::Body3D::Type::Static || !link.rigid_body)
+        if (world.bodies[i].type == physics::Body3D::Type::Static || !_links[i].rigid_body)
             continue;
-        physics::RigidBody3D &rigid_body = *link.rigid_body;
-        ecs::Transform &transform = *link.transform;
-
-        rigid_body.linear_velocity = body.linear_velocity;
-        rigid_body.angular_velocity = body.angular_velocity;
-        rigid_body.asleep = body.asleep;
-        rigid_body.sleep_timer = body.sleep_timer;
-        rigid_body.grounded = body.grounded;
-
-        // Only when something actually changed: writing marks the
-        // Transform dirty, and a sleeping pile should cost TransformSystem
-        // nothing.
-        Quat const rotation = body.lock_rotation ? transform.get_local_rotation() : body.rotation;
-        Vec3 const position = body.position - rotation * link.collider->offset;
-        if (position != transform.get_local_position())
-            transform.set_local_position(position);
-        if (rotation != transform.get_local_rotation())
-            transform.set_local_rotation(rotation);
+        if (_links[i].attachment == kNoBody)
+            write_back(world.bodies[i], _links[i], sys_con);
+        else
+            _attached.push_back(static_cast<std::uint32_t>(i));
     }
+    // Then those relative to a parent, once it is where it ends up.
+    std::sort(_attached.begin(), _attached.end(), [&](std::uint32_t a, std::uint32_t b) {
+        return _attachments[_links[a].attachment].depth < _attachments[_links[b].attachment].depth;
+    });
+    for (std::uint32_t const i : _attached)
+        write_back(world.bodies[i], _links[i], sys_con);
 
     if (auto contacts = sys_con.event<physics::Contact3DEvent>(); contacts.is_valid()) {
         std::vector<physics::Contact3DEvent> events;

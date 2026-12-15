@@ -41,6 +41,8 @@
 
 # Engine binary compiled at the project root (see engine/CMakeLists.txt)
 /solypengine
+# Which build directory each output comes from (cmake/ClaimOutput.cmake)
+/.built-by/
 
 # Build directories
 build/
@@ -87,3 +89,6 @@ Testing/
 
 # Claude Code settings and local state, never committed
 /.claude/
+
+# Where the editor's panels were left (Dear ImGui, see plugins/editor)
+/editor.ini
