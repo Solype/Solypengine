@@ -242,7 +242,7 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     if (auto window = sys_con.resource<WindowInfo>(); window.is_valid()) {
         width = static_cast<float>(std::max(window->width, 1));
         height = static_cast<float>(std::max(window->height, 1));
-        locked = window->cursor_mode == WindowInfo::CursorMode::Locked;
+        locked = window->effective_cursor_mode() == WindowInfo::CursorMode::Locked;
     }
     float const pixels_per_col = width / static_cast<float>(std::max(_terminal.cols(), 1));
     float const pixels_per_row = height / static_cast<float>(std::max(_terminal.rows(), 1));

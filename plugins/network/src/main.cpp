@@ -201,6 +201,9 @@ struct NetworkPlugin : PluginInterface {
         reg.register_component<net::Replicated>();
         reg.register_component<net::Owner>();
         reg.register_component<net::LocalAvatar>();
+        reg.describe_component<net::Replicated>().read_only("id", &net::Replicated::id);
+        reg.describe_component<net::Owner>().read_only("client", &net::Owner::client);
+        reg.describe_component<net::LocalAvatar>();
         reg.register_event<net::PeerEvent>();
         reg.register_event<net::Message>();
         reg.systems().add_system(std::make_unique<net::NetworkReceiveSystem>());

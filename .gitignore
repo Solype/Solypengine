@@ -87,3 +87,6 @@ Testing/
 
 # Claude Code settings and local state, never committed
 /.claude/
+
+# Where the editor's panels were left (Dear ImGui, see plugins/editor)
+/editor.ini

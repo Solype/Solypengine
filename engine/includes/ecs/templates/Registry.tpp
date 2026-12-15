@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <stdexcept>
 
 #include "../Registry.hpp"
@@ -22,9 +23,27 @@ sparse_array<Component> &ecs::registry::register_component()
             }
             array.erase(e);
         };
+        auto info = std::make_unique<ComponentInfo>(ComponentInfo{ .type = type, .name = detail::readable_type_name(type) });
+        info->find = [](registry &reg, entity const &e) -> void * {
+            auto &array = reg.get_components<Component>();
+            return array.contains(e) ? &*array[e] : nullptr;
+        };
+        if constexpr (std::is_default_constructible_v<Component>)
+            info->add = [](registry &reg, entity const &e) { reg.emplace_component<Component>(e); };
+        info->remove = [](registry &reg, entity const &e) { reg.remove_component<Component>(e); };
+        _component_infos.push_back(std::move(info));
         record_owned(&Owned::components, type, detail::type_id<Component>());
     }
     return std::any_cast<sparse_array<Component>&>(this->_components_arrays[type]);
+}
+
+template <class Component>
+ecs::ComponentDescription<Component> ecs::registry::describe_component()
+{
+    register_component<Component>();
+    auto const info = std::find_if(_component_infos.begin(), _component_infos.end(),
+        [](auto const &known) { return known->type == typeid(Component); });
+    return ComponentDescription<Component>(**info);
 }
 
 template <class Component>

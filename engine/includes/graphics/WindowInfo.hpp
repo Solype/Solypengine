@@ -1,6 +1,7 @@
 #pragma once
 
 #include "graphics/Color.hpp"
+#include <optional>
 #include <string>
 
 namespace renderer {
@@ -21,6 +22,13 @@ struct WindowInfo {
     // system at any time (e.g. Locked while playing, Visible on a pause
     // menu).
     CursorMode cursor_mode = CursorMode::Visible;
+
+    // Wins over cursor_mode while set: a tool (the editor) needing the
+    // pointer whatever the game asks for. Games leave it alone.
+    std::optional<CursorMode> cursor_override = std::nullopt;
+
+    // The one backends apply.
+    CursorMode effective_cursor_mode() const { return cursor_override.value_or(cursor_mode); }
 
     // Whether Escape closes the window (the backend's default). Games that
     // use Escape themselves (pause menu) turn it off. Applied once, at

@@ -958,9 +958,76 @@ void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
     }
 }
 
+void RaylibRenderer::draw_ui_overlay(UiOverlay const& overlay) const
+{
+    if (overlay.draws.empty())
+        return;
+
+    auto const& atlas = overlay.atlas;
+    if (atlas.version != _ui_atlas_version
+        && atlas.pixels.size() == static_cast<std::size_t>(atlas.width) * static_cast<std::size_t>(atlas.height) * 4) {
+        if (_ui_atlas.id != 0)
+            UnloadTexture(_ui_atlas);
+        Image const image{
+            .data = const_cast<std::uint8_t *>(atlas.pixels.data()), // only read
+            .width = atlas.width,
+            .height = atlas.height,
+            .mipmaps = 1,
+            .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+        };
+        _ui_atlas = LoadTextureFromImage(image);
+        SetTextureFilter(_ui_atlas, TEXTURE_FILTER_BILINEAR);
+        _ui_atlas_version = atlas.version;
+    }
+    if (_ui_atlas.id == 0)
+        return;
+
+    // Its triangles wind both ways.
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    for (UiOverlay::Draw const& draw : overlay.draws) {
+        int const left = static_cast<int>(std::max(draw.clip.x, 0.0f));
+        int const top = static_cast<int>(std::max(draw.clip.y, 0.0f));
+        int const width = static_cast<int>(draw.clip.z) - left;
+        int const height = static_cast<int>(draw.clip.w) - top;
+        if (width <= 0 || height <= 0)
+            continue;
+
+        BeginScissorMode(left, top, width, height);
+        auto begin = [&] {
+            rlBegin(RL_TRIANGLES);
+            rlSetTexture(_ui_atlas.id);
+        };
+        begin();
+        for (std::uint32_t i = 0; i + 2 < draw.index_count; i += 3) {
+            // A full batch is drawn, and what was begun with it.
+            if (rlCheckRenderBatchLimit(3))
+                begin();
+            for (std::uint32_t corner = 0; corner < 3; ++corner) {
+                auto const& vertex = overlay.vertices[overlay.indices[draw.first_index + i + corner]];
+                rlColor4ub(static_cast<unsigned char>(vertex.rgba & 0xFF),
+                    static_cast<unsigned char>((vertex.rgba >> 8) & 0xFF),
+                    static_cast<unsigned char>((vertex.rgba >> 16) & 0xFF),
+                    static_cast<unsigned char>(vertex.rgba >> 24));
+                rlTexCoord2f(vertex.uv.x, vertex.uv.y);
+                rlVertex2f(vertex.position.x, vertex.position.y);
+            }
+        }
+        rlEnd();
+        EndScissorMode();
+    }
+    rlSetTexture(0);
+    rlEnableBackfaceCulling();
+}
+
 void RaylibRenderer::close_window()
 {
     unload_all();
+    if (_ui_atlas.id != 0) {
+        UnloadTexture(_ui_atlas);
+        _ui_atlas = Texture2D{};
+        _ui_atlas_version = 0;
+    }
     if (_meshes_loaded) {
         UnloadMesh(_sphere_mesh);
         UnloadMesh(_cube_mesh);

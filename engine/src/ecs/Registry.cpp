@@ -208,6 +208,7 @@ std::vector<ecs::ISystem const*> ecs::registry::remove_component_type(std::type_
     set_slot(_component_slots, slot, nullptr);
     _destructors.erase(type);
     _components_arrays.erase(type);
+    std::erase_if(_component_infos, [&](auto const& info) { return info->type == type; });
     // Nobody's anymore: if it's registered again, it's the new owner's.
     for (auto& [owner, owned] : _owned)
         std::erase_if(owned.components, [&](OwnedType const& t) { return t.type == type; });
@@ -244,6 +245,20 @@ void ecs::registry::run_shutdown_systems()
 std::size_t ecs::registry::alive_entity_count() const
 {
     return this->_total_entity_count - this->_unused_entities.size();
+}
+
+std::size_t ecs::registry::entity_id_limit() const
+{
+    return this->_total_entity_count;
+}
+
+std::vector<ecs::ComponentInfo const *> ecs::registry::component_infos() const
+{
+    std::vector<ComponentInfo const *> infos;
+    infos.reserve(_component_infos.size());
+    for (auto const& info : _component_infos)
+        infos.push_back(info.get());
+    return infos;
 }
 
 bool ecs::registry::is_entity_valid(ecs::entity const &e) const

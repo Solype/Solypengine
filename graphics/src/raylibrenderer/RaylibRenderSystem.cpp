@@ -165,9 +165,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     auto window_info = sys_con.resource<WindowInfo>();
     ::Color const clear_color = window_info.is_valid() ? to_raylib_color(window_info->clear_color) : ::BLACK;
 
-    if (window_info.is_valid() && _applied_cursor_mode != window_info->cursor_mode) {
-        _renderer.set_cursor_mode(window_info->cursor_mode);
-        _applied_cursor_mode = window_info->cursor_mode;
+    if (window_info.is_valid() && _applied_cursor_mode != window_info->effective_cursor_mode()) {
+        _applied_cursor_mode = window_info->effective_cursor_mode();
+        _renderer.set_cursor_mode(*_applied_cursor_mode);
     }
 
     // --- 2D camera ---
@@ -1095,6 +1095,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // A Camera2D only drives a 2D world when no 3D camera took over.
     bool const world_2d = has_active_camera && !screen_view.active;
     draw_2d(0, screen_view.active ? &screen_view : nullptr, world_2d ? &camera : nullptr);
+
+    if (auto overlay = sys_con.resource<UiOverlay>(); overlay.is_valid())
+        _renderer.draw_ui_overlay(*overlay.operator->().operator->());
 
     EndDrawing();
 
