@@ -529,6 +529,9 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
             return;
         if (!bodies[i].is_moving() && !bodies[j].is_moving())
             return;
+        if (bodies[i].fixed_to == bodies[j].id || bodies[j].fixed_to == bodies[i].id
+            || (bodies[i].fixed_to != Body3D::kNobody && bodies[i].fixed_to == bodies[j].fixed_to))
+            return;
         ++stats.candidate_pairs;
 
         if (shape_rank(bodies[i]) > shape_rank(bodies[j])
