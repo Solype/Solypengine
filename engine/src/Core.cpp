@@ -1,6 +1,8 @@
 #include "Core.hpp"
 #include "components/AudioSource.hpp"
 #include "components/MusicSource.hpp"
+#include "components/Name.hpp"
+#include "components/NativeDescriptions.hpp"
 #include "graphics/AssetStore.hpp"
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
@@ -19,6 +21,7 @@
 #include "graphics/CameraView.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
+#include "graphics/UiOverlay.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
@@ -209,6 +212,8 @@ void Core::register_native_components()
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
+    _reg.register_component<ecs::Name>();
+    describe_native_components(_reg);
 }
 
 void Core::register_native_resources()
@@ -217,6 +222,7 @@ void Core::register_native_resources()
     _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<renderer::CameraView>();
     _reg.emplace_resource<renderer::SceneOccluders>();
+    _reg.emplace_resource<renderer::UiOverlay>();
     auto &state = _reg.emplace_resource<ecs::EngineState>();
     state.headless = _headless;
     state.arguments = _arguments;
@@ -545,7 +551,7 @@ void Core::run()
             if (g_interrupted)
                 state->should_stop = true;
             state->unscaled_delta_time = dt;
-            time_scale = state->time_scale;
+            time_scale = state->effective_time_scale();
             fixed_dt = state->fixed_delta_time;
         }
 
@@ -571,7 +577,11 @@ void Core::run()
                 auto state = _reg.resource<ecs::EngineState>();
                 ++state->tick;
                 // Re-read every tick: a tick may pause or resume the game.
-                time_scale = state->time_scale;
+                time_scale = state->effective_time_scale();
+                if (state->frozen && state->frozen_steps > 0) {
+                    --state->frozen_steps;
+                    time_scale = state->time_scale;
+                }
                 if (fixed_dt > 0.0f)
                     tick_dt = fixed_dt;
             }
@@ -581,7 +591,7 @@ void Core::run()
         {
             auto state = _reg.resource<ecs::EngineState>();
             state->tick_alpha = fixed_dt > 0.0f ? accumulator / fixed_dt : 0.0f;
-            time_scale = state->time_scale;
+            time_scale = state->effective_time_scale();
         }
         _reg.run_update_systems(dt * time_scale);
         _reg.run_graphics_systems(dt * time_scale);

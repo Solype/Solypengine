@@ -86,6 +86,9 @@ option(SOLYPENGINE_GRAPHICS "Build the raylib renderer plugin" ON)
 # The terminal renderer (ncurses, no raylib): independent of the option
 # above, so a build without raylib can still play in a terminal.
 option(SOLYPENGINE_ASCII "Build the ASCII terminal renderer plugin" ON)
+# The in-game editor plugin (plugins/editor, F1). Needs the raylib renderer:
+# not built without it.
+option(SOLYPENGINE_EDITOR "Build the editor plugin" ON)
 
 # Before the games: defines solypengine_add_plugin, and games may link
 # against plugins.

@@ -71,6 +71,10 @@ rigid-body physics.
   `--connect`. bullethell plays online in coop: the server simulates the
   whole game and replicates it. See "Networking" below.
 
+- **In-game editor** (`plugins/editor`, F1, raylib renderer only): the
+  entities as a tree, an inspector editing their components live, pause
+  and step. See "The editor" below.
+
 ## Building
 
 Requirements: CMake ≥ 3.20, a C++20 compiler (GCC or Clang), and the
@@ -104,7 +108,8 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   raylib is neither downloaded nor compiled, and the raylib renderer plugin
   is skipped. You get the engine, the games, the tests and the ASCII
   renderer. `./build.sh test` uses it. `-DSOLYPENGINE_ASCII=OFF` skips the
-  ASCII renderer.
+  ASCII renderer. `-DSOLYPENGINE_EDITOR=OFF` skips the editor (and Dear
+  ImGui's download), for a build to ship.
 
 - The two build types use separate directories, so switching between them
   never needs a clean rebuild.
@@ -184,6 +189,7 @@ systems: read them as relative weights and spikes, then confirm in Release.
 | Right mouse button (hold) | Use the in-world terminal (free cursor, left-click an entry) |
 | Escape | Pause / resume |
 | Mouse (hover, left click), or Z/S / arrows + Enter | Navigate menus |
+| F1 | Open / close the editor (F2: give the input to the game and back) |
 | F3 | Debug overlay (FPS, ms/frame, entities, physics stats, network when online) |
 
 The main menu also hosts and joins network games: **Héberger une
@@ -217,6 +223,7 @@ plugins/      Plugins loaded before the game, one per subdirectory; their .so/.d
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
   network/      UDP transport, acks, channels, sessions, net::Network resource, replication, tests/
+  editor/       The in-game editor (Dear ImGui)
   stats/, stats_report/  examples (one plugin depending on another)
 unused/       (git-ignored) old 2D demo game, sprite packs, unreferenced assets
 TODO.md       (git-ignored) personal roadmap, in French
@@ -621,6 +628,39 @@ a loaded `.dll` can't be overwritten, so to pick up a new build, unload,
 rebuild, then load (and a plugin a running game links against stays
 mapped: its code isn't replaced). Not undone: assets registered in the
 `AssetStore`, and a `SystemId` kept on a removed system dangles.
+
+### The editor (`plugins/editor`)
+
+F1 opens it over the running game. It then takes the keyboard and mouse;
+F2 hands them to the game and back, panels still showing. Closing it gives
+everything back, and resumes the game if the editor had paused it.
+
+- **Entities**: every alive entity, children under their
+  `GlobalTransform::_parent`. The filter takes a name, any component or
+  `#id`. Right click or Del deletes, children included.
+- **Inspector**: the selected entity's components, edited in place, added
+  and removed. Naming an entity gives it an `ecs::Name`.
+- **Pause / Step**: `EngineState::frozen` and `frozen_steps`, apart from the
+  game's own `time_scale`. Ticks keep running with dt 0, so an edited
+  `Transform` still shows.
+
+Nothing is saved: edits last until the game reloads. On a network client,
+the server's next snapshot overwrites what it replicates.
+
+How it fits:
+
+- `registry::describe_component<T>()` lists a component's fields (see
+  `ecs/ComponentInfo.hpp`); the engine's are in `NativeDescriptions.cpp`, a
+  plugin or a game describes its own in `on_init`. A component nobody
+  described still shows up, without fields. Systems computing a value
+  every frame win over an edit: list those fields with `read_only`.
+- `renderer::UiOverlay` is all the editor and the renderer share: raw input
+  and captures one way, triangles and one texture the other. ImGui stays
+  in the plugin, raylib in the renderer.
+- `WindowInfo::cursor_override` frees the cursor whatever the game asks.
+  Backends apply `effective_cursor_mode()`.
+
+Panel positions are kept in `editor.ini` (git-ignored).
 
 ### Networking (`plugins/network`)
 

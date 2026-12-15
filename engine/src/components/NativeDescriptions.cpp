@@ -1,0 +1,196 @@
+#include "components/NativeDescriptions.hpp"
+#include "components/AudioSource.hpp"
+#include "components/GlobalTransform.hpp"
+#include "components/MusicSource.hpp"
+#include "components/Name.hpp"
+#include "components/Transform.hpp"
+#include "components/components2d.hpp"
+#include "graphics/components3d.hpp"
+#include "input/PlayerInput.hpp"
+
+namespace {
+
+constexpr float kHuge = 1.0e6f;
+
+void describe_common(ecs::registry& reg)
+{
+    reg.describe_component<ecs::Name>()
+        .field("value", &ecs::Name::value);
+
+    // Through the setters: they mark it dirty, for TransformSystem.
+    reg.describe_component<ecs::Transform>()
+        .property("position", [](ecs::Transform const& t) { return t.get_local_position(); },
+            [](ecs::Transform& t, glm::vec3 v) { t.set_local_position(v); })
+        .property("rotation", [](ecs::Transform const& t) { return t.get_local_rotation(); },
+            [](ecs::Transform& t, glm::quat v) { t.set_local_rotation(v); })
+        .property("scale", [](ecs::Transform const& t) { return t.get_local_scale(); },
+            [](ecs::Transform& t, glm::vec3 v) { t.set_local_scale(v); }).step(0.01f);
+
+    // The matrix comes from Transform: nothing to edit there.
+    reg.describe_component<ecs::GlobalTransform>()
+        .read_only("parent", &ecs::GlobalTransform::_parent);
+
+    reg.describe_component<audio::AudioSource>()
+        .field("sound", &audio::AudioSource::sound)
+        .field("play_requested", &audio::AudioSource::play_requested);
+
+    reg.describe_component<audio::MusicSource>()
+        .field("music", &audio::MusicSource::music)
+        .field("play_requested", &audio::MusicSource::play_requested)
+        .field("stop_requested", &audio::MusicSource::stop_requested)
+        .field("looping", &audio::MusicSource::looping)
+        .read_only("is_playing", &audio::MusicSource::is_playing);
+
+    // Written every frame by whoever drives it.
+    reg.describe_component<input::PlayerInput>()
+        .read_only("buttons", &input::PlayerInput::buttons).mask()
+        .read_only("tick", &input::PlayerInput::tick);
+}
+
+void describe_2d(ecs::registry& reg)
+{
+    using namespace components2d;
+
+    reg.describe_component<Sprite>()
+        .field("texture", &Sprite::texture)
+        .field("origin", &Sprite::origin)
+        .field("tint", &Sprite::tint);
+
+    reg.describe_component<SpriteFrame>()
+        .field("offset", &SpriteFrame::offset)
+        .field("size", &SpriteFrame::size);
+
+    reg.describe_component<SpriteAnimation>()
+        .field("frame_size", &SpriteAnimation::frame_size)
+        .field("frame_count", &SpriteAnimation::frame_count).range(1.0f, kHuge)
+        .field("columns", &SpriteAnimation::columns).range(1.0f, kHuge)
+        .field("frame_duration", &SpriteAnimation::frame_duration).range(0.001f, 60.0f).step(0.005f)
+        .field("looping", &SpriteAnimation::looping)
+        .read_only("current_frame", &SpriteAnimation::current_frame);
+
+    reg.describe_component<Rect>()
+        .field("size", &Rect::size)
+        .field("color", &Rect::color);
+
+    reg.describe_component<Circle>()
+        .field("radius", &Circle::radius).range(0.0f, kHuge)
+        .field("color", &Circle::color);
+
+    reg.describe_component<Text>()
+        .field("content", &Text::content)
+        .field("font", &Text::font)
+        .field("size", &Text::size).range(1.0f, 1000.0f)
+        .field("color", &Text::color)
+        .enumeration("align", &Text::align, { "Left", "Center", "Right" });
+
+    reg.describe_component<Visibility>()
+        .field("visible", &Visibility::visible);
+
+    reg.describe_component<WorldAnchor>()
+        .field("world_offset", &WorldAnchor::world_offset)
+        .field("screen_offset", &WorldAnchor::screen_offset)
+        .field("max_distance", &WorldAnchor::max_distance).range(0.0f, kHuge)
+        .field("reference_distance", &WorldAnchor::reference_distance).range(0.0f, kHuge)
+        .field("min_scale", &WorldAnchor::min_scale).range(0.0f, 100.0f).step(0.01f)
+        .field("max_scale", &WorldAnchor::max_scale).range(0.0f, 100.0f).step(0.01f)
+        .field("occluded", &WorldAnchor::occluded);
+
+    reg.describe_component<CanvasTarget>()
+        .field("target", &CanvasTarget::target);
+
+    reg.describe_component<Camera2D>()
+        .field("rotation", &Camera2D::rotation)
+        .field("zoom", &Camera2D::zoom).range(0.001f, 1000.0f).step(0.01f)
+        .field("active", &Camera2D::active);
+}
+
+void describe_3d(ecs::registry& reg)
+{
+    using namespace components3d;
+    std::vector<std::string> const facings{ "Camera", "Upright", "Fixed" };
+
+    reg.describe_component<MeshRenderer>()
+        .field("model", &MeshRenderer::model)
+        .field("tint", &MeshRenderer::tint)
+        .field("offset", &MeshRenderer::offset)
+        .field("rotation", &MeshRenderer::rotation).step(1.0f)
+        .field("scale", &MeshRenderer::scale).step(0.01f)
+        .field("specular", &MeshRenderer::specular).range(0.0f, 100.0f).step(0.01f);
+
+    reg.describe_component<SkeletalAnimation>()
+        .field("clip", &SkeletalAnimation::clip).range(0.0f, kHuge)
+        .field("time", &SkeletalAnimation::time).range(0.0f, kHuge).step(0.01f)
+        .field("speed", &SkeletalAnimation::speed).step(0.01f)
+        .field("looping", &SkeletalAnimation::looping)
+        .field("playing", &SkeletalAnimation::playing);
+
+    reg.describe_component<Light>()
+        .enumeration("type", &Light::type, { "Ambient", "Directional", "Point", "Spot" })
+        .field("color", &Light::color)
+        .field("intensity", &Light::intensity).range(0.0f, 1000.0f).step(0.01f)
+        .field("direction", &Light::direction).step(0.01f)
+        .field("range", &Light::range).range(0.0f, kHuge).step(1.0f)
+        .field("inner_angle", &Light::inner_angle).range(0.0f, 90.0f)
+        .field("outer_angle", &Light::outer_angle).range(0.0f, 90.0f);
+
+    // Its shader params aren't listed: a FieldValue holds no list.
+    reg.describe_component<Material>()
+        .field("shader", &Material::shader)
+        .field("texture", &Material::texture);
+
+    reg.describe_component<Plane>()
+        .field("size", &Plane::size).step(1.0f)
+        .field("color", &Plane::color)
+        .field("checker_color", &Plane::checker_color)
+        .field("tile_size", &Plane::tile_size).range(0.0f, kHuge)
+        .field("infinite", &Plane::infinite)
+        .field("specular", &Plane::specular).range(0.0f, 100.0f).step(0.01f);
+
+    reg.describe_component<Cuboid>()
+        .field("size", &Cuboid::size)
+        .field("color", &Cuboid::color)
+        .field("specular", &Cuboid::specular).range(0.0f, 100.0f).step(0.01f);
+
+    reg.describe_component<Sphere3D>()
+        .field("radius", &Sphere3D::radius).range(0.0f, kHuge)
+        .field("color", &Sphere3D::color)
+        .field("specular", &Sphere3D::specular).range(0.0f, 100.0f).step(0.01f);
+
+    reg.describe_component<Camera>()
+        .field("fov", &Camera::fov).range(1.0f, 179.0f)
+        .field("near_plane", &Camera::near_plane).range(0.001f, kHuge).step(0.01f)
+        .field("far_plane", &Camera::far_plane).range(0.01f, kHuge).step(1.0f)
+        .field("distance", &Camera::distance).range(0.0f, kHuge)
+        .field("pitch", &Camera::pitch).range(-89.0f, 89.0f)
+        .field("active", &Camera::active)
+        .field("target", &Camera::target);
+
+    reg.describe_component<Billboard>()
+        .field("texture", &Billboard::texture)
+        .field("size", &Billboard::size)
+        .field("tint", &Billboard::tint)
+        .enumeration("facing", &Billboard::facing, facings)
+        .field("pivot", &Billboard::pivot).step(0.01f)
+        .field("offset", &Billboard::offset)
+        .field("cast_shadows", &Billboard::cast_shadows);
+
+    reg.describe_component<Text3D>()
+        .field("content", &Text3D::content)
+        .field("font", &Text3D::font)
+        .field("size", &Text3D::size).range(0.01f, kHuge)
+        .field("color", &Text3D::color)
+        .enumeration("facing", &Text3D::facing, facings)
+        .enumeration("align", &Text3D::align, { "Left", "Center", "Right" })
+        .field("offset", &Text3D::offset);
+
+    reg.describe_component<NotOccluding>();
+}
+
+}
+
+void describe_native_components(ecs::registry& reg)
+{
+    describe_common(reg);
+    describe_2d(reg);
+    describe_3d(reg);
+}

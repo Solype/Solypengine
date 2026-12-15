@@ -5,6 +5,7 @@
 #include "ISystem.hpp"
 #include "Resource.hpp"
 #include "Event.hpp"
+#include "ecs/ComponentInfo.hpp"
 #include "ecs/SystemManager.hpp"
 #include "ecs/SystemRunner.hpp"
 #include "ecs/SystemProfiler.hpp"
@@ -48,6 +49,18 @@ class registry {
         template <class Component>
         sparse_array<Component> &register_component();
 
+        // Lists the fields of a component type (registered if it wasn't),
+        // for tools that show or edit components without knowing their
+        // types: see ComponentDescription. Optional, and starts the list
+        // over if it was already described. Call it from the library that
+        // registers the component: the description goes when it does.
+        template <class Component>
+        ComponentDescription<Component> describe_component();
+
+        // Every registered component type, in registration order. The
+        // pointers are good until that type is unregistered.
+        std::vector<ComponentInfo const *> component_infos() const;
+
         template <class Component>
         sparse_array<Component> &get_components();
 
@@ -74,6 +87,10 @@ class registry {
         // not the same as the highest id ever reached, which never goes
         // down as ids get reused.
         std::size_t alive_entity_count() const;
+
+        // One past the highest id ever handed out: with is_entity_valid,
+        // walks every alive entity.
+        std::size_t entity_id_limit() const;
 
         void delete_entity(entity const &e);
 
@@ -220,6 +237,10 @@ class registry {
 
         using destructor_t = std::function<void(registry &, entity const &)>;
         std::unordered_map<std::type_index, destructor_t> _destructors;
+
+        // In registration order. Behind pointers: ComponentDescription and
+        // component_infos() hand out addresses.
+        std::vector<std::unique_ptr<ComponentInfo>> _component_infos;
 
         // Guards entity allocation: Command::create_entity reserves ids
         // from Game systems running in parallel.

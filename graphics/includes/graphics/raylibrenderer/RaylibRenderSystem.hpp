@@ -9,6 +9,7 @@
 #include "graphics/CameraView.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
+#include "graphics/UiOverlay.hpp"
 #include "graphics/WindowInfo.hpp"
 #include <cstdint>
 #include <map>
@@ -43,7 +44,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::Text3D,
         components3d::NotOccluding
     >,
-    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders>
+    ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders, UiOverlay>
 > {
 
 public:
@@ -53,7 +54,7 @@ public:
 
 private:
     RaylibRenderer const& _renderer;
-    // Last WindowInfo::cursor_mode actually applied to the backend, so it
+    // Last WindowInfo::effective_cursor_mode() actually applied to the backend, so it
     // only gets re-applied when a system changes it (empty until the
     // first frame applies the initial one).
     std::optional<WindowInfo::CursorMode> _applied_cursor_mode;
