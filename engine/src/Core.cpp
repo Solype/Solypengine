@@ -535,6 +535,8 @@ void Core::run()
     GameTime time;
     // Real time not simulated yet, in seconds.
     float accumulator = 0.0f;
+    // When the next frame may start, see EngineState::max_fps.
+    auto next_frame = std::chrono::steady_clock::now();
 
     _reg.systems().build_dependencies();
     _reg.run_startup_systems();
@@ -598,8 +600,20 @@ void Core::run()
         // No system running: plugins and the game can come and go.
         process_library_requests();
 
-        // Nothing to draw, so nothing to do until the next tick is due
-        // (a window would wait on vsync instead).
+        // Counted from when this frame was due rather than from now: one
+        // sleeping a bit too long is made up for by the next. A frame that
+        // is late for real starts the count over, with no burst after it.
+        if (float const max_fps = _reg.resource<ecs::EngineState>()->max_fps; !_headless && max_fps > 0.0f) {
+            next_frame += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(1.0 / max_fps));
+            auto const now = std::chrono::steady_clock::now();
+            if (next_frame > now)
+                std::this_thread::sleep_until(next_frame);
+            else
+                next_frame = now;
+        }
+
+        // Nothing to draw, so nothing to do until the next tick is due.
         if (_headless && fixed_dt > 0.0f && fixed_dt > accumulator)
             std::this_thread::sleep_for(std::chrono::duration<float>(fixed_dt - accumulator));
     }

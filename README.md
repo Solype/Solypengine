@@ -256,6 +256,8 @@ must stay mapped as long as anything references it.
 
 The simulation runs at a **fixed step** (`EngineState::fixed_delta_time`,
 1/60 s by default; 0 restores the old one-tick-per-frame variable step).
+Frames are capped at `EngineState::max_fps` (120 by default, 0 for no
+limit), whatever the renderer; the tick rate doesn't depend on it.
 Each frame, Core works out how many ticks real time calls for (zero on a
 fast frame, several on a slow one, at most 5) and runs:
 
