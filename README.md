@@ -75,6 +75,26 @@ rigid-body physics.
   entities as a tree, an inspector editing their components live, saved to
   the game's scene file, pause and step. See "The editor" below.
 
+## Use of AI
+
+The engine's architecture and its core were designed and written by hand:
+the ECS (`sparse_array`, `registry`, `Query`, resources, `Command`,
+`SystemManager`, the thread pool), the transform hierarchy, the `IRenderer`
+interface and the plugin loader.
+
+An AI assistant (Claude, through Claude Code) was used for three things:
+
+- **Benchmarking**: stress tests, profiling and the measurements in
+  [Performance notes](#performance-notes), to find where frame time goes
+  before changing anything.
+- **Writing the current shared libraries**: most of the code in today's
+  `.so` plugins (the raylib 3D renderer, the ASCII renderer, the physics,
+  network and stats plugins, and the bullethell game) was written in sessions
+  with the assistant, on design decisions made by the project owner.
+- **Optimization**: the performance passes on the ECS, the physics and the
+  rendering, each one checked against a measurement.
+
+
 ## Building
 
 Requirements: CMake ≥ 3.20, a C++20 compiler (GCC or Clang), and the
@@ -1004,25 +1024,6 @@ shadows, more lights, capsules/CCD), polishing the bullethell showcase
 (`plugins/network`), and bullethell plays in coop online (server
 authoritative), with delta snapshots and blended playback; prediction
 follows `NetworkPlan.md`.
-
-## Use of AI
-
-The engine's architecture and its core were designed and written by hand:
-the ECS (`sparse_array`, `registry`, `Query`, resources, `Command`,
-`SystemManager`, the thread pool), the transform hierarchy, the `IRenderer`
-interface and the plugin loader.
-
-An AI assistant (Claude, through Claude Code) was used for three things:
-
-- **Benchmarking**: stress tests, profiling and the measurements in
-  [Performance notes](#performance-notes), to find where frame time goes
-  before changing anything.
-- **Writing the current shared libraries**: most of the code in today's
-  `.so` plugins (the raylib 3D renderer, the ASCII renderer, the physics,
-  network and stats plugins, and the bullethell game) was written in sessions
-  with the assistant, on design decisions made by the project owner.
-- **Optimization**: the performance passes on the ECS, the physics and the
-  rendering, each one checked against a measurement.
 
 ## License
 
