@@ -111,6 +111,10 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   ASCII renderer. `-DSOLYPENGINE_EDITOR=OFF` skips the editor (and Dear
   ImGui's download), for a build to ship.
 
+- The scripts compile 4 files at once; `JOBS=8 ./build.sh` for another number.
+  Never `cmake --build <dir> -j` without one: make then starts every file
+  together and fills the RAM.
+
 - The two build types use separate directories, so switching between them
   never needs a clean rebuild.
 - **Never judge performance on a Debug build.** ASan combined with `-O0` is
