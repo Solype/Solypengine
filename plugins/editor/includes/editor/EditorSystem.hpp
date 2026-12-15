@@ -7,6 +7,7 @@
 #include "editor/Inspector.hpp"
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace editor {
 
@@ -32,6 +33,8 @@ private:
     // Tells the engine who has the input, from _open and _game_has_input.
     void apply_capture();
     void draw_menu_bar();
+    // Save button, Ctrl S, and how the last save went.
+    void draw_scene_controls();
     void draw_dock_space();
 
     ecs::registry& _reg;
@@ -43,6 +46,8 @@ private:
     bool _open = false;
     bool _game_has_input = false;
     std::optional<ecs::entity> _selected;
+    std::string _save_error;
+    bool _saved = false;
 };
 
 }

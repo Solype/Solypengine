@@ -2,6 +2,7 @@
 #include "ecs/EngineState.hpp"
 #include "graphics/UiOverlay.hpp"
 #include "graphics/WindowInfo.hpp"
+#include "scene/Scene.hpp"
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder: the default layout
 
@@ -65,6 +66,31 @@ void EditorSystem::handle_shortcuts()
     }
 }
 
+void EditorSystem::draw_scene_controls()
+{
+    auto scene = _reg.resource<ecs::Scene>();
+    if (!scene.is_valid())
+        return;
+
+    ImGui::Separator();
+    bool const can_save = !scene->path.empty();
+    ImGui::BeginDisabled(!can_save);
+    bool save = ImGui::SmallButton(scene->modified() ? "Save*" : "Save");
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", can_save ? (scene->path + "\nCtrl S").c_str() : "The game gave its scene no file");
+    save = save || (can_save && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S));
+    if (save) {
+        _save_error.clear();
+        _saved = scene->save(_save_error);
+    }
+    if (_saved && !scene->modified())
+        ImGui::TextColored({ 0.4f, 1.0f, 0.5f, 1.0f }, "Saved%s%s", scene->saved_note.empty() ? "" : ": ",
+            scene->saved_note.c_str());
+    if (!_save_error.empty())
+        ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, "Not saved: %s", _save_error.c_str());
+}
+
 void EditorSystem::draw_menu_bar()
 {
     if (!ImGui::BeginMainMenuBar())
@@ -81,6 +107,7 @@ void EditorSystem::draw_menu_bar()
         ++state->frozen_steps;
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("One simulation tick");
+    draw_scene_controls();
 
     ImGui::Separator();
     ImGui::Text("tick %llu", static_cast<unsigned long long>(state->tick));

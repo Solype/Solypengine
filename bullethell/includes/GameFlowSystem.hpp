@@ -13,6 +13,7 @@
 #include "components/Transform.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
+#include "scene/Scene.hpp"
 #include "input/InputEvents.hpp"
 #include "input/KeyCode.hpp"
 #include "input/InputBindings.hpp"
@@ -40,11 +41,12 @@
 // loses its server, or never reaches it, goes back offline the same way,
 // with the reason on the main menu (Network::status).
 class GameFlowSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::Health, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Prop, input::PlayerInput, input::InputBindings>,
+    ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::Health, bullethell::Enemy, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Prop, ecs::SceneObject, input::PlayerInput, input::InputBindings>,
     ecs::Resources<
         bullethell::GameFlow,
         bullethell::Stats,
         ecs::EngineState,
+        ecs::Scene,
         renderer::WindowInfo,
         input::ButtonInput<input::KeyCode>,
         net::Network
@@ -62,7 +64,7 @@ public:
 private:
     // Wipes enemies/bullets, puts the player back at the origin at full
     // health, facing and looking the way it started, every Prop back where
-    // the level placed it, zeroes the scores. A client only turns its
+    // the scene places it, zeroes the scores. A client only turns its
     // view back.
     void reset_run(Accessor &sys_con, ecs::Command &command);
     void activate(Accessor &sys_con, ecs::Command &command, bullethell::MenuAction action);

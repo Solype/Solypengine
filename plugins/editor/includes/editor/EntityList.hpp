@@ -31,10 +31,14 @@ private:
     void read_tree(ecs::registry& reg);
     void push_rows(ecs::entity entity, int depth);
     void push_filtered_rows(ecs::registry& reg);
+    // Context menu: in and out of the ecs::Scene, if there is one.
+    void draw_scene_items(ecs::registry& reg, ecs::entity entity);
     void delete_with_children(ecs::entity entity, ecs::Command& command);
 
     std::string _filter;
     std::unordered_set<std::size_t> _expanded;
+    // What the last entity added to the scene has that can't be saved.
+    std::string _left_out;
 
     // Rebuilt every frame, kept for their storage. _children is indexed by
     // entity id.

@@ -3,6 +3,7 @@
 #include "components/Name.hpp"
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
+#include "scene/Scene.hpp"
 #include <algorithm>
 #include <cctype>
 #include <imgui.h>
@@ -22,7 +23,8 @@ bool contains_ignoring_case(std::string const& text, std::string const& part)
 bool is_telling(std::type_index type)
 {
     return type != typeid(ecs::Transform) && type != typeid(ecs::GlobalTransform)
-        && type != typeid(components2d::Visibility) && type != typeid(ecs::Name);
+        && type != typeid(components2d::Visibility) && type != typeid(ecs::Name)
+        && type != typeid(ecs::SceneObject);
 }
 
 // An entity that is its own ancestor, through GlobalTransform's parents.
@@ -113,6 +115,31 @@ void EntityList::push_filtered_rows(ecs::registry& reg)
     }
 }
 
+void EntityList::draw_scene_items(ecs::registry& reg, ecs::entity entity)
+{
+    auto resource = reg.resource<ecs::Scene>();
+    if (!resource.is_valid())
+        return;
+    ecs::Scene& scene = *resource.operator->().operator->();
+
+    if (scene.contains(reg, entity)) {
+        if (ImGui::MenuItem("Remove from the scene"))
+            scene.remove(reg, entity);
+        ImGui::SetItemTooltip("With its children. They stay until the game reloads");
+        return;
+    }
+    auto& globals = reg.get_components<ecs::GlobalTransform>();
+    auto const parent = globals.contains(entity) ? globals[entity]->_parent : std::nullopt;
+    bool const orphan = parent && reg.is_entity_valid(*parent) && !scene.contains(reg, *parent);
+    if (ImGui::MenuItem("Add to the scene", nullptr, false, !orphan)) {
+        _left_out.clear();
+        for (std::string const& name : scene.add(reg, entity))
+            _left_out += (_left_out.empty() ? "" : ", ") + name;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", orphan ? "Its parent isn't in the scene" : "As it is now, to be saved with it");
+}
+
 void EntityList::delete_with_children(ecs::entity entity, ecs::Command& command)
 {
     for (ecs::entity const child : _children[entity])
@@ -129,12 +156,21 @@ void EntityList::draw(ecs::registry& reg, ecs::Command& command, std::optional<e
 
     if (ImGui::Button("New")) {
         selected = reg.create_entity(ecs::Transform{});
+        if (auto scene = reg.resource<ecs::Scene>(); scene.is_valid())
+            scene->add(reg, *selected);
     }
-    ImGui::SetItemTooltip("Create an entity with a Transform");
+    ImGui::SetItemTooltip("Create an entity with a Transform, in the scene if there is one");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##filter", "Filter: name, component, #id", &_filter);
 
+    if (!_left_out.empty()) {
+        ImGui::TextColored({ 1.0f, 0.7f, 0.3f, 1.0f }, "Won't be saved: %s", _left_out.c_str());
+        if (ImGui::SmallButton("OK"))
+            _left_out.clear();
+    }
+
+    auto& in_scene = reg.get_components<ecs::SceneObject>();
     read_tree(reg);
     _rows.clear();
     if (_filter.empty()) {
@@ -166,8 +202,14 @@ void EntityList::draw(ecs::registry& reg, ecs::Command& command, std::optional<e
                 ImGui::PushID(static_cast<int>(static_cast<std::size_t>(row.entity)));
                 if (row.has_children)
                     ImGui::SetNextItemOpen(open);
+                // What isn't part of the scene is dimmed, when there is one.
+                bool const dimmed = reg.has_resource<ecs::Scene>() && !in_scene.contains(row.entity);
+                if (dimmed)
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 ImGui::TreeNodeEx("##row", flags, "#%zu  %s", static_cast<std::size_t>(row.entity),
                     entity_label(reg, row.entity).c_str());
+                if (dimmed)
+                    ImGui::PopStyleColor();
                 if (ImGui::IsItemToggledOpen()) {
                     if (open)
                         _expanded.erase(row.entity);
@@ -178,6 +220,7 @@ void EntityList::draw(ecs::registry& reg, ecs::Command& command, std::optional<e
                 }
                 if (ImGui::BeginPopupContextItem()) {
                     selected = row.entity;
+                    draw_scene_items(reg, row.entity);
                     if (ImGui::MenuItem("Delete", "Del"))
                         to_delete = row.entity;
                     ImGui::SetItemTooltip("With its children");
@@ -195,6 +238,8 @@ void EntityList::draw(ecs::registry& reg, ecs::Command& command, std::optional<e
         && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
         to_delete = selected;
     if (to_delete && reg.is_entity_valid(*to_delete)) {
+        if (auto scene = reg.resource<ecs::Scene>(); scene.is_valid())
+            scene->remove(reg, *to_delete);
         // Created just above: it has no place in _children yet, nor children.
         if (*to_delete < _children.size())
             delete_with_children(*to_delete, command);

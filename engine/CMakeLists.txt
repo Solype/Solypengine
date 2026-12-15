@@ -38,6 +38,8 @@ endif()
 target_link_libraries(engine
     PUBLIC
         glm
+    PRIVATE
+        nlohmann_json::nlohmann_json
 )
 
 target_compile_features(engine

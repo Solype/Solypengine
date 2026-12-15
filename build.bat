@@ -40,7 +40,7 @@ if "%mode%"=="debug" (
     set build_type=Release
 ) else if "%mode%"=="test" (
     cmake -B build-tests -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit /b 1
-    cmake --build build-tests -j %JOBS% --target physics3d_tests ecs_tests network_tests render_tests || exit /b 1
+    cmake --build build-tests -j %JOBS% --target physics3d_tests ecs_tests network_tests render_tests scene_tests || exit /b 1
     ctest --test-dir build-tests --output-on-failure
     exit /b
 ) else (
