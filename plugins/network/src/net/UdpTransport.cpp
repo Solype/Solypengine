@@ -33,7 +33,9 @@ struct UdpTransport::Impl {
     {
         socket.async_receive_from(asio::buffer(buffer), sender,
             [this](std::error_code error, std::size_t size) {
-                if (error == asio::error::operation_aborted)
+                // Closed: aborted, or just after a datagram had come in.
+                // Receiving again would fail at once, forever.
+                if (error == asio::error::operation_aborted || !socket.is_open())
                     return;
                 // Other errors (Windows reports an ICMP "port unreachable"
                 // from an earlier send as connection_reset here) don't stop
