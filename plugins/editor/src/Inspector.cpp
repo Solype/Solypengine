@@ -1,6 +1,8 @@
 #include "editor/Inspector.hpp"
 #include "components/Name.hpp"
 #include "editor/EntityList.hpp"
+#include "editor/EntityField.hpp"
+#include "editor/Viewport.hpp"
 #include "graphics/AssetStore.hpp"
 #include "scene/Scene.hpp"
 #include <algorithm>
@@ -99,8 +101,55 @@ bool Inspector::edit_rotation(char const *label, glm::quat& rotation)
     return true;
 }
 
-bool Inspector::draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void *component,
-    std::optional<ecs::entity>& selected)
+void Inspector::select_entity(ecs::registry& reg, ecs::entity entity, ecs::ComponentInfo const& info,
+    ecs::FieldInfo const& field, std::optional<ecs::entity> current, std::optional<ecs::entity>& selected)
+{
+    auto const label = [&](ecs::entity e) {
+        return "#" + std::to_string(static_cast<std::size_t>(e)) + "  " + entity_label(reg, e);
+    };
+    if (current && !reg.is_entity_valid(*current))
+        current.reset();
+
+    float const spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    float const go_width = ImGui::CalcTextSize("Go").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SetNextItemWidth(current ? -(go_width + spacing) : -1.0f);
+    // Read-only, it can still be followed.
+    ImGui::BeginDisabled(!field.set);
+    if (ImGui::BeginCombo("##v", current ? label(*current).c_str() : "(none)", ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::IsWindowAppearing()) {
+            _entity_filter.clear();
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##filter", "Filter", &_entity_filter);
+        ImGuiTextFilter const filter(_entity_filter.c_str());
+
+        std::optional<std::optional<ecs::entity>> chosen;
+        if (ImGui::Selectable("(none)", !current))
+            chosen.emplace(std::nullopt);
+        for (std::size_t id = 0; id < reg.entity_id_limit(); ++id) {
+            ecs::entity const candidate(id);
+            if (target_problem(reg, entity, info, field, candidate))
+                continue;
+            std::string const text = label(candidate);
+            if (filter.PassFilter(text.c_str()) && ImGui::Selectable(text.c_str(), current == candidate))
+                chosen.emplace(candidate);
+        }
+        if (chosen)
+            point_to(reg, entity, info, field, *chosen);
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    if (current) {
+        ImGui::SameLine(0.0f, spacing);
+        if (ImGui::Button("Go"))
+            selected = *current;
+        ImGui::SetItemTooltip("Select it");
+    }
+}
+
+bool Inspector::draw_field(ecs::registry& reg, ecs::entity entity, ecs::ComponentInfo const& info,
+    ecs::FieldInfo const& field, void *component, std::optional<ecs::entity>& selected)
 {
     ecs::FieldValue value = field.get(component);
     float const step = field.step > 0.0f ? field.step : kDefaultStep;
@@ -117,9 +166,7 @@ bool Inspector::draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void
     ImGui::PushID(field.name.c_str());
 
     bool const read_only = !field.set;
-    // A parent can be followed, not edited: it stays clickable.
-    bool const is_entity = std::holds_alternative<std::optional<ecs::entity>>(value);
-    if (read_only && !is_entity)
+    if (read_only && !field.is_entity)
         ImGui::BeginDisabled();
 
     bool const edited = std::visit([&](auto& v) -> bool {
@@ -170,18 +217,13 @@ bool Inspector::draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void
             return edit_asset(reg, "##v", v);
         } else {
             static_assert(std::is_same_v<T, std::optional<ecs::entity>>);
-            if (!v || !reg.is_entity_valid(*v)) {
-                ImGui::TextDisabled("(none)");
-            } else {
-                std::string const label = "#" + std::to_string(static_cast<std::size_t>(*v)) + "  " + entity_label(reg, *v);
-                if (ImGui::Button(label.c_str()))
-                    selected = *v;
-            }
+            // Does it all itself: it can take more than this component.
+            select_entity(reg, entity, info, field, v, selected);
             return false;
         }
     }, value);
 
-    if (read_only && !is_entity)
+    if (read_only && !field.is_entity)
         ImGui::EndDisabled();
     if (edited && !read_only)
         field.set(component, value);
@@ -208,8 +250,11 @@ void Inspector::draw_component(ecs::registry& reg, ecs::entity entity, ecs::Comp
             ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.38f);
             ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
             for (auto const& field : info.fields)
-                if (draw_field(reg, field, component, selected))
+                if (draw_field(reg, entity, info, field, component, selected)) {
                     record(reg, [&](ecs::Scene& scene) { scene.record_field(reg, entity, info, field); });
+                    if (info.name == "ecs::Transform" || info.name == "physics::Collider3D")
+                        wake_bodies(reg);
+                }
             ImGui::EndTable();
         }
     }
@@ -250,7 +295,7 @@ void Inspector::draw_add_component(ecs::registry& reg, ecs::entity entity)
 
 void Inspector::draw(ecs::registry& reg, std::optional<ecs::entity>& selected)
 {
-    if (!ImGui::Begin("Inspector")) {
+    if (!ImGui::Begin("Details")) {
         ImGui::End();
         return;
     }

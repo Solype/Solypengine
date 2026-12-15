@@ -1,6 +1,8 @@
 #include "ecs/EngineState.hpp"
 #include "editor/EditorSystem.hpp"
 #include "game/PluginInterface.hpp"
+#include "graphics/WindowInfo.hpp"
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -8,10 +10,21 @@ namespace {
 struct EditorPlugin : PluginInterface {
     void on_init(ecs::registry& reg) override
     {
+        auto state = reg.resource<ecs::EngineState>();
         // Nothing to draw on.
-        if (auto state = reg.resource<ecs::EngineState>(); state.is_valid() && state->headless)
+        if (state.is_valid() && state->headless)
             return;
-        reg.systems().add_system(std::make_unique<editor::EditorSystem>(reg));
+        // --editor (always, built with `./build.sh editor`): the editor is
+        // what opens, the game is played from it.
+        bool const standalone = state.is_valid()
+            && std::ranges::find(state->arguments, "--editor") != state->arguments.end();
+        // Before the window opens, and before the game lays out its HUD.
+        if (auto window = reg.resource<renderer::WindowInfo>(); standalone && window.is_valid()) {
+            window->width = 1600;
+            window->height = 900;
+            window->title = "Solypengine Editor";
+        }
+        reg.systems().add_system(std::make_unique<editor::EditorSystem>(reg, standalone));
     }
 };
 

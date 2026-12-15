@@ -18,8 +18,10 @@ class RaylibInputSystem : public ecs::BaseSystem<
     ecs::Resources<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,
-        renderer::WindowInfo,
-        renderer::UiOverlay
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        renderer::UiOverlay,
+#endif
+        renderer::WindowInfo
     >,
     ecs::Events<
         input::KeyEvent,

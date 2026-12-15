@@ -3,11 +3,13 @@
 #include "components/Name.hpp"
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
+#include "editor/EntityField.hpp"
 #include "scene/Scene.hpp"
 #include <algorithm>
 #include <cctype>
 #include <imgui.h>
 #include <imgui_stdlib.h>
+#include <utility>
 
 namespace editor {
 
@@ -140,6 +142,28 @@ void EntityList::draw_scene_items(ecs::registry& reg, ecs::entity entity)
         ImGui::SetTooltip("%s", orphan ? "Its parent isn't in the scene" : "As it is now, to be saved with it");
 }
 
+void EntityList::drag_and_drop(ecs::registry& reg, std::optional<ecs::entity> row)
+{
+    constexpr char const *kPayload = "entity";
+    if (row && ImGui::BeginDragDropSource()) {
+        auto const id = static_cast<std::size_t>(*row);
+        ImGui::SetDragDropPayload(kPayload, &id, sizeof(id));
+        ImGui::Text("#%zu  %s", id, entity_label(reg, *row).c_str());
+        ImGui::EndDragDropSource();
+    }
+    if (!ImGui::BeginDragDropTarget())
+        return;
+    if (ImGuiPayload const *dragged = ImGui::GetDragDropPayload(); dragged && dragged->IsDataType(kPayload)) {
+        ecs::entity const entity(*static_cast<std::size_t const *>(dragged->Data));
+        auto const [info, parent] = parent_field(reg);
+        if (char const *problem = info && row ? target_problem(reg, entity, *info, *parent, *row) : nullptr)
+            ImGui::SetTooltip("%s", problem);
+        else if (ImGui::AcceptDragDropPayload(kPayload))
+            _attach = Attach{ entity, row };
+    }
+    ImGui::EndDragDropTarget();
+}
+
 void EntityList::delete_with_children(ecs::entity entity, ecs::Command& command)
 {
     for (ecs::entity const child : _children[entity])
@@ -149,7 +173,7 @@ void EntityList::delete_with_children(ecs::entity entity, ecs::Command& command)
 
 void EntityList::draw(ecs::registry& reg, ecs::Command& command, std::optional<ecs::entity>& selected)
 {
-    if (!ImGui::Begin("Entities")) {
+    if (!ImGui::Begin("Outliner")) {
         ImGui::End();
         return;
     }
@@ -218,8 +242,13 @@ void EntityList::draw(ecs::registry& reg, ecs::Command& command, std::optional<e
                 } else if (ImGui::IsItemClicked()) {
                     selected = row.entity;
                 }
+                drag_and_drop(reg, row.entity);
                 if (ImGui::BeginPopupContextItem()) {
                     selected = row.entity;
+                    auto& globals = reg.get_components<ecs::GlobalTransform>();
+                    bool const attached = globals.contains(row.entity) && globals[row.entity]->_parent;
+                    if (ImGui::MenuItem("Detach from its parent", nullptr, false, attached))
+                        _attach = Attach{ row.entity, std::nullopt };
                     draw_scene_items(reg, row.entity);
                     if (ImGui::MenuItem("Delete", "Del"))
                         to_delete = row.entity;
@@ -231,8 +260,17 @@ void EntityList::draw(ecs::registry& reg, ecs::Command& command, std::optional<e
                     ImGui::Unindent(indent);
             }
         }
+        // What is left under the rows: dropped there, out of its parent.
+        ImGui::Dummy({ std::max(ImGui::GetContentRegionAvail().x, 1.0f),
+            std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeight()) });
+        drag_and_drop(reg, std::nullopt);
     }
     ImGui::EndChild();
+
+    if (auto const attach = std::exchange(_attach, std::nullopt))
+        if (auto const [info, parent] = parent_field(reg); info
+            && point_to(reg, attach->entity, *info, *parent, attach->parent) && attach->parent)
+            _expanded.insert(*attach->parent);
 
     if (selected && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput
         && ImGui::IsKeyPressed(ImGuiKey_Delete, false))

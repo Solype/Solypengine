@@ -41,6 +41,8 @@
 
 # Engine binary compiled at the project root (see engine/CMakeLists.txt)
 /solypengine
+# Which build directory each output comes from (cmake/ClaimOutput.cmake)
+/.built-by/
 
 # Build directories
 build/

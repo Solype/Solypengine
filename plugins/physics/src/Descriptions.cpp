@@ -50,5 +50,12 @@ void physics::describe_components(ecs::registry& reg)
         .field("can_sleep", &RigidBody3D::can_sleep)
         .read_only("grounded", &RigidBody3D::grounded)
         // Scenery can start settled.
-        .field("asleep", &RigidBody3D::asleep);
+        .property("asleep", [](RigidBody3D const& b) { return b.asleep; },
+            [](RigidBody3D& b, bool asleep) {
+                // Woken for good: not about to doze off again.
+                if (asleep)
+                    b.asleep = true;
+                else
+                    b.wake_up();
+            });
 }

@@ -27,6 +27,8 @@ enum class KeyCode {
 
     Minus, Equal, LeftBracket, RightBracket, Backslash,
     Semicolon, Apostrophe, Comma, Period, Slash, Grave,
+
+    Pause,
 };
 
 }

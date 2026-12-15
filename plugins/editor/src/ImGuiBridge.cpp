@@ -65,6 +65,7 @@ ImGuiKey to_imgui(input::KeyCode key)
         case KeyCode::Period: return ImGuiKey_Period;
         case KeyCode::Slash: return ImGuiKey_Slash;
         case KeyCode::Grave: return ImGuiKey_GraveAccent;
+        case KeyCode::Pause: return ImGuiKey_Pause;
         default: return ImGuiKey_None;
     }
 }
@@ -113,9 +114,40 @@ ImGuiBridge::ImGuiBridge()
 
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 4.0f;
+    // Unreal's look: near-black around, dark grey panels, blue for what is
+    // selected.
+    style.WindowRounding = 0.0f;
     style.FrameRounding = 3.0f;
-    style.Colors[ImGuiCol_WindowBg].w = 0.92f;
+    style.TabRounding = 3.0f;
+    style.WindowBorderSize = 0.0f;
+    auto const grey = [](float level, float alpha = 1.0f) { return ImVec4(level, level, level, alpha); };
+    ImVec4 const blue{ 0.0f, 0.44f, 0.88f, 1.0f };
+    ImVec4 *colors = style.Colors;
+    colors[ImGuiCol_Text] = grey(0.82f);
+    colors[ImGuiCol_WindowBg] = grey(0.14f, 0.97f);
+    colors[ImGuiCol_PopupBg] = grey(0.12f, 0.98f);
+    colors[ImGuiCol_MenuBarBg] = grey(0.08f);
+    colors[ImGuiCol_TitleBg] = grey(0.08f);
+    colors[ImGuiCol_TitleBgActive] = grey(0.08f);
+    colors[ImGuiCol_Border] = grey(0.06f);
+    colors[ImGuiCol_Separator] = grey(0.28f);
+    colors[ImGuiCol_FrameBg] = grey(0.06f);
+    colors[ImGuiCol_FrameBgHovered] = grey(0.10f);
+    colors[ImGuiCol_FrameBgActive] = grey(0.12f);
+    colors[ImGuiCol_Button] = grey(0.22f);
+    colors[ImGuiCol_ButtonHovered] = grey(0.34f);
+    colors[ImGuiCol_ButtonActive] = blue;
+    colors[ImGuiCol_Header] = ImVec4(blue.x, blue.y, blue.z, 0.55f);
+    colors[ImGuiCol_HeaderHovered] = grey(0.28f);
+    colors[ImGuiCol_HeaderActive] = blue;
+    colors[ImGuiCol_CheckMark] = blue;
+    colors[ImGuiCol_SliderGrab] = blue;
+    colors[ImGuiCol_Tab] = grey(0.08f);
+    colors[ImGuiCol_TabHovered] = grey(0.24f);
+    colors[ImGuiCol_TabSelected] = grey(0.14f);
+    colors[ImGuiCol_TabDimmed] = grey(0.08f);
+    colors[ImGuiCol_TabDimmedSelected] = grey(0.14f);
+    colors[ImGuiCol_TabSelectedOverline] = blue;
 }
 
 ImGuiBridge::~ImGuiBridge()
@@ -123,7 +155,7 @@ ImGuiBridge::~ImGuiBridge()
     ImGui::DestroyContext(_context);
 }
 
-void ImGuiBridge::begin_frame(renderer::UiOverlay const& overlay, float dt, bool with_input)
+void ImGuiBridge::begin_frame(renderer::UiOverlay const& overlay, float dt, bool with_input, bool cursor_locked)
 {
     ImGui::SetCurrentContext(_context);
     ImGuiIO& io = ImGui::GetIO();
@@ -133,7 +165,8 @@ void ImGuiBridge::begin_frame(renderer::UiOverlay const& overlay, float dt, bool
 
     if (with_input) {
         auto const& input = overlay.input;
-        io.AddMousePosEvent(input.cursor.x, input.cursor.y);
+        if (!cursor_locked)
+            io.AddMousePosEvent(input.cursor.x, input.cursor.y);
         for (auto const& event : input.buttons)
             if (int const button = to_imgui(event.button); button >= 0)
                 io.AddMouseButtonEvent(button, event.pressed);

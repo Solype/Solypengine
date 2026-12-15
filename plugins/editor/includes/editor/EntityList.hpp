@@ -13,8 +13,9 @@ namespace editor {
 // components ("Enemy, RigidBody3D").
 std::string entity_label(ecs::registry& reg, ecs::entity entity);
 
-// The "Entities" panel: every alive entity, as a tree following
-// GlobalTransform's parents, or flat while filtering.
+// The "Outliner" panel: every alive entity, as a tree following
+// GlobalTransform's parents, or flat while filtering. Dropped on another, a
+// row is attached to it; below the rows, detached.
 class EntityList {
 public:
     // Changes `selected` on a click. Deletions go through `command`.
@@ -33,7 +34,16 @@ private:
     void push_filtered_rows(ecs::registry& reg);
     // Context menu: in and out of the ecs::Scene, if there is one.
     void draw_scene_items(ecs::registry& reg, ecs::entity entity);
+    // Of the row just drawn (`row`), or of what is under them all (none).
+    void drag_and_drop(ecs::registry& reg, std::optional<ecs::entity> row);
     void delete_with_children(ecs::entity entity, ecs::Command& command);
+
+    struct Attach {
+        ecs::entity entity;
+        std::optional<ecs::entity> parent;
+    };
+    // Asked for while drawing the rows.
+    std::optional<Attach> _attach;
 
     std::string _filter;
     std::unordered_set<std::size_t> _expanded;

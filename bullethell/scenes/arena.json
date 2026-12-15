@@ -94,7 +94,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -137,7 +137,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -180,7 +180,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -223,7 +223,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -266,7 +266,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -309,7 +309,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -352,7 +352,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -395,7 +395,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -409,7 +409,7 @@
       "name": "Pyramid crate 9",
       "components": {
         "ecs::Transform": {
-          "position": [12.5, -220.0, 48.0],
+          "position": [83.90844, -171.548, 47.797695],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -438,7 +438,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -452,7 +452,7 @@
       "name": "Pyramid screen",
       "components": {
         "ecs::Transform": {
-          "position": [0.0, -220.0, 72.0],
+          "position": [-110.2874, -220.0, 72.0],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -485,7 +485,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -528,7 +528,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -571,7 +571,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -614,7 +614,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -657,7 +657,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -671,7 +671,7 @@
       "name": "Crate 5",
       "components": {
         "ecs::Transform": {
-          "position": [-60.0, 150.0, 0.0],
+          "position": [-30.852772, 150.0, 46.734344],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -700,7 +700,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -743,7 +743,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -786,7 +786,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -829,7 +829,7 @@
           "gravity_scale": 1.0,
           "lock_rotation": false,
           "can_sleep": true,
-          "asleep": true
+          "asleep": false
         },
         "bullethell::Prop": {},
         "bullethell::PropLook": {
@@ -843,9 +843,9 @@
       "name": "Pillar 1",
       "components": {
         "ecs::Transform": {
-          "position": [-210.0, -110.0, 0.0],
+          "position": [-210.0, -135.53372, -0.8610172],
           "rotation": [1.0, 0.0, 0.0, 0.0],
-          "scale": [1.0, 1.0, 1.0]
+          "scale": [2.13, 1.0, 0.5]
         },
         "components3d::Cuboid": {
           "size": [36.0, 140.0, 36.0],
@@ -854,9 +854,9 @@
         },
         "physics::Collider3D": {
           "shape": "Box",
-          "half_extents": [18.0, 18.0, 70.0],
+          "half_extents": [38.0, 18.0, 45.0],
           "radius": 16.0,
-          "offset": [0.0, 0.0, 70.0],
+          "offset": [0.0, 0.0, 45.0],
           "friction": 0.5,
           "restitution": 0.0,
           "channels": 15,

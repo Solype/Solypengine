@@ -203,9 +203,19 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     auto environment_resource = sys_con.resource<Environment>();
     // A copy, taken under the resource's lock (held for the whole
     // expression by the LockedAccess temporary).
-    Environment const environment = environment_resource.is_valid()
+    Environment environment = environment_resource.is_valid()
         ? *environment_resource.operator->().operator->()
         : Environment{};
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // What a tool changes of the screen's picture (the editor).
+    std::optional<CameraView> tool_camera;
+    bool hide_2d = false;
+    if (auto overlay = sys_con.resource<UiOverlay>(); overlay.is_valid()) {
+        tool_camera = overlay->camera;
+        hide_2d = overlay->hide_2d;
+        environment.fog = environment.fog && !overlay->hide_fog;
+    }
+#endif
 
     SceneUniforms base_scene;
     base_scene.ambient = { 0.0f, 0.0f, 0.0f };
@@ -1027,6 +1037,14 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()));
         break;
     }
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    if (tool_camera) {
+        screen_view = *tool_camera;
+        screen_view.active = true;
+        screen_view.width = static_cast<float>(GetScreenWidth());
+        screen_view.height = static_cast<float>(GetScreenHeight());
+    }
+#endif
     if (auto view_resource = sys_con.resource<CameraView>(); view_resource.is_valid()) {
         *view_resource.operator->().operator->() = screen_view;
     }
@@ -1094,10 +1112,15 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     // A Camera2D only drives a 2D world when no 3D camera took over.
     bool const world_2d = has_active_camera && !screen_view.active;
-    draw_2d(0, screen_view.active ? &screen_view : nullptr, world_2d ? &camera : nullptr);
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    if (!hide_2d)
+#endif
+        draw_2d(0, screen_view.active ? &screen_view : nullptr, world_2d ? &camera : nullptr);
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     if (auto overlay = sys_con.resource<UiOverlay>(); overlay.is_valid())
         _renderer.draw_ui_overlay(*overlay.operator->().operator->());
+#endif
 
     EndDrawing();
 

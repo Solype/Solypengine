@@ -27,6 +27,7 @@ using Json = nlohmann::ordered_json;
 constexpr int kVersion = 1;
 constexpr char const *kTransform = "ecs::Transform";
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
 // --- Values to JSON ---
 
 // The double whose shortest writing is the float's own: 0.3f gives 0.3,
@@ -96,12 +97,16 @@ Json value_to_json(registry& reg, FieldInfo const& field, FieldValue const& valu
         } else if constexpr (std::is_same_v<T, renderer::AssetId>) {
             return asset_to_json(reg, v);
         } else if constexpr (std::is_same_v<T, std::optional<entity>>) {
-            return nullptr; // ids mean nothing in a file
+            // Its object's id: the entity's own means nothing in a file.
+            auto& links = reg.get_components<SceneObject>();
+            return v && reg.is_entity_valid(*v) && links.contains(*v) ? Json(links[*v]->id) : Json(nullptr);
         } else {
             return v; // bool, string
         }
     }, value);
 }
+
+#endif
 
 // --- JSON to values --- (nullopt: not what the field takes)
 
@@ -204,11 +209,12 @@ std::optional<FieldValue> json_to_value(registry& reg, FieldInfo const& field, F
         } else if constexpr (std::is_same_v<T, renderer::AssetId>) {
             return to_field(json_to_asset(reg, json));
         } else {
-            return std::nullopt; // an entity
+            return std::nullopt; // an entity: instantiate() does them
         }
     }, current);
 }
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
 // --- Writing ---
 
 bool is_flat(Json const& json)
@@ -256,6 +262,8 @@ void write(Json const& json, std::string& out, int depth, bool flat = false)
     out += array ? ']' : '}';
 }
 
+#endif
+
 // --- The document ---
 
 // Why `root` isn't a scene; empty if it is one.
@@ -295,17 +303,21 @@ std::string problem_with(Json const& root)
     return {};
 }
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
 // Kept apart from the components: "name", "parent", and the object itself.
 bool is_component_saved(ComponentInfo const& info)
 {
     return info.type != typeid(Name) && info.type != typeid(GlobalTransform) && info.type != typeid(SceneObject);
 }
+#endif
 
 }
 
 struct Scene::Data {
     Json root = { { "version", kVersion }, { "entities", Json::array() } };
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     bool modified = false;
+#endif
 
     Json& objects() { return root["entities"]; }
     Json const& objects() const { return root["entities"]; }
@@ -318,12 +330,14 @@ struct Scene::Data {
         return nullptr;
     }
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     // The object `entity` was made from, nullptr for anything else.
     Json *object_of(registry& reg, entity const& entity)
     {
         auto& links = reg.get_components<SceneObject>();
         return links.contains(entity) ? find(links[entity]->id) : nullptr;
     }
+#endif
 };
 
 Scene::Scene() : _data(std::make_unique<Data>()) {}
@@ -343,7 +357,9 @@ bool Scene::parse(std::string_view text, std::string& error)
         return false;
     }
     _data->root = std::move(root);
+#ifdef SOLYPENGINE_EDITOR_TOOLS
     _data->modified = false;
+#endif
     return true;
 }
 
@@ -359,6 +375,7 @@ bool Scene::load(std::string const& file, std::string& error)
     return parse(text.str(), error);
 }
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
 std::string Scene::to_json() const
 {
     std::string text;
@@ -395,6 +412,27 @@ bool Scene::save(std::string& error)
 
 bool Scene::modified() const { return _data->modified; }
 
+void Scene::keep(registry& reg) const
+{
+    if (auto draft = reg.resource<SceneDraft>(); draft.is_valid() && !path.empty())
+        *draft.operator->().operator->() = { path, to_json(), _data->modified };
+}
+
+bool Scene::resume(registry& reg)
+{
+    auto resource = reg.resource<SceneDraft>();
+    if (!resource.is_valid() || path.empty() || resource->path != path)
+        return false;
+    SceneDraft const draft = std::exchange(*resource.operator->().operator->(), {});
+    std::string error;
+    if (!parse(draft.text, error))
+        return false;
+    _data->modified = draft.modified;
+    return true;
+}
+
+#endif
+
 std::size_t Scene::object_count() const { return _data->objects().size(); }
 
 std::vector<std::string> Scene::instantiate(registry& reg, Filter const& accept)
@@ -403,6 +441,15 @@ std::vector<std::string> Scene::instantiate(registry& reg, Filter const& accept)
     reg.register_component<SceneObject>();
     auto const infos = reg.component_infos();
     std::unordered_map<std::uint32_t, entity> made;
+    // Fields pointing to another entity: once they are all made.
+    struct Pointer {
+        ComponentInfo const *info;
+        FieldInfo const *field;
+        entity owner;
+        std::uint32_t target;
+        std::string where;
+    };
+    std::vector<Pointer> pointers;
 
     for (Json const& object : _data->objects()) {
         Json const& components = object["components"];
@@ -437,6 +484,14 @@ std::vector<std::string> Scene::instantiate(registry& reg, Filter const& accept)
                     problems.push_back(which + name + " has no field " + field_name);
                     continue;
                 }
+                if (field->is_entity && json.is_null()) {
+                    field->set(component, std::optional<entity>{});
+                    continue;
+                }
+                if (field->is_entity && json.is_number_unsigned()) {
+                    pointers.push_back({ *info, &*field, e, json.get<std::uint32_t>(), which + name + "." + field_name });
+                    continue;
+                }
                 if (auto const value = json_to_value(reg, *field, field->get(component), json))
                     field->set(component, *value);
                 else
@@ -461,6 +516,12 @@ std::vector<std::string> Scene::instantiate(registry& reg, Filter const& accept)
             continue;
         }
         globals[child->second]->_parent = parent->second;
+    }
+    for (Pointer const& pointer : pointers) {
+        if (auto const target = made.find(pointer.target); target != made.end())
+            pointer.field->set(pointer.info->find(reg, pointer.owner), std::optional<entity>{ target->second });
+        else
+            problems.push_back(pointer.where + " points to " + std::to_string(pointer.target) + ", which isn't there");
     }
     return problems;
 }
@@ -490,6 +551,7 @@ std::optional<Transform> Scene::start_transform(SceneObject const& object) const
     return transform;
 }
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
 bool Scene::contains(registry& reg, entity const& entity) const
 {
     return _data->object_of(reg, entity) != nullptr;
@@ -551,6 +613,15 @@ void Scene::remove(registry& reg, entity const& entity)
         if (!gone.contains(other["id"].get<std::uint32_t>()))
             kept.push_back(std::move(other));
     _data->objects() = std::move(kept);
+    // Nobody points to them anymore.
+    for (ComponentInfo const *info : reg.component_infos())
+        for (FieldInfo const& field : info->fields)
+            if (field.is_entity)
+                for (Json& other : _data->objects())
+                    if (auto const component = other["components"].find(info->name); component != other["components"].end())
+                        if (auto const target = component->find(field.name); target != component->end()
+                            && target->is_number_unsigned() && gone.contains(target->get<std::uint32_t>()))
+                            *target = nullptr;
     _data->modified = true;
 
     auto& links = reg.get_components<SceneObject>();
@@ -574,6 +645,10 @@ void Scene::record_component(registry& reg, entity const& entity, ComponentInfo 
 
 void Scene::record_field(registry& reg, entity const& entity, ComponentInfo const& info, FieldInfo const& field)
 {
+    if (info.type == typeid(GlobalTransform) && field.is_entity) {
+        record_parent(reg, entity);
+        return;
+    }
     Json *object = _data->object_of(reg, entity);
     void const *component = info.find(reg, entity);
     if (!object || !component || !is_component_saved(info))
@@ -601,11 +676,41 @@ void Scene::record_name(registry& reg, entity const& entity)
     _data->modified = true;
 }
 
+void Scene::record_parent(registry& reg, entity const& entity)
+{
+    Json *object = _data->object_of(reg, entity);
+    if (!object)
+        return;
+    auto& globals = reg.get_components<GlobalTransform>();
+    Json const *parent = globals.contains(entity) && globals[entity]->_parent
+        ? _data->object_of(reg, *globals[entity]->_parent) : nullptr;
+    if (parent) {
+        // Before the components, also when it's new.
+        Json attached = Json::object();
+        for (auto const& [key, value] : object->items())
+            if (key == "id" || key == "name")
+                attached[key] = value;
+        attached["parent"] = (*parent)["id"];
+        for (auto const& [key, value] : object->items())
+            if (key != "parent")
+                attached[key] = value;
+        *object = std::move(attached);
+    } else {
+        object->erase("parent");
+    }
+    _data->modified = true;
+    for (ComponentInfo const *info : reg.component_infos())
+        if (info->type == typeid(Transform))
+            record_component(reg, entity, *info);
+}
+
 void Scene::forget_component(registry& reg, entity const& entity, ComponentInfo const& info)
 {
     Json *object = _data->object_of(reg, entity);
     if (object && (*object)["components"].erase(info.name) > 0)
         _data->modified = true;
 }
+
+#endif
 
 }

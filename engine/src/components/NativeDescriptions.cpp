@@ -1,6 +1,7 @@
 #include "components/NativeDescriptions.hpp"
 #include "components/AudioSource.hpp"
 #include "components/GlobalTransform.hpp"
+#include "components/Hierarchy.hpp"
 #include "components/MusicSource.hpp"
 #include "components/Name.hpp"
 #include "components/Transform.hpp"
@@ -28,7 +29,13 @@ void describe_common(ecs::registry& reg)
 
     // The matrix comes from Transform: nothing to edit there.
     reg.describe_component<ecs::GlobalTransform>()
-        .read_only("parent", &ecs::GlobalTransform::_parent);
+        .select_entity("parent", &ecs::GlobalTransform::_parent)
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        // Changed alone, the entity would jump.
+        .refuse_if(ecs::parent_refusal)
+        .assign_with(ecs::set_parent)
+#endif
+        ;
 
     reg.describe_component<audio::AudioSource>()
         .field("sound", &audio::AudioSource::sound)

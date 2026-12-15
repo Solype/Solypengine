@@ -42,6 +42,8 @@ struct EngineState {
     // (UI animation, FPS counters) read unscaled_delta_time instead.
     float time_scale = 1.0f;
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // --- The editor's: left out of Release builds ---
     // A tool's own pause (the editor's), on top of the game's: every dt is
     // 0 whatever time_scale says, which the game keeps writing as it
     // likes. Games leave both alone.
@@ -50,9 +52,22 @@ struct EngineState {
     // by one, to watch a simulation step. Core counts it down.
     int frozen_steps = 0;
 
+    // A tool wants the level played now (the editor's Play): a game goes
+    // straight into it, past its menus. Set by the tool, put back to false
+    // by the game once done; one without menus can ignore it.
+    bool start_level = false;
+#endif
+
     // The time scale that applies now, `frozen` included (frozen_steps
     // aside: that's for the next ticks only).
-    float effective_time_scale() const { return frozen ? 0.0f : time_scale; }
+    float effective_time_scale() const
+    {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        if (frozen)
+            return 0.0f;
+#endif
+        return time_scale;
+    }
 
     // This frame's real elapsed time in seconds, before time_scale.
     // Written by Core before any system runs. Per frame, not per tick: a

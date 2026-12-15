@@ -51,6 +51,10 @@ set_target_properties(engine PROPERTIES
     OUTPUT_NAME solypengine
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
+solypengine_claim_output(engine)
+if(SOLYPENGINE_EDITOR_BUILD)
+    target_compile_definitions(engine PRIVATE SOLYPENGINE_EDITOR_BUILD)
+endif()
 
 
 add_library(game_headers INTERFACE)
@@ -84,6 +88,8 @@ target_link_libraries(ecs_tests PRIVATE glm)
 target_compile_features(ecs_tests PRIVATE cxx_std_20)
 target_compile_options(ecs_tests PRIVATE ${SOLYPENGINE_ASAN})
 target_link_options(ecs_tests PRIVATE ${SOLYPENGINE_ASAN})
+# In every build, those without the editor included.
+target_compile_definitions(ecs_tests PRIVATE SOLYPENGINE_EDITOR_TOOLS)
 add_test(NAME ecs COMMAND ecs_tests)
 
 # Headless tests of the renderers' shared parts (SceneOccluders, its grid

@@ -40,6 +40,12 @@ struct FieldInfo {
     std::function<void(void *component, FieldValue const& value)> set;
     // Enums: the name of each value, from 0. Empty for everything else.
     std::vector<std::string> labels;
+    // Points to another entity, or to none (ComponentDescription::
+    // select_entity).
+    bool is_entity = false;
+
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // --- For editing only: left out of Release builds ---
     // Numbers: what they are kept within when edited, and how much they
     // change per pixel dragged (0: up to the tool).
     float min = std::numeric_limits<float>::lowest();
@@ -47,6 +53,17 @@ struct FieldInfo {
     float step = 0.0f;
     // Integers: shown in hexadecimal (channel masks, flags).
     bool is_mask = false;
+    // Entities: may following the field from one to the next come back to
+    // where it started (two entities pointing to each other, or one to
+    // itself)?
+    bool allow_recursion = false;
+    // Entities: why `entity`'s can't point to `target`, nullptr if it can.
+    // Empty: any will do.
+    std::function<char const *(registry& reg, entity const& entity, ecs::entity const& target)> refuse;
+    // Entities: what changes the field when it takes more than `set`. false
+    // if it couldn't.
+    std::function<bool(registry& reg, entity const& entity, std::optional<ecs::entity> const& target)> assign;
+#endif
 };
 
 // What the registry knows of a component type without its C++ type: made
@@ -81,7 +98,9 @@ struct ComponentInfo {
 //       .property("speed", [](Light const& l) { return l.speed(); },
 //                          [](Light& l, float v) { l.set_speed(v); });
 //
-// range(), step() and mask() apply to the field just before them.
+// range(), step(), mask()... apply to the field just before them. They are
+// for tools only, and do nothing in a build without the editor (Release),
+// like read_only().
 template<typename Component>
 class ComponentDescription {
 public:
@@ -94,7 +113,7 @@ public:
     template<typename T>
     ComponentDescription& field(std::string name, T Component::*member)
     {
-        add_read_only(std::move(name), member);
+        add_shown(std::move(name), member);
         _info.fields.back().set = [member](void *component, FieldValue const& value) {
             static_cast<Component *>(component)->*member = from_value<T>(value);
         };
@@ -103,11 +122,46 @@ public:
 
     // Shown, not edited: what a system computes.
     template<typename T>
-    ComponentDescription& read_only(std::string name, T Component::*member)
+    ComponentDescription& read_only([[maybe_unused]] std::string name, [[maybe_unused]] T Component::*member)
     {
-        add_read_only(std::move(name), member);
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        add_shown(std::move(name), member);
+#endif
         return *this;
     }
+
+    // Another entity, picked from a list or by name in the editor, and saved
+    // in a scene as that entity's id there. Following it from entity to
+    // entity can't come back to the first one, unless allow_recursion().
+    ComponentDescription& select_entity(std::string name, std::optional<ecs::entity> Component::*member)
+    {
+        return field(std::move(name), member);
+    }
+
+    // For two entities to point to each other, or one to itself: a system
+    // following the field must be ready for it.
+    ComponentDescription& allow_recursion()
+    {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        _info.fields.back().allow_recursion = true;
+#endif
+        return *this;
+    }
+
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // FieldInfo::refuse and FieldInfo::assign.
+    ComponentDescription& refuse_if(decltype(FieldInfo::refuse) refuse)
+    {
+        _info.fields.back().refuse = std::move(refuse);
+        return *this;
+    }
+
+    ComponentDescription& assign_with(decltype(FieldInfo::assign) assign)
+    {
+        _info.fields.back().assign = std::move(assign);
+        return *this;
+    }
+#endif
 
     // An enum whose values go 0, 1, 2... in the order of `labels`.
     template<typename T>
@@ -135,22 +189,28 @@ public:
         return *this;
     }
 
-    ComponentDescription& range(float min, float max)
+    ComponentDescription& range([[maybe_unused]] float min, [[maybe_unused]] float max)
     {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
         _info.fields.back().min = min;
         _info.fields.back().max = max;
+#endif
         return *this;
     }
 
-    ComponentDescription& step(float step)
+    ComponentDescription& step([[maybe_unused]] float step)
     {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
         _info.fields.back().step = step;
+#endif
         return *this;
     }
 
     ComponentDescription& mask()
     {
+#ifdef SOLYPENGINE_EDITOR_TOOLS
         _info.fields.back().is_mask = true;
+#endif
         return *this;
     }
 
@@ -185,10 +245,11 @@ private:
     }
 
     template<typename T>
-    void add_read_only(std::string name, T Component::*member)
+    void add_shown(std::string name, T Component::*member)
     {
         FieldInfo info;
         info.name = std::move(name);
+        info.is_entity = std::is_same_v<T, std::optional<ecs::entity>>;
         info.get = [member](void const *component) {
             return to_value<T>(static_cast<Component const *>(component)->*member);
         };

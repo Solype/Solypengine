@@ -42,6 +42,7 @@ function(solypengine_add_plugin name)
         RUNTIME_OUTPUT_DIRECTORY ${SOLYPENGINE_PLUGIN_DIR}
         BUILD_RPATH "$ORIGIN"
     )
+    solypengine_claim_output(${name})
 endfunction()
 
 file(GLOB plugin_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/*)
