@@ -66,6 +66,11 @@ struct EngineState {
     // exactly one tick per frame, with the frame's own dt.
     float fixed_delta_time = 1.0f / 60.0f;
 
+    // Frames drawn per second, at most: Core sleeps off what is left of
+    // each one. 0 = no limit. Doesn't change the tick rate, and headless
+    // ignores it (it runs at the tick rate already).
+    float max_fps = 120.0f;
+
     // Ticks run since startup. Core increments it before each tick, so
     // during a tick it is that tick's number (the first one is 1).
     std::uint64_t tick = 0;
