@@ -9,7 +9,8 @@
 namespace editor {
 
 // The "Inspector" panel: the selected entity's components, their fields
-// edited in place (registry::describe_component).
+// edited in place (registry::describe_component), and in the ecs::Scene
+// when the entity is part of it.
 class Inspector {
 public:
     void draw(ecs::registry& reg, std::optional<ecs::entity>& selected);
@@ -17,7 +18,8 @@ public:
 private:
     void draw_component(ecs::registry& reg, ecs::entity entity, ecs::ComponentInfo const& info,
         std::optional<ecs::entity>& selected);
-    void draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void *component,
+    // Whether it was edited.
+    bool draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void *component,
         std::optional<ecs::entity>& selected);
     void draw_add_component(ecs::registry& reg, ecs::entity entity);
     // Rotations are edited as angles.

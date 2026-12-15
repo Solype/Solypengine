@@ -196,7 +196,7 @@ void WorldVisualSystem::execute(float, Accessor sys, ecs::Command& command)
     for (auto [entity, tag] : sys.query<EnemyBullet>())
         bullet(entity, renderer::Color::Red);
 
-    // Same looks as create_scenery's.
+    // Same looks as scenes/arena.json's crates and balls.
     for (auto [entity, look] : sys.query<PropLook>()) {
         if (cuboids.contains(entity) || spheres.contains(entity))
             continue;
@@ -229,21 +229,27 @@ void WorldVisualSystem::execute(float, Accessor sys, ecs::Command& command)
     }
 }
 
-NightLightSystem::NightLightSystem(ecs::entity sun, ecs::entity ambient)
-    : _sun(sun), _ambient(ambient)
-{
-}
-
 void NightLightSystem::execute(float, Accessor sys, ecs::Command&)
 {
     auto controls = sys.resource<ArenaControls>();
     if (!controls.is_valid())
         return;
     bool const night = controls->night;
-    if (auto& sun = sys.get<components3d::Light>(_sun))
-        sun->intensity = night ? 0.08f : 0.8f;
-    if (auto& ambient = sys.get<components3d::Light>(_ambient))
-        ambient->intensity = night ? 0.12f : 0.45f;
+    if (night == _night)
+        return;
+    _night = night;
+    for (auto [entity, light, name] : sys.query<components3d::Light, ecs::Name>()) {
+        if (name.value != kSunName && name.value != kAmbientName)
+            continue;
+        if (night) {
+            _day_intensity[entity] = light.intensity;
+            light.intensity = name.value == kSunName ? 0.08f : 0.12f;
+        } else if (auto const day = _day_intensity.find(entity); day != _day_intensity.end()) {
+            light.intensity = day->second;
+        }
+    }
+    if (!night)
+        _day_intensity.clear();
 }
 
 void TerminalRequestSystem::execute(float dt, Accessor sys, ecs::Command&)

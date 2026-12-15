@@ -29,6 +29,7 @@
 #include "input/MouseButton.hpp"
 #include "input/InputBindings.hpp"
 #include "input/PlayerInput.hpp"
+#include "scene/Scene.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -213,6 +214,7 @@ void Core::register_native_components()
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
     _reg.register_component<ecs::Name>();
+    _reg.register_component<ecs::SceneObject>();
     describe_native_components(_reg);
 }
 

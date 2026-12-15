@@ -2,6 +2,7 @@
 #include "components/Name.hpp"
 #include "editor/EntityList.hpp"
 #include "graphics/AssetStore.hpp"
+#include "scene/Scene.hpp"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/type_ptr.hpp>
@@ -67,6 +68,15 @@ bool edit_asset(ecs::registry& reg, char const *label, renderer::AssetId& id)
     return edited;
 }
 
+// Edits are kept in the scene too, if the entity is part of it: that's
+// what gets saved (see ecs::Scene).
+template<typename Record>
+void record(ecs::registry& reg, Record const& what)
+{
+    if (auto scene = reg.resource<ecs::Scene>(); scene.is_valid())
+        what(*scene.operator->().operator->());
+}
+
 bool same_rotation(glm::quat const& a, glm::quat const& b)
 {
     return std::abs(glm::dot(a, b)) > 0.999999f;
@@ -89,7 +99,7 @@ bool Inspector::edit_rotation(char const *label, glm::quat& rotation)
     return true;
 }
 
-void Inspector::draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void *component,
+bool Inspector::draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void *component,
     std::optional<ecs::entity>& selected)
 {
     ecs::FieldValue value = field.get(component);
@@ -176,6 +186,7 @@ void Inspector::draw_field(ecs::registry& reg, ecs::FieldInfo const& field, void
     if (edited && !read_only)
         field.set(component, value);
     ImGui::PopID();
+    return edited && !read_only;
 }
 
 void Inspector::draw_component(ecs::registry& reg, ecs::entity entity, ecs::ComponentInfo const& info,
@@ -197,13 +208,16 @@ void Inspector::draw_component(ecs::registry& reg, ecs::entity entity, ecs::Comp
             ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.38f);
             ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
             for (auto const& field : info.fields)
-                draw_field(reg, field, component, selected);
+                if (draw_field(reg, field, component, selected))
+                    record(reg, [&](ecs::Scene& scene) { scene.record_field(reg, entity, info, field); });
             ImGui::EndTable();
         }
     }
     ImGui::PopID();
-    if (!keep)
+    if (!keep) {
         info.remove(reg, entity);
+        record(reg, [&](ecs::Scene& scene) { scene.forget_component(reg, entity, info); });
+    }
 }
 
 void Inspector::draw_add_component(ecs::registry& reg, ecs::entity entity)
@@ -225,6 +239,7 @@ void Inspector::draw_add_component(ecs::registry& reg, ecs::entity entity)
                 continue;
             if (ImGui::Selectable(info->name.c_str())) {
                 info->add(reg, entity);
+                record(reg, [&](ecs::Scene& scene) { scene.record_component(reg, entity, *info); });
                 ImGui::CloseCurrentPopup();
             }
         }
@@ -261,11 +276,18 @@ void Inspector::draw(ecs::registry& reg, std::optional<ecs::entity>& selected)
             reg.remove_component<ecs::Name>(entity);
         else
             reg.emplace_component<ecs::Name>(entity, ecs::Name{ name });
+        record(reg, [&](ecs::Scene& scene) { scene.record_name(reg, entity); });
     }
+    record(reg, [&](ecs::Scene& scene) {
+        if (!scene.contains(reg, entity))
+            ImGui::TextDisabled("Not in the scene: edits aren't saved");
+    });
     ImGui::Separator();
 
     for (auto const *info : reg.component_infos())
-        if (info->type != typeid(ecs::Name)) // just above
+        // The name is just above, and the link to the scene isn't to be
+        // touched.
+        if (info->type != typeid(ecs::Name) && info->type != typeid(ecs::SceneObject))
             draw_component(reg, entity, *info, selected);
 
     ImGui::Spacing();

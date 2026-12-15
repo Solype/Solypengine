@@ -72,15 +72,16 @@ rigid-body physics.
   whole game and replicates it. See "Networking" below.
 
 - **In-game editor** (`plugins/editor`, F1, raylib renderer only): the
-  entities as a tree, an inspector editing their components live, pause
-  and step. See "The editor" below.
+  entities as a tree, an inspector editing their components live, saved to
+  the game's scene file, pause and step. See "The editor" below.
 
 ## Building
 
 Requirements: CMake ≥ 3.20, a C++20 compiler (GCC or Clang), and the
 system libraries raylib needs on Linux (X11/Wayland, OpenGL). raylib 5.5,
 glm 1.0.1 and standalone Asio 1.30.2 (the network plugin's UDP sockets) are
-downloaded automatically by `FetchContent`. The
+downloaded automatically by `FetchContent`, like nlohmann/json 3.11.3
+(scene files). The
 ASCII renderer also needs the wide ncurses headers (Fedora:
 `ncurses-devel`, Debian/Ubuntu: `libncurses-dev`); without them it is
 skipped with a message. It downloads cgltf 1.14 (glTF loading).
@@ -168,6 +169,10 @@ The suites run with no window and no plugin loading:
   occluders' grid raycast against a plain walk on random scenes, the
   cache that skips boxes that didn't move, and the camera frustum.
 
+- `bullethell/tests/scene_tests.cpp` covers the scene files on the real
+  `arena.json`: it loads without a problem and writes back byte for byte,
+  the simulation stays out of it, editing, filters, bad files.
+
 ### Profiling systems (Debug only)
 
 Debug builds print a table every 5 s on stdout: the average and max time
@@ -217,12 +222,13 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
     systems/      Transform, PlayerInput, Sprite/SkeletalAnimation
     graphics/     IRenderer, AssetStore, components3d, Color, WindowInfo, Environment
     input/        KeyCode, MouseButton, ButtonInput, InputEvents
+    scene/        Scene (levels as JSON)
     game/         GameInterface, PluginInterface (contracts for games and ./plugins libraries)
   tests/        headless ECS tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
-bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs
+bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/arena.json, tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
@@ -650,8 +656,13 @@ everything back, and resumes the game if the editor had paused it.
   game's own `time_scale`. Ticks keep running with dt 0, so an edited
   `Transform` still shows.
 
-Nothing is saved: edits last until the game reloads. On a network client,
-the server's next snapshot overwrites what it replicates.
+- **Save** (Ctrl S): writes the scene file, see "Scenes" below. Entities
+  that aren't part of the scene are dimmed, and edits to them last until
+  the game reloads; right click adds one to the scene or takes it out.
+  "New" creates in the scene. `Save*` means there is something to save.
+
+On a network client, the server's next snapshot overwrites what it
+replicates.
 
 How it fits:
 
@@ -667,6 +678,31 @@ How it fits:
   Backends apply `effective_cursor_mode()`.
 
 Panel positions are kept in `editor.ini` (git-ignored).
+
+### Scenes (`engine/includes/scene/Scene.hpp`)
+
+A level as data: `ecs::Scene` reads objects, their components and fields
+from JSON (the format is in the header), and `instantiate()` makes the
+entities, through the same descriptions as the inspector. The game
+emplaces it as a resource; the editor saves whichever it finds.
+
+- A scene holds how things **start**. Only editor edits change it, never
+  the simulation: saving mid-game doesn't save the crates where they were
+  shoved. `Scene::start_transform` gives a game that start back.
+- `ecs::SceneObject` marks the entities made from it.
+- bullethell's is `bullethell/scenes/arena.json`: floor, sun and fill
+  light, crates, balls, pillars. The player, the HUD and the diegetic
+  screens are still made in C++.
+- The file is built into `libbullethell`. **Debug** builds read the file
+  itself instead: save, then relaunch. **Release** builds use the built-in
+  copy: save, then rebuild. If the file can't be read, Debug says why,
+  uses the built-in copy and turns saving off.
+- The sun and the fill light are found by name (`Sun`, `Ambient light`) to
+  dim them at night.
+
+Not saved: a component nobody described, `Material::params`, `Environment`
+(fog, shadows). Online, clients draw a crate or a ball from its `PropLook`:
+change its `size` along with the `Cuboid`'s, a new color won't show there.
 
 ### Networking (`plugins/network`)
 
