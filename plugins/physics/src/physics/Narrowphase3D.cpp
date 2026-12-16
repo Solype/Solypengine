@@ -1,4 +1,5 @@
 #include "physics/Narrowphase3D.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -138,6 +139,78 @@ void face_contact(Box const& ref, Box const& inc, int ref_axis, glm::vec3 const&
             points[count++] = { polygon.points[i] + normal * (depth * 0.5f), depth };
     }
     add_reduced(points.data(), count, normal, out);
+}
+
+// Where along a capsule's segment, in the box's space (`center`, `axis`), it
+// comes closest to the box. The squared distance is convex and quadratic
+// between the points where the segment crosses a face's plane, so its slope
+// only rises, in straight lines: where it crosses 0 is found exactly.
+float closest_to_box(glm::vec3 const& center, glm::vec3 const& axis, float half_segment, glm::vec3 const& half_extents)
+{
+    auto const slope = [&](float s) {
+        glm::vec3 const p = center + axis * s;
+        return glm::dot(axis, p - glm::clamp(p, -half_extents, half_extents));
+    };
+    std::array<float, 8> stops{ -half_segment, half_segment };
+    std::size_t count = 2;
+    for (int k = 0; k < 3; ++k) {
+        if (std::abs(axis[k]) < 1e-6f)
+            continue;
+        for (float const face : { -half_extents[k], half_extents[k] })
+            if (float const s = (face - center[k]) / axis[k]; std::abs(s) < half_segment)
+                stops[count++] = s;
+    }
+    std::sort(stops.begin(), stops.begin() + static_cast<std::ptrdiff_t>(count));
+
+    float previous = stops[0];
+    float previous_slope = slope(previous);
+    if (previous_slope >= 0.0f)
+        return previous;
+    for (std::size_t i = 1; i < count; ++i) {
+        float const current_slope = slope(stops[i]);
+        if (current_slope >= 0.0f)
+            return previous + (stops[i] - previous) * (previous_slope / (previous_slope - current_slope));
+        previous = stops[i];
+        previous_slope = current_slope;
+    }
+    return previous;
+}
+
+// The part of the capsule's segment over the box's face `axis` (on its
+// `sign` side), both in the box's space: a contact at each end of it that
+// touches.
+void capsule_on_face(glm::vec3 const& center, glm::vec3 const& direction, Capsule const& a, Box const& b, int axis,
+    float sign, Manifold &out)
+{
+    float from = -a.half_segment;
+    float to = a.half_segment;
+    for (int side : { (axis + 1) % 3, (axis + 2) % 3 }) {
+        if (std::abs(direction[side]) < 1e-6f) {
+            if (std::abs(center[side]) > b.half_extents[side])
+                return;
+            continue;
+        }
+        float const s1 = (-b.half_extents[side] - center[side]) / direction[side];
+        float const s2 = (b.half_extents[side] - center[side]) / direction[side];
+        from = std::max(from, std::min(s1, s2));
+        to = std::min(to, std::max(s1, s2));
+    }
+    if (from > to)
+        return;
+
+    glm::vec3 const outward = b.axes[axis] * sign;
+    int count = 0;
+    for (float const s : { from, to }) {
+        if (count == 1 && to - from < 1e-3f)
+            break;
+        float const depth = a.radius + b.half_extents[axis] - (center[axis] + direction[axis] * s) * sign;
+        if (depth >= 0.0f)
+            out.points[count++] = { a.center + a.axis * s - outward * (a.radius - depth * 0.5f), depth };
+    }
+    if (count == 0)
+        return;
+    out.normal = -outward;
+    out.count = count;
 }
 
 }
@@ -355,6 +428,190 @@ bool box_half_space(Box const& a, HalfSpace const& b, Manifold &out)
         return false;
     out.normal = -b.normal;
     add_reduced(points.data(), count, out.normal, out);
+    return true;
+}
+
+bool sphere_capsule(Sphere const& a, Capsule const& b, Manifold &out)
+{
+    float const along = glm::clamp(glm::dot(a.center - b.center, b.axis), -b.half_segment, b.half_segment);
+    glm::vec3 const closest = b.center + b.axis * along;
+    if (!sphere_sphere(a, { closest, b.radius }, out))
+        return false;
+    // Centered right on the segment: out sideways, the shortest way.
+    if (glm::vec3 const d = closest - a.center; glm::dot(d, d) <= 1e-12f) {
+        glm::vec3 const other = std::abs(b.axis.x) < 0.5f ? glm::vec3{1.0f, 0.0f, 0.0f} : glm::vec3{0.0f, 1.0f, 0.0f};
+        out.normal = glm::normalize(glm::cross(b.axis, other));
+        out.points[0].position = a.center + out.normal * (a.radius - out.points[0].depth * 0.5f);
+    }
+    return true;
+}
+
+bool capsule_capsule(Capsule const& a, Capsule const& b, Manifold &out)
+{
+    // Closest points of the two segments, at `s` along a's, `t` along b's.
+    glm::vec3 const r = a.center - b.center;
+    float const along = glm::dot(a.axis, b.axis);
+    float const c = glm::dot(a.axis, r);
+    float const f = glm::dot(b.axis, r);
+    float const denominator = 1.0f - along * along;
+    auto const on_a = [&](float t) { return glm::clamp(t * along - c, -a.half_segment, a.half_segment); };
+    auto const on_b = [&](float s) { return glm::clamp(s * along + f, -b.half_segment, b.half_segment); };
+
+    // The part of a's segment that b's runs alongside.
+    float const reach = b.half_segment * std::abs(along);
+    float const from = std::max(-a.half_segment, -c - reach);
+    float const to = std::min(a.half_segment, -c + reach);
+    bool const alongside = denominator < 1e-3f && to - from > 1e-3f;
+
+    float s = 0.0f;
+    if (alongside)
+        s = (from + to) * 0.5f;
+    else if (denominator > 1e-6f)
+        s = glm::clamp((along * f - c) / denominator, -a.half_segment, a.half_segment);
+    float const t = on_b(s);
+    if (!alongside)
+        s = on_a(t);
+
+    glm::vec3 const d = (b.center + b.axis * t) - (a.center + a.axis * s);
+    float const distance_sq = glm::dot(d, d);
+    float const radii = a.radius + b.radius;
+    if (distance_sq > radii * radii)
+        return false;
+
+    float const distance = std::sqrt(distance_sq);
+    glm::vec3 normal;
+    if (distance > 1e-6f) {
+        normal = d / distance;
+    } else {
+        // Crossing each other: out at right angles to both.
+        glm::vec3 const other = std::abs(a.axis.x) < 0.5f ? glm::vec3{1.0f, 0.0f, 0.0f} : glm::vec3{0.0f, 1.0f, 0.0f};
+        normal = glm::normalize(denominator > 1e-6f ? glm::cross(a.axis, b.axis) : glm::cross(a.axis, other));
+        if (glm::dot(normal, r) > 0.0f)
+            normal = -normal;
+    }
+
+    int count = 0;
+    auto const add = [&](float at, float depth) {
+        if (depth >= 0.0f)
+            out.points[count++] = { a.center + a.axis * at + normal * (a.radius - depth * 0.5f), depth };
+    };
+    if (alongside) {
+        for (float const at : { from, to })
+            add(at, radii - glm::dot((b.center + b.axis * on_b(at)) - (a.center + a.axis * at), normal));
+    }
+    if (count == 0)
+        add(s, radii - distance);
+    out.normal = normal;
+    out.count = count;
+    return true;
+}
+
+bool capsule_box(Capsule const& a, Box const& b, Manifold &out)
+{
+    glm::mat3 const to_local = glm::transpose(b.axes);
+    glm::vec3 const center = to_local * (a.center - b.center);
+    glm::vec3 const direction = to_local * a.axis;
+
+    float const s = closest_to_box(center, direction, a.half_segment, b.half_extents);
+    glm::vec3 const p = center + direction * s;
+    glm::vec3 const d = p - glm::clamp(p, -b.half_extents, b.half_extents);
+    float const distance_sq = glm::dot(d, d);
+    if (distance_sq > a.radius * a.radius)
+        return false;
+
+    out.count = 0;
+    if (distance_sq > 1e-10f) {
+        // The segment is outside: like a sphere at its closest point, but
+        // facing a face, all that lies along it.
+        float const distance = std::sqrt(distance_sq);
+        for (int k = 0; k < 3; ++k)
+            if (std::abs(d[k]) > 0.999f * distance)
+                capsule_on_face(center, direction, a, b, k, d[k] < 0.0f ? -1.0f : 1.0f, out);
+        float const depth = a.radius - distance;
+        float deepest = 0.0f;
+        for (int i = 0; i < out.count; ++i)
+            deepest = std::max(deepest, out.points[i].depth);
+        // Nothing along the face, or it's deeper just past its edge.
+        if (out.count == 0 || deepest < depth - 0.01f) {
+            glm::vec3 const outward = b.axes * (d / distance);
+            out.normal = -outward;
+            out.points[0] = { a.center + a.axis * s - outward * (a.radius - depth * 0.5f), depth };
+            out.count = 1;
+        }
+        return true;
+    }
+
+    // The segment goes through the box: the axis that parts them with the
+    // least movement, as in box_box. A face, or an edge and the segment.
+    float face = -std::numeric_limits<float>::max();
+    int face_axis = 0;
+    float edge = -std::numeric_limits<float>::max();
+    int edge_axis = 0;
+    glm::vec3 edge_normal{0.0f};
+    for (int k = 0; k < 3; ++k) {
+        float const separation = std::abs(center[k]) - b.half_extents[k] - a.half_segment * std::abs(direction[k]);
+        if (separation > face) {
+            face = separation;
+            face_axis = k;
+        }
+        glm::vec3 unit{0.0f};
+        unit[k] = 1.0f;
+        glm::vec3 axis = glm::cross(direction, unit);
+        float const length = glm::length(axis);
+        if (length < 1e-3f || a.half_segment <= 0.0f)
+            continue;
+        axis *= (glm::dot(axis, center) < 0.0f ? -1.0f : 1.0f) / length;
+        float const edge_separation = glm::dot(axis, center) - glm::dot(glm::abs(axis), b.half_extents);
+        if (edge_separation > edge) {
+            edge = edge_separation;
+            edge_axis = k;
+            edge_normal = axis;
+        }
+    }
+
+    constexpr float kRelativeTolerance = 0.95f;
+    constexpr float kAbsoluteTolerance = 0.01f;
+    if (kRelativeTolerance * edge > face + kAbsoluteTolerance) {
+        // The box's edge that sticks out the most that way, and where the
+        // segment comes closest to it.
+        glm::vec3 corner{0.0f};
+        for (int k = 0; k < 3; ++k)
+            if (k != edge_axis)
+                corner[k] = edge_normal[k] > 0.0f ? b.half_extents[k] : -b.half_extents[k];
+        glm::vec3 across = corner - center;
+        across[edge_axis] = 0.0f;
+        glm::vec3 flat = direction;
+        flat[edge_axis] = 0.0f;
+        float const at = glm::clamp(glm::dot(across, flat) / glm::dot(flat, flat), -a.half_segment, a.half_segment);
+        glm::vec3 const outward = b.axes * edge_normal;
+        float const depth = a.radius - edge;
+        out.normal = -outward;
+        out.points[0] = { a.center + a.axis * at - outward * (a.radius - depth * 0.5f), depth };
+        out.count = 1;
+        return true;
+    }
+
+    float const sign = center[face_axis] < 0.0f ? -1.0f : 1.0f;
+    capsule_on_face(center, direction, a, b, face_axis, sign, out);
+    return out.count > 0;
+}
+
+bool capsule_half_space(Capsule const& a, HalfSpace const& b, Manifold &out)
+{
+    int count = 0;
+    for (float const s : { -a.half_segment, a.half_segment }) {
+        // No longer than a sphere: both ends are the same.
+        if (count == 1 && a.half_segment < 1e-3f)
+            break;
+        glm::vec3 const end = a.center + a.axis * s;
+        float const gap = glm::dot(b.normal, end) - b.offset - a.radius;
+        if (gap < 0.0f)
+            out.points[count++] = { end - b.normal * (a.radius + gap * 0.5f), -gap };
+    }
+    if (count == 0)
+        return false;
+    out.normal = -b.normal;
+    out.count = count;
     return true;
 }
 

@@ -15,7 +15,7 @@ namespace physics {
 // Collider3D/RigidBody3D/Transform in place, then copying the result
 // back); tests drive it directly (engine/tests/physics3d_tests.cpp).
 struct Body3D {
-    enum class Shape { Box, Sphere, Plane };
+    enum class Shape { Box, Sphere, Plane, Capsule };
     enum class Type { Dynamic, Kinematic, Static };
 
     // Whoever owns it (PhysicsSystem3D: the entity id). Reported back in
@@ -25,6 +25,8 @@ struct Body3D {
     Shape shape = Shape::Box;
     glm::vec3 half_extents{0.5f};
     float radius = 0.5f;
+    // Capsule, along its local z: half its height, round ends included.
+    float half_height = 1.0f;
 
     Type type = Type::Dynamic;
     float mass = 1.0f;
@@ -79,7 +81,7 @@ struct RayHit3D {
     glm::vec3 normal{0.0f};
 };
 
-// A 3D rigid-body world: box / sphere / plane shapes, gravity, friction,
+// A 3D rigid-body world: box / sphere / capsule / plane shapes, gravity, friction,
 // restitution, rotation, stacking, sleeping.
 //
 // Each step() cuts the frame into equal substeps no longer than
@@ -281,11 +283,13 @@ private:
         glm::quat rotation;
         glm::vec3 half_extents;
         float radius;
+        float half_height;
 
         bool matches(std::size_t i, Body3D const& body) const
         {
             return index == i && shape == body.shape && position == body.position
-                && rotation == body.rotation && half_extents == body.half_extents && radius == body.radius;
+                && rotation == body.rotation && half_extents == body.half_extents && radius == body.radius
+                && half_height == body.half_height;
         }
     };
 

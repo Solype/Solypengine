@@ -393,7 +393,7 @@ against it and lists it in `GameInterface::plugins` (see "Plugins" below).
 Its `on_init` registers its components, resources and events, and orders
 its systems around the engine's `TransformSystem`.
 
-Add `physics::Collider3D` (`box`, `sphere`, `plane`, plus `offset`,
+Add `physics::Collider3D` (`box`, `sphere`, `capsule`, `plane`, plus `offset`,
 `friction`, `restitution`, `channels`, `is_trigger`) and, for anything that
 moves, `physics::RigidBody3D`. A collider without a body is static.
 `PhysicsSystem3D` keeps one `Body3D` per collider entity alive in
@@ -402,6 +402,10 @@ place from the components, adds new ones and removes those that are gone
 (through `remove_body()`, which wakes sleeping bodies). It then steps the
 simulation, writes the results back, and publishes `Contact3DEvent` and
 `LandedEvent`.
+
+A capsule stands along the entity's local z; `half_height` is half of its
+whole height, round ends included. For a character, give its `RigidBody3D`
+`lock_rotation`, or it falls over.
 
 The broad phase uses two uniform grids. Resting bodies (static or asleep)
 go in a grid that is kept across substeps and frames, and only rebuilt
@@ -999,7 +1003,7 @@ measured.
 ## Roadmap
 
 Highlights (details in `TODO.md`): finishing 3D (instancing, cascaded
-shadows, more lights, capsules/CCD), polishing the bullethell showcase
+shadows, more lights, CCD), polishing the bullethell showcase
 (particles, sound, waves), then networking: the transport and replication are in
 (`plugins/network`), and bullethell plays in coop online (server
 authoritative), with delta snapshots and blended playback; prediction
