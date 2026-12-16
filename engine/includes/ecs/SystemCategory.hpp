@@ -7,6 +7,8 @@ enum class SystemCategory {
     Input,    // run every frame, sequentially, before Game — on the thread that
               // calls registry::run_systems (backends like raylib poll input
               // only from the thread that owns their window/context)
+    PreTick,  // run every simulation tick, sequentially, right before Game —
+              // for what may touch anything (TickBehavior)
     Game,     // run every simulation tick (EngineState::fixed_delta_time:
               // zero, one or several times per frame), parallelized across
               // the thread pool

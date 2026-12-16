@@ -115,6 +115,7 @@ void ecs::registry::run_input_systems(float delta_time)
 
 void ecs::registry::run_tick(float delta_time)
 {
+    run_phase(SystemCategory::PreTick, delta_time, SystemProfiler::Phase::PreTick, nullptr);
     run_phase(SystemCategory::Game, delta_time, SystemProfiler::Phase::Game, &_tick_event_resetters);
 }
 

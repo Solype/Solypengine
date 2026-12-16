@@ -82,6 +82,7 @@ file(GLOB ECS_CORE_SOURCES CONFIGURE_DEPENDS src/ecs/*.cpp src/ecs/ThreadPool/*.
 add_executable(ecs_tests
     tests/ecs_tests.cpp
     ${ECS_CORE_SOURCES}
+    src/systems/TickBehaviorSystem.cpp
     src/components/GlobalTransform.cpp
     src/graphics/Color.cpp
 )

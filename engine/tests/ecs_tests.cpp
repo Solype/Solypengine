@@ -8,6 +8,7 @@
 #include "ecs/Registry.hpp"
 #include "ecs/TypeId.hpp"
 #include "graphics/SceneOccluders.hpp"
+#include "systems/TickBehaviorSystem.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <algorithm>
@@ -324,6 +325,46 @@ void test_commands_flush_per_tick()
         spawner->seen.size() > 0 ? spawner->seen[0] : 99,
         spawner->seen.size() > 1 ? spawner->seen[1] : 99,
         spawner->seen.size() > 2 ? spawner->seen[2] : 99);
+}
+
+void test_tick_behavior()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    reg.register_component<ecs::TickBehavior>();
+    auto system = std::make_unique<SpawnEveryTick>();
+    auto *game = system.get();
+    reg.systems().add_system(std::move(system));
+    reg.systems().add_system(std::make_unique<TickBehaviorSystem>(reg));
+    reg.systems().build_dependencies();
+
+    // Its own state, kept from a tick to the next; spawns, then goes.
+    int calls = 0;
+    float total = 0.0f;
+    ecs::entity const spawner = reg.create_entity();
+    reg.emplace_component<ecs::TickBehavior>(spawner,
+        [&, mine = 0](ecs::registry& all, ecs::entity self, float dt, ecs::Command& command) mutable {
+            CHECK(&all == &reg && self == spawner, "called for #%zu", static_cast<std::size_t>(self));
+            ++calls;
+            total += dt;
+            command.create_entity(Position{ 1.0f });
+            if (++mine == 2)
+                command.delete_entity(self);
+        });
+    // Nothing to call: what the editor's "add" makes.
+    reg.create_entity(ecs::TickBehavior{});
+
+    reg.run_tick(0.0f);
+    CHECK(calls == 0, "called while paused");
+    reg.run_tick(0.5f);
+    reg.run_tick(0.5f);
+    reg.run_tick(0.5f);
+    CHECK(calls == 2 && total == 1.0f, "%d calls, %f s", calls, total);
+    CHECK(!reg.is_entity_valid(spawner) || !reg.get_components<ecs::TickBehavior>().contains(spawner), "still there");
+    // What it creates is there for the same tick's Game systems, which add
+    // one each tick themselves.
+    CHECK(game->seen == (std::vector<std::size_t>{ 0, 2, 4, 5 }), "the Game system saw %zu after the first call",
+        game->seen.size() > 1 ? game->seen[1] : 99);
 }
 
 // Counts its runs into a counter that outlives it (an unloaded system is
@@ -646,6 +687,7 @@ int main()
         { "events", test_events },
         { "event scopes", test_event_scopes },
         { "commands flush per tick", test_commands_flush_per_tick },
+        { "tick behavior", test_tick_behavior },
         { "unload owner", test_unload_owner },
         { "unload features", test_unload_features },
         { "component descriptions", test_component_descriptions },
