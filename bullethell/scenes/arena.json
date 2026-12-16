@@ -22,6 +22,7 @@
           "shape": "Plane",
           "half_extents": [16.0, 16.0, 16.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 0.0],
           "friction": 0.5,
           "restitution": 0.0,
@@ -78,6 +79,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -121,6 +123,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -164,6 +167,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -207,6 +211,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -250,6 +255,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -293,6 +299,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -336,6 +343,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -366,7 +374,7 @@
       "name": "Pyramid crate 8",
       "components": {
         "ecs::Transform": {
-          "position": [-12.5, -220.0, 48.0],
+          "position": [-15.066265, -219.99132, 47.931347],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -379,6 +387,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -409,7 +418,7 @@
       "name": "Pyramid crate 9",
       "components": {
         "ecs::Transform": {
-          "position": [83.90844, -171.548, 47.797695],
+          "position": [12.5, -220.0, 48.0],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -422,6 +431,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -452,7 +462,7 @@
       "name": "Pyramid screen",
       "components": {
         "ecs::Transform": {
-          "position": [-110.2874, -220.0, 72.0],
+          "position": [0.0, -220.0, 72.0],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -469,6 +479,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -512,6 +523,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -555,6 +567,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -598,6 +611,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -641,6 +655,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -671,7 +686,7 @@
       "name": "Crate 5",
       "components": {
         "ecs::Transform": {
-          "position": [-30.852772, 150.0, 46.734344],
+          "position": [-60.0, 150.0, 0.0],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -684,6 +699,7 @@
           "shape": "Box",
           "half_extents": [12.0, 12.0, 12.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 12.0],
           "friction": 0.6,
           "restitution": 0.0,
@@ -727,6 +743,7 @@
           "shape": "Sphere",
           "half_extents": [16.0, 16.0, 16.0],
           "radius": 14.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 14.0],
           "friction": 0.7,
           "restitution": 0.45,
@@ -770,6 +787,7 @@
           "shape": "Sphere",
           "half_extents": [16.0, 16.0, 16.0],
           "radius": 10.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 10.0],
           "friction": 0.7,
           "restitution": 0.45,
@@ -813,6 +831,7 @@
           "shape": "Sphere",
           "half_extents": [16.0, 16.0, 16.0],
           "radius": 18.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 18.0],
           "friction": 0.7,
           "restitution": 0.45,
@@ -843,9 +862,9 @@
       "name": "Pillar 1",
       "components": {
         "ecs::Transform": {
-          "position": [-210.0, -135.53372, -0.8610172],
+          "position": [-210.0, -110.0, 0.0],
           "rotation": [1.0, 0.0, 0.0, 0.0],
-          "scale": [2.13, 1.0, 0.5]
+          "scale": [1.0, 1.0, 1.0]
         },
         "components3d::Cuboid": {
           "size": [36.0, 140.0, 36.0],
@@ -854,9 +873,10 @@
         },
         "physics::Collider3D": {
           "shape": "Box",
-          "half_extents": [38.0, 18.0, 45.0],
+          "half_extents": [18.0, 18.0, 70.0],
           "radius": 16.0,
-          "offset": [0.0, 0.0, 45.0],
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 70.0],
           "friction": 0.5,
           "restitution": 0.0,
           "channels": 15,
@@ -882,6 +902,7 @@
           "shape": "Box",
           "half_extents": [18.0, 18.0, 70.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 70.0],
           "friction": 0.5,
           "restitution": 0.0,
@@ -908,6 +929,7 @@
           "shape": "Box",
           "half_extents": [18.0, 18.0, 70.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 70.0],
           "friction": 0.5,
           "restitution": 0.0,
@@ -934,11 +956,38 @@
           "shape": "Box",
           "half_extents": [18.0, 18.0, 70.0],
           "radius": 16.0,
+          "half_height": 32.0,
           "offset": [0.0, 0.0, 70.0],
           "friction": 0.5,
           "restitution": 0.0,
           "channels": 15,
           "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 26,
+      "name": "Camille",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 26.179672, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::MeshRenderer": {
+          "model": { "model": "./games/Robot.glb" },
+          "tint": [1.0, 1.0, 1.0, 1.0],
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": 5.0,
+          "specular": 1.0
+        },
+        "components3d::SkeletalAnimation": {
+          "clip": 9,
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true,
+          "playing": true
         }
       }
     }
