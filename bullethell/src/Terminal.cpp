@@ -47,8 +47,8 @@ TerminalEntities create_terminal(ecs::registry &reg)
         return make_screen_text(reg, screen, { 20.0f, kTerminalFirstEntry + static_cast<float>(i) * kTerminalEntryStep },
             kTerminalTextSize, kTerminalGreen, "");
     };
-    static_assert(kTerminalEntries == 4);
-    std::array<ecs::entity, kTerminalEntries> const entries{ entry(0), entry(1), entry(2), entry(3) };
+    static_assert(kTerminalEntries == 5);
+    std::array<ecs::entity, kTerminalEntries> const entries{ entry(0), entry(1), entry(2), entry(3), entry(4) };
     make_screen_text(reg, screen, { 12.0f, 182.0f }, 10.0f, renderer::Color::from_rgba8(80, 160, 110),
         "clic droit maintenu: utiliser - clic gauche: choisir");
 

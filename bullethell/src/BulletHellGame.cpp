@@ -3,6 +3,7 @@
 #include "Bullet.hpp"
 #include "Collision.hpp"
 #include "Controls.hpp"
+#include "Dungeon.hpp"
 #include "EmbeddedScenes.hpp"
 #include "Enemy.hpp"
 #include "GameFlow.hpp"
@@ -261,8 +262,12 @@ void BulletHellGame::on_init(ecs::registry& reg)
         environment->shininess = 24.f;
     }
 
-    reg.emplace_resource<bullethell::ArenaControls>();
+    auto &controls = reg.emplace_resource<bullethell::ArenaControls>();
+    // There from the start; a client's is the server's.
+    if (!client)
+        controls.dungeon_seed = bullethell::random_dungeon_seed();
     reg.emplace_resource<bullethell::DayLight>();
+    reg.emplace_resource<bullethell::Dungeon>();
     // Where the systems find all this. They add themselves (SYSTEM,
     // ecs/Declare.hpp), one per file of src/systems/.
     reg.emplace_resource<bullethell::World>(bullethell::World{

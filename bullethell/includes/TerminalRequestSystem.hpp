@@ -12,7 +12,7 @@ namespace bullethell {
 
 // Server, every tick: carries out the terminal entries clients used —
 // night, a heal for that client's player (once per kHealCooldown each), a
-// robot. The camera pan stays the client's own business.
+// robot, a new dungeon. The camera pan stays the client's own business.
 SYSTEM(TerminalRequestSystem,
     ecs::Components<net::Owner, PlayerAvatar, Health>,
     ecs::Resources<ArenaControls>,

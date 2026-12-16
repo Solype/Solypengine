@@ -36,6 +36,7 @@ void ReplicateWorldSystem::execute(float, Accessor sys, ecs::Command& command)
         if (controls.is_valid()) {
             arena.night = controls->night;
             arena.auto_spawn = controls->auto_spawn;
+            arena.dungeon_seed = controls->dungeon_seed;
         }
     }
 }

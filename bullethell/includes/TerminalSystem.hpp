@@ -26,8 +26,8 @@
 // CameraView resource, onto the billboard, gives the canvas pixel; not
 // through a wall: the SceneOccluders resource), and a
 // left click picks it. Entries: day/night, the security camera's pan,
-// a heal on a cooldown, and robots dropping in on their own, on or off
-// (ArenaControls::auto_spawn).
+// a heal on a cooldown, robots dropping in on their own, on or off
+// (ArenaControls::auto_spawn), and a new dungeon (its seed is shown).
 //
 // An Update system, after GameFlowSystem (Game) has set the cursor and
 // the bindings for the phase: it overrides them while the button is held.

@@ -92,6 +92,7 @@ void write_arena(ArenaState const& arena, net::ByteWriter& out)
     out.u32(static_cast<std::uint32_t>(std::max(arena.kills, 0)));
     out.u8(arena.night ? 1 : 0);
     out.u8(arena.auto_spawn ? 1 : 0);
+    out.u32(arena.dungeon_seed);
 }
 bool read_arena(net::ByteReader& in, ArenaState& arena)
 {
@@ -99,12 +100,14 @@ bool read_arena(net::ByteReader& in, ArenaState& arena)
     std::uint32_t const kills = in.u32();
     std::uint8_t const night = in.u8();
     std::uint8_t const auto_spawn = in.u8();
+    std::uint32_t const dungeon_seed = in.u32();
     if (!done(in) || !finite(survived))
         return false;
     arena.survived_time = survived;
     arena.kills = static_cast<int>(std::min<std::uint32_t>(kills, 1'000'000'000u));
     arena.night = night != 0;
     arena.auto_spawn = auto_spawn != 0;
+    arena.dungeon_seed = dungeon_seed;
     return true;
 }
 

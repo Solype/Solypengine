@@ -195,6 +195,10 @@ The suites run with no window and no plugin loading:
 - `bullethell/tests/scene_tests.cpp` covers the scene files on the real
   `arena.json`: it loads without a problem and writes back byte for byte,
   the simulation stays out of it, editing, filters, bad files.
+- `bullethell/tests/dungeon_tests.cpp` covers the dungeon generator on
+  2000 seeds: everything can be reached, the walls have no hole, and one
+  seed's checksum is fixed, so that a compiler giving another dungeon is
+  noticed.
 
 ### Profiling systems (Debug only)
 
@@ -1032,7 +1036,12 @@ and the clients mirror them.
 - **Replicated**: players (Transform, Health), robots (Transform, their
   animation clip and time, `Dying`), bullets (Transform), loose crates and
   balls (Transform, `PropLook`), and one `ArenaState` entity (scores,
-  night). `ReplicateWorldSystem` marks what the server creates.
+  night, dungeon seed). `ReplicateWorldSystem` marks what the server creates.
+- **Dungeon** (`Dungeon.hpp`): one is made at the start, south of the
+  arena, behind the pyramid; the terminal's DONJON entry makes another. Only its seed (4 bytes) is
+  sent: `DungeonSystem` builds the same walls from it on each side, also
+  for a client that joins later. Robots don't find their way around the
+  walls yet.
 - **Host**: a windowed `--server` also plays, and everyone sees it. A
   dedicated server (`--headless`) starts in Playing, and its own player
   has no body.
@@ -1044,7 +1053,7 @@ and the clients mirror them.
   in their client's color, with a barrel (`AvatarVisualSystem`); every
   player blinks while invulnerable. Pillars and the floor are static and
   local.
-- **Terminal**: on a client, night, heal and the robots switch are sent
+- **Terminal**: on a client, night, heal, the robots switch and a new dungeon are sent
   to the server as a game message (`kTerminalMessage`, reliable); the
   server heals that client's player (one heal per 15 s each). Night and
   the robots switch come back to every client in `ArenaState`. The
