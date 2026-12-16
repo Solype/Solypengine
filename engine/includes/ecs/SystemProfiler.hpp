@@ -28,9 +28,9 @@ class SystemProfiler {
 public:
     using Clock = std::chrono::steady_clock;
 
-    // Game is summed over every tick of the frame (its max is the slowest
-    // single tick); the others run once per frame.
-    enum class Phase { Input, Game, Update, Graphics, Flush, Count };
+    // PreTick and Game are summed over every tick of the frame (their max is
+    // the slowest single tick); the others run once per frame.
+    enum class Phase { Input, PreTick, Game, Update, Graphics, Flush, Count };
 
 #ifdef NDEBUG
     static constexpr bool kEnabled = false;

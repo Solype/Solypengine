@@ -161,8 +161,9 @@ class registry {
 
         // Input systems, sequentially on the calling thread.
         void run_input_systems(float delta_time);
-        // One simulation tick: Game systems (parallelized via the thread
-        // pool), then Tick events are cleared.
+        // One simulation tick: PreTick systems, sequentially on the calling
+        // thread, then Game systems (parallelized via the thread pool),
+        // then Tick events are cleared.
         void run_tick(float delta_time);
         // Update systems, sequentially on the calling thread.
         void run_update_systems(float delta_time);

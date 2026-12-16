@@ -2,6 +2,7 @@
 #include "components/AudioSource.hpp"
 #include "components/MusicSource.hpp"
 #include "components/Name.hpp"
+#include "components/TickBehavior.hpp"
 #include "components/NativeDescriptions.hpp"
 #include "graphics/AssetStore.hpp"
 #include "components/components2d.hpp"
@@ -12,6 +13,7 @@
 #include "systems/PlayerInputSystem.hpp"
 #include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
+#include "systems/TickBehaviorSystem.hpp"
 #include "systems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Event.hpp"
@@ -237,6 +239,7 @@ void Core::register_native_components()
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
     _reg.register_component<ecs::Name>();
+    _reg.register_component<ecs::TickBehavior>();
     _reg.register_component<ecs::SceneObject>();
     describe_native_components(_reg);
 }
@@ -285,6 +288,8 @@ void Core::register_native_systems()
     // Input systems run in registration order: after the renderer's, which
     // fills ButtonInput and the cursor events this one reads.
     _reg.systems().add_system(std::make_unique<PlayerInputSystem>());
+
+    _reg.systems().add_system(std::make_unique<TickBehaviorSystem>(_reg));
 
     // The physics plugin (plugins/physics) orders its systems around this
     // one: what moves Transform before it, what reads GlobalTransform after.

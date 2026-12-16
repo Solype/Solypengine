@@ -282,7 +282,7 @@ TODO.md       (git-ignored) personal roadmap, in French
 5. Load the game and call `GameInterface::on_init(reg)`. The game registers
    its own components, resources, entities and systems there.
 6. `build_dependencies()`, run Startup systems once, then run frames (Input,
-   N fixed ticks of Game, Update, Graphics — see below) until
+   N fixed ticks of PreTick and Game, Update, Graphics — see below) until
    `EngineState::should_stop`, then run Shutdown systems.
 
 The `DLLoader`s are declared before everything they loaded in `Core`, so
@@ -302,6 +302,7 @@ fast frame, several on a slow one, at most 5) and runs:
 |---|---|---|
 | `Startup` | once, before the loop | sequential |
 | `Input` | every frame, first | sequential, on the main thread (raylib) |
+| `PreTick` | every **tick**, right before Game, same dt | sequential, on the main thread |
 | `Game` | every **tick**, dt = `fixed_delta_time * time_scale` | **parallel** on the thread pool, layered |
 | `Update` | every frame, after the ticks | sequential, on the main thread |
 | `Graphics` | every frame, after Update | sequential, on the main thread (raylib) |
@@ -386,6 +387,24 @@ Rules worth remembering:
   `EngineState::unscaled_delta_time` (per frame) for UI and FPS counters,
   ideally from an `Update` system: a Game system runs once per tick, not
   once per frame.
+
+### Code on one entity (`ecs::TickBehavior`)
+
+The equivalent of Unreal's "Event Tick", for what doesn't deserve a system:
+
+```cpp
+reg.emplace_component<ecs::TickBehavior>(coin,
+    [angle = 0.0f](ecs::registry& reg, ecs::entity self, float dt, ecs::Command& command) mutable {
+        angle += dt;
+        reg.get_components<ecs::Transform>()[self]->set_local_rotation(glm::angleAxis(angle, glm::vec3(0, 0, 1)));
+    });
+```
+
+It's called every tick, before the Game systems (so before the physics),
+and not while paused. Nothing else runs meanwhile: it may read and write any
+component or resource. Creating, deleting, adding and removing still go
+through `command`. It isn't saved in scenes nor replicated. Many entities
+doing the same: write a system, it runs in parallel.
 
 ### Coordinates
 
