@@ -1,8 +1,5 @@
 #include "DebugOverlaySystem.hpp"
 #include "ecs/Command.hpp"
-#include "components/GlobalTransform.hpp"
-#include "components/Transform.hpp"
-#include "graphics/Color.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -12,32 +9,18 @@ namespace {
 constexpr float kAveragingWindow = 0.25f;
 }
 
-ecs::entity DebugOverlaySystem::create_entity(ecs::registry &reg, float screen_width)
-{
-    ecs::entity e = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(e);
-    reg.emplace_component<ecs::Transform>(e).set_local_position({ screen_width - 20.0f, 20.0f, 0.0f });
-    auto &text = reg.emplace_component<components2d::Text>(e);
-    text.size = 18.0f;
-    text.align = components2d::Text::Align::Right;
-    text.color = renderer::Color::from_rgba8(120, 255, 140);
-    reg.emplace_component<components2d::Visibility>(e).visible = false;
-    return e;
-}
-
-DebugOverlaySystem::DebugOverlaySystem(ecs::entity text)
-    : _text(text)
-{
-}
-
 void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
 {
+    auto world = sys_con.resource<bullethell::World>();
+    if (!world.is_valid())
+        return;
+
     if (auto keys = sys_con.event<input::KeyEvent>(); keys.is_valid())
         for (auto const& key : keys->read())
             if (key.pressed && key.key == input::KeyCode::F3)
                 _shown = !_shown;
 
-    if (auto &vis = sys_con.get<components2d::Visibility>(_text))
+    if (auto &vis = sys_con.get<components2d::Visibility>(world->debug_text))
         vis->visible = _shown;
     if (!_shown)
         return;
@@ -87,6 +70,6 @@ void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
-    if (auto &text = sys_con.get<components2d::Text>(_text))
+    if (auto &text = sys_con.get<components2d::Text>(world->debug_text))
         text->content = buffer;
 }

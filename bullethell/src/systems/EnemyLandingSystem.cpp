@@ -1,5 +1,13 @@
 #include "EnemyLandingSystem.hpp"
+#include "systems/PhysicsSystem3D.hpp"
+#include "NetPlayers.hpp"
+#include "EnemyAISystem.hpp"
 #include "ecs/Command.hpp"
+
+void EnemyLandingSystem::setup(ecs::SystemSetup& setup)
+{
+    setup.only_if(bullethell::simulates_world).after<PhysicsSystem3D>().after<EnemyAISystem>();
+}
 
 void EnemyLandingSystem::execute(float, Accessor sys_con, ecs::Command&)
 {

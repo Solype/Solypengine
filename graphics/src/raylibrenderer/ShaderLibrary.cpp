@@ -1,4 +1,5 @@
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
+#include "graphics/raylibrenderer/EmbeddedAssets.hpp"
 #include "EmbeddedShaders.hpp"
 #include "raymath.h"
 #include "rlgl.h"
@@ -21,7 +22,7 @@ constexpr int kShadowMapSlot = 15;
 // File contents; `found` is false if it doesn't exist.
 std::string read_text(std::string const &path, bool &found)
 {
-    found = FileExists(path.c_str());
+    found = asset_exists(path);
     if (!found)
         return {};
     char *text = LoadFileText(path.c_str());

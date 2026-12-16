@@ -70,6 +70,14 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# By default GCC marks the statics of templates "unique", and the system
+# never unloads a library holding one: reloading the game or a plugin
+# (Core::reload_game, Stop in the editor) ran its old code, whatever had
+# been rebuilt since. engine/tests/reload_tests.cpp checks they do go.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT WIN32)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-gnu-unique>)
+endif()
+
 # Header-only target for the Asio fetched above (needs a language enabled
 # for Threads, hence after project()).
 find_package(Threads REQUIRED)
@@ -118,10 +126,43 @@ if(SOLYPENGINE_EDITOR_BUILD AND NOT (SOLYPENGINE_GRAPHICS AND SOLYPENGINE_EDITOR
 endif()
 set(SOLYPENGINE_READ_SOURCES $<OR:$<CONFIG:Debug>,$<BOOL:${SOLYPENGINE_EDITOR_BUILD}>>)
 
+# Each of a game's systems a library of its own, replaced in the running game
+# when it's rebuilt (cmake/SplitSystems.cmake). Not on Windows, where this
+# was never tried.
+if(SOLYPENGINE_EDITOR_BUILD AND NOT WIN32)
+    set(split_default ON)
+else()
+    set(split_default OFF)
+endif()
+option(SOLYPENGINE_SPLIT_SYSTEMS "One library per system of the game" ${split_default})
+if(SOLYPENGINE_SPLIT_SYSTEMS AND (WIN32 OR NOT SOLYPENGINE_EDITOR))
+    message(FATAL_ERROR "SOLYPENGINE_SPLIT_SYSTEMS needs SOLYPENGINE_EDITOR, and isn't for Windows")
+endif()
+include(cmake/SplitSystems.cmake)
+define_property(TARGET PROPERTY SYSTEM_LIBRARIES BRIEF_DOCS "The libraries of a game's systems"
+    FULL_DOCS "Set by solypengine_split_systems")
+
+# One executable with the game in it (cmake/Package.cmake), to hand out:
+# what is a library elsewhere is linked into the engine.
+option(SOLYPENGINE_PACKAGE "Build one executable holding the renderer, the game and its files" OFF)
+if(SOLYPENGINE_PACKAGE AND (NOT SOLYPENGINE_GRAPHICS OR SOLYPENGINE_EDITOR OR SOLYPENGINE_ASCII))
+    message(FATAL_ERROR "SOLYPENGINE_PACKAGE needs SOLYPENGINE_GRAPHICS, without SOLYPENGINE_EDITOR nor SOLYPENGINE_ASCII")
+endif()
+if(SOLYPENGINE_PACKAGE)
+    set(SOLYPENGINE_LIBRARY_TYPE OBJECT)
+else()
+    set(SOLYPENGINE_LIBRARY_TYPE SHARED)
+endif()
+include(cmake/Package.cmake)
+
 # solypengine_claim_output(<target>): for what is built into the source tree
 # (the engine, games, plugins, renderers), the same files whatever the build
 # directory. Switching from one build to another links them again.
 function(solypengine_claim_output target)
+    # A package leaves the source tree alone.
+    if(SOLYPENGINE_PACKAGE)
+        return()
+    endif()
     add_custom_target(${target}_claim
         COMMAND ${CMAKE_COMMAND}
             "-DOUTPUT=$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_NAME:${target}>"
@@ -142,4 +183,8 @@ if(SOLYPENGINE_GRAPHICS)
 endif()
 if(SOLYPENGINE_ASCII)
     add_subdirectory(ascii)
+endif()
+
+if(SOLYPENGINE_PACKAGE)
+    solypengine_package(bullethell RENDERER graphics PLUGINS ${BULLETHELL_PLUGINS})
 endif()

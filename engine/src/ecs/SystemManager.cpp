@@ -1,4 +1,5 @@
 #include "ecs/SystemManager.hpp"
+#include "ecs/ComponentInfo.hpp"
 #include "ecs/ISystem.hpp"
 #include <algorithm>
 #include <iostream>
@@ -238,6 +239,32 @@ SysId Manager::add_system(std::unique_ptr<ISystem> sys)
     return SysId(this, raw);
 }
 
+std::optional<SysId> Manager::find_system(std::string_view type_name)
+{
+    for (auto& sys : _all_systems) {
+        ISystem& found = *sys;
+        if (detail::readable_type_name(typeid(found)) == type_name)
+            return SystemId(this, &found);
+    }
+    return std::nullopt;
+}
+
+SysId Manager::replace_system(SystemId const& old, system sys)
+{
+    auto const same = [&](system const& one) { return one.get() == old._ptr; };
+    SystemId const added = add_system(std::move(sys));
+    SystemInfo const& before = _system_info.at(old._ptr);
+    SystemInfo& after = _system_info.at(added._ptr);
+    after.owner = before.owner;
+    after.is_enabled = before.is_enabled;
+
+    // Systems without a dependency between them run in this order.
+    auto const place = std::find_if(_all_systems.begin(), _all_systems.end(), same);
+    std::rotate(place, _all_systems.end() - 1, _all_systems.end());
+    remove_system(old);
+    return added;
+}
+
 //////////////////////////////////////////
 /// PRIVATE METHODS
 /////////////////////////////////////////
@@ -286,6 +313,10 @@ void Manager::add_dependency(NodeRef self, NodeRef other)
             << std::endl;
         return;
     }
+
+    // Said already (both ways round: after<B>() in A, before<A>() in B).
+    if (std::find(self_info.depends_on.begin(), self_info.depends_on.end(), other) != self_info.depends_on.end())
+        return;
 
     _system_info.at(self.node).depends_on.push_back(other);
     remove_from_independant_pool(self);

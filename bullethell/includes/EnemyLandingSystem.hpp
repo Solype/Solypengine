@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Enemy.hpp"
-#include "ecs/BaseSystem.hpp"
+#include "ecs/Declare.hpp"
 #include "graphics/components3d.hpp"
 #include "physics/LandedEvent.hpp"
 
@@ -9,11 +9,11 @@
 // EnemyAISystem take over) and switches it from its falling clip to
 // walking. Must run after PhysicsSystem3D (it reads that frame's
 // LandedEvent).
-class EnemyLandingSystem : public ecs::BaseSystem<
+SYSTEM(EnemyLandingSystem,
     ecs::Components<bullethell::Enemy, bullethell::Dying, components3d::SkeletalAnimation>,
     ecs::Resources<>,
-    ecs::Events<physics::LandedEvent>
-> {
-public:
+    ecs::Events<physics::LandedEvent>)
+{
+    static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 };

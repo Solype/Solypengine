@@ -13,8 +13,13 @@ std::string ecs::ComponentInfo::short_name() const
 
 std::string ecs::detail::readable_type_name(std::type_index type)
 {
+    return readable_type_name(type.name());
+}
+
+std::string ecs::detail::readable_type_name(char const *mangled)
+{
     int status = 0;
     std::unique_ptr<char, void (*)(void *)> const readable(
-        abi::__cxa_demangle(type.name(), nullptr, nullptr, &status), std::free);
-    return status == 0 && readable ? readable.get() : type.name();
+        abi::__cxa_demangle(mangled, nullptr, nullptr, &status), std::free);
+    return status == 0 && readable ? readable.get() : mangled;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ecs/Declarations.hpp"
 #include "ecs/Registry.hpp"
 #include <string>
 #include <vector>
@@ -19,6 +20,8 @@ struct GameInterface
 
     // Called once, after native components/resources/systems are
     // registered and before the main loop starts. Register the game's own
-    // components, systems and initial entities here.
+    // components, systems and initial entities here. Those declared with
+    // ecs/Declare.hpp's macros take care of themselves: the components are
+    // registered just before this, the systems added just after.
     virtual void on_init(ecs::registry& reg) = 0;
 };

@@ -4,6 +4,7 @@
 #include "environment/loader/DLLoader.hpp"
 #include "game/GameInterface.hpp"
 #include "game/PluginInterface.hpp"
+#include "game/SystemLibraries.hpp"
 #include "graphics/IRenderer.hpp"
 #include <memory>
 #include <string>
@@ -99,6 +100,12 @@ class Core
         // systems out again and runs the new owners' Startup systems.
         void finish_loads();
 
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        // Between two frames: the game's systems rebuilt since
+        // (SystemLibraries) replace the running ones.
+        void refresh_systems();
+#endif
+
         // Called after every tick: PlayerInput::previous_buttons catches
         // up, and after the frame's first tick ButtonInput's edges are
         // cleared (`first_of_frame`).
@@ -138,6 +145,10 @@ class Core
         // _plugins and _plugin_loaders line up, in on_init order).
         std::vector<std::unique_ptr<DLLdr::DLLoader<PluginInterface>>> _plugin_loaders;
         DLLdr::DLLoader<GameInterface> _game_loader;
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        // After _game_loader: they link against the game.
+        SystemLibraries _systems;
+#endif
         DLLdr::DLLoader<renderer::IRenderer> _renderer_loader;
         std::vector<std::string> _plugin_names;
         std::vector<std::unique_ptr<PluginInterface>> _plugins;

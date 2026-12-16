@@ -1,16 +1,17 @@
 #pragma once
 
+#include "ecs/Declare.hpp"
 #include <glm/glm.hpp>
 
 namespace bullethell {
 
 // One hit from a PlayerBullet kills it outright — no hp field, simplest
 // thing that reads as "bullet hell" without extra bookkeeping.
-struct Enemy {
-    float shoot_timer = 0.0f;
+COMPONENT(Enemy) {
+    FIELD(float, shoot_timer, 0.0f, step(0.01f))
     // Set by EnemyLandingSystem on touchdown: a robot still dropping in
     // doesn't chase or shoot.
-    bool landed = false;
+    FIELD(bool, landed, false)
 };
 
 // Added by PlayerBulletHitSystem on the killing hit (which also moves the
@@ -19,9 +20,9 @@ struct Enemy {
 // stays in the scene while its death animation plays, then
 // EnemyDeathSystem deletes it. `started` flips once that system has
 // stopped it and switched it to the death clip.
-struct Dying {
-    float remaining = 0.0f;
-    bool started = false;
+COMPONENT(Dying) {
+    FIELD(float, remaining, 0.0f, step(0.01f))
+    READ_ONLY_FIELD(bool, started, false)
 };
 
 // The enemy's look: raylib's example robot (CC0), shipped as

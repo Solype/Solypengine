@@ -8,6 +8,9 @@
 #include <iostream>
 #include <memory>
 #include <exception>
+#include <map>
+#include <string>
+#include <vector>
 
 #ifndef DLLOADER_HPP_
     #define DLLOADER_HPP_
@@ -18,10 +21,22 @@ namespace DLLdr {
     // DLLoader.cpp so <windows.h> stays out of every header. open_library
     // prints the reason and returns nullptr on failure.
     namespace detail {
-        void *open_library(std::string const &filename);
+        // `complete`: fail now if a function it calls is missing, rather
+        // than stop the program when it's called (always so on Windows).
+        void *open_library(std::string const &filename, bool complete = false);
         void close_library(void *lib);
         void *find_symbol(void *lib, std::string const &name);
     }
+
+    // Libraries linked into the executable (a packaged game, see
+    // cmake/Package.cmake), opened like the others by the file they'd be:
+    // "./games/libbullethell.so". `symbols`: what find_symbol gives.
+    // Closing one does nothing, opening it again starts with its statics
+    // as they were left.
+    void add_builtin(std::string file, std::map<std::string, void *> symbols);
+    bool has_builtin();
+    // Their names in `dir`: "libbullethell.so".
+    std::vector<std::string> builtin_in(std::string const &dir);
 
     // Lets libraries loaded from now on find the libraries they link
     // against in `dir` too (plugins linking other plugins, games linking
@@ -39,6 +54,8 @@ namespace DLLdr {
             void open(std::string const &);
             void close(void);
             std::unique_ptr<T> getSym(std::string const &);
+            // nullptr if there is none.
+            void *find(std::string const &name) const;
 
         protected:
             void *m_lib;

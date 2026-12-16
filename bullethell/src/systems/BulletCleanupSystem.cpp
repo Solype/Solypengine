@@ -1,4 +1,6 @@
 #include "BulletCleanupSystem.hpp"
+#include "systems/PhysicsSystem3D.hpp"
+#include "EnemyLandingSystem.hpp"
 #include "NetPlayers.hpp"
 #include "ecs/Command.hpp"
 #include <glm/glm.hpp>
@@ -10,6 +12,11 @@ constexpr float kBound = 700.0f;
 // Momentum a bullet hands to what it strikes (mass * speed): a 2-mass
 // crate gets ~55 units/s per hit.
 constexpr float kShove = 110.0f;
+}
+
+void BulletCleanupSystem::setup(ecs::SystemSetup& setup)
+{
+    setup.only_if(bullethell::simulates_world).after<PhysicsSystem3D>().after<EnemyLandingSystem>();
 }
 
 void BulletCleanupSystem::execute(float, Accessor sys_con, ecs::Command &command)

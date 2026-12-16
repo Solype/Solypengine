@@ -206,6 +206,9 @@ class registry {
         std::size_t unload_system();
         // Removes that one system; false if it isn't registered.
         bool unload_system(SystemManager::SystemId const& id);
+        // SystemManager::replace_system, same rules: build_dependencies()
+        // is still to be called.
+        SystemManager::SystemId replace_system(SystemManager::SystemId const& old, std::unique_ptr<ISystem> sys);
 
         // Unregisters component type T: every entity's T goes, and so do
         // the systems declaring T in their Components<> (they couldn't

@@ -1,4 +1,7 @@
 #include "PlayerBulletHitSystem.hpp"
+#include "systems/PhysicsSystem3D.hpp"
+#include "NetPlayers.hpp"
+#include "BulletCleanupSystem.hpp"
 #include "Collision.hpp"
 #include "ecs/Command.hpp"
 #include <algorithm>
@@ -8,6 +11,11 @@ namespace {
 // Speed a killed robot is thrown back along the shot, and up.
 constexpr float kKnockback = 140.0f;
 constexpr float kHop = 160.0f;
+}
+
+void PlayerBulletHitSystem::setup(ecs::SystemSetup& setup)
+{
+    setup.only_if(bullethell::simulates_world).after<PhysicsSystem3D>().after<BulletCleanupSystem>();
 }
 
 void PlayerBulletHitSystem::execute(float, Accessor sys_con, ecs::Command &command)
@@ -52,7 +60,7 @@ void PlayerBulletHitSystem::execute(float, Accessor sys_con, ecs::Command &comma
             }
             if (auto &body = sys_con.get<physics::RigidBody3D>(b))
                 body->linear_velocity = { shot.x * kKnockback, shot.y * kKnockback, body->linear_velocity.z + kHop };
-            command.add_component(b, bullethell::Dying{ bullethell::kCorpseDuration });
+            command.add_component(b, bullethell::Dying{ .remaining = bullethell::kCorpseDuration });
             consumed.push_back(a);
             consumed.push_back(b);
             stats->kills += 1;

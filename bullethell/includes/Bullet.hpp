@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ecs/Declare.hpp"
+
 namespace bullethell {
 
 // Empty tags — motion is the engine's (a kinematic physics::RigidBody3D,
@@ -7,8 +9,8 @@ namespace bullethell {
 // can tell player and enemy bullets apart just from which component list
 // they declare, the same way every other pair-filter in this engine
 // works.
-struct PlayerBullet {};
+COMPONENT(PlayerBullet) {};
 
-struct EnemyBullet {};
+COMPONENT(EnemyBullet) {};
 
 }

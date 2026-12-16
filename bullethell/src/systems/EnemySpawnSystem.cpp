@@ -1,8 +1,8 @@
 #include "EnemySpawnSystem.hpp"
-#include "DiegeticSystem.hpp"
 #include "Collision.hpp"
 #include "Enemy.hpp"
 #include "NetPlayers.hpp"
+#include "PlayerHitSystem.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
@@ -22,15 +22,16 @@ constexpr float kMinSpawnRadius = 120.0f;
 constexpr float kMaxSpawnRadius = 380.0f;
 }
 
-EnemySpawnSystem::EnemySpawnSystem(renderer::AssetId robot_model)
-    : _robot_model(robot_model)
+void EnemySpawnSystem::setup(ecs::SystemSetup& setup)
 {
+    setup.only_if(bullethell::simulates_world).after<PlayerHitSystem>();
 }
 
 void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
+    auto world = sys_con.resource<bullethell::World>();
     auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (!flow.is_valid() || !flow->world_running())
+    if (!world.is_valid() || !flow.is_valid() || !flow->world_running())
         return;
 
     // Around one of the players, picked at random. Nobody there: nothing
@@ -68,7 +69,7 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     });
 
     components3d::MeshRenderer mesh;
-    mesh.model = _robot_model;
+    mesh.model = world->robot_model;
     mesh.rotation = bullethell::robot::kRotation;
     mesh.scale = bullethell::robot::kScale;
 

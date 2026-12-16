@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ecs/Declare.hpp"
+
 namespace bullethell {
 
 // The run's two scores — a resource, so any system can read/write it
@@ -13,11 +15,11 @@ struct Stats {
 // Component, replicated, on one entity the server makes: what a client
 // shows of the shared run (the scores, night or day, whether robots are
 // dropping in).
-struct ArenaState {
-    float survived_time = 0.0f;
-    int kills = 0;
-    bool night = false;
-    bool auto_spawn = false;
+COMPONENT(ArenaState) {
+    READ_ONLY_FIELD(float, survived_time, 0.0f)
+    READ_ONLY_FIELD(int, kills, 0)
+    READ_ONLY_FIELD(bool, night, false)
+    READ_ONLY_FIELD(bool, auto_spawn, false)
 };
 
 }

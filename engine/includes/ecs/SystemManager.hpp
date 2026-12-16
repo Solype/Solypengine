@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <typeindex>
 #include <vector>
@@ -27,6 +28,8 @@ public:
         void disable();
         void enable();
         bool is_enabled() const;
+        // Only good as a key once the system is removed.
+        ISystem const* address() const { return _ptr; }
 
     private:
         friend class SystemManager;
@@ -49,6 +52,16 @@ public:
     // draw. std::nullopt if no system of that type was added.
     template<typename T>
     std::optional<SystemId> find_system();
+
+    // The same from its type's name ("bullethell::HudSystem"): for a type
+    // whose code is in a library this one doesn't link.
+    std::optional<SystemId> find_system(std::string_view type_name);
+
+    // `sys` runs instead of `old` from now on: at its place among the
+    // others, for its owner, disabled if it was. `old` is destroyed, and
+    // the dependencies to and from it are gone: declare them again, then
+    // build_dependencies().
+    SystemId replace_system(SystemId const& old, system sys);
 
     // Lays Game systems out in parallel layers. Can be called again after
     // systems were added or removed: it starts over from the explicit

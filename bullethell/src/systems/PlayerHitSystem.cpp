@@ -1,6 +1,9 @@
 #include "PlayerHitSystem.hpp"
+#include "EnemyDeathSystem.hpp"
+#include "HudSystem.hpp"
 #include "ecs/Command.hpp"
 #include "graphics/Color.hpp"
+#include "systems/PhysicsSystem3D.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -9,6 +12,13 @@ constexpr float kBlinkPeriod = 0.15f;
 // Online, a player brought to 0 starts again where it first appeared,
 // untouchable this long.
 constexpr float kRespawnInvulnerability = 3.0f;
+}
+
+void PlayerHitSystem::setup(ecs::SystemSetup& setup)
+{
+    // After the physics: it reads the contacts of this tick's step, and an
+    // event alone doesn't order two systems.
+    setup.after<PhysicsSystem3D>().after<EnemyDeathSystem>().after<HudSystem>();
 }
 
 void PlayerHitSystem::execute(float dt, Accessor sys_con, ecs::Command &command)

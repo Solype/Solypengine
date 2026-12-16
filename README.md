@@ -90,6 +90,7 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
 ./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
 ./build.sh release    # Release -> build-release/  (-O3, no ASan, no editor): to ship
 ./build.sh editor     # editor  -> build-editor/   (-O2): opens in the editor, see "The editor"
+./build.sh package    # one executable -> dist/bullethell: to hand out (below)
 ./build.sh test       # headless tests -> build-tests/ (Debug + ASan, no raylib)
 ./solypengine         # run from the repo root
 ./solypengine --headless   # no renderer, no window: the simulation alone
@@ -112,6 +113,26 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   renderer. `./build.sh test` uses it. `-DSOLYPENGINE_ASCII=OFF` skips the
   ASCII renderer. `-DSOLYPENGINE_EDITOR=OFF` leaves out the editor (and Dear
   ImGui's download), as Release does.
+
+- `./build.sh package` makes **one executable**, `dist/bullethell`: the
+  engine, the raylib renderer, the game, the plugins it uses and the files
+  they read (`Robot.glb`, shaders, the scene). It runs from any directory,
+  `--headless --server` included, and looks at none of `./games`,
+  `./renderers` and `./plugins`. No editor, as in Release.
+  - `cmake/Package.cmake` does it: the libraries become object libraries
+    linked into the engine, which opens them as if they were files
+    (`DLLdr::add_builtin`).
+  - A new file the game reads goes in `BULLETHELL_ASSETS`
+    (`bullethell/CMakeLists.txt`), a new plugin in `BULLETHELL_PLUGINS`.
+  - What a plugin declares with `COMPONENT`/`SYSTEM` is registered with the
+    game's there, so after the plugin's `on_init`.
+  - It needs the system's OpenGL, and a Linux at least as recent as the one
+    that built it: build on the oldest one to support. The C++ library is
+    built in if its static version is installed (Fedora:
+    `libstdc++-static`).
+  - `cmake --build build-package -j4 --target package_tests`, then
+    `ctest --test-dir build-package -R package`, check that nothing is
+    missing.
 
 - The scripts compile 4 files at once; `JOBS=8 ./build.sh` for another number.
   Never `cmake --build <dir> -j` without one: make then starts every file
@@ -596,6 +617,40 @@ the example). The plugin implements `PluginInterface` and exports
 `stats_report` (prints them at shutdown, through `stats::describe`) are
 examples; delete their folders to drop them.
 
+#### Declaring components and systems
+
+`ecs/Declare.hpp` declares a component or a system and registers it, in one
+place: nothing to add to `on_init`.
+
+```cpp
+COMPONENT(Gun) {
+    FIELD(float, cooldown, 0.2f, range(0.0f, 10.0f).step(0.01f))
+    FIELD(int, ammo, 30)
+    ENUM_FIELD(Mode, mode, Mode::Single, "Single", "Burst")
+    int hidden = 0; // works, but the editor and the scenes don't know it
+};
+
+SYSTEM(GunSystem, ecs::Components<Gun>, ecs::Resources<Stats>) {
+    static void setup(ecs::SystemSetup& setup) { setup.after<PhysicsSystem3D>().only_if(is_server); }
+    void execute(float dt, Accessor sys, ecs::Command& command) override;
+};
+```
+
+- Core registers a library's declared components just before its `on_init`
+  and adds its systems just after, both in the order of their names. What
+  `on_init` registers by hand still works, and runs alongside.
+- `setup` is optional: `after<T>()`, `before<T>()` (Game systems only) and
+  `only_if(condition)`, checked once `on_init` is done.
+- `Gun{ .ammo = 3 }` makes one, `Gun{ 0.2f, 3 }` doesn't compile: the macro
+  gives it an empty base.
+- A value with commas goes in parentheses: `glm::vec3(1, 2, 3)`.
+- A field behind functions goes in an optional
+  `static void describe(ecs::ComponentDescription<Gun>&)`.
+- A system whose constructor takes arguments is still a class added in
+  `on_init`.
+- One `SYSTEM` per file of its own, `src/systems/<its name>.cpp`, lets the
+  editor's build replace it while the game runs (below).
+
 #### Unloading and reloading
 
 What a plugin's or the game's `on_init` registers is recorded as theirs
@@ -644,11 +699,44 @@ system:
   A game can ask for its own reload this way.
 
 Core unloads everything after the Shutdown systems, the game first, then
-the plugins latest first. A reload reads the same file again: on Windows
+the plugins latest first. A reload reads the same file again, so a game
+rebuilt in the meantime comes back with its new code (Stop in the editor
+reloads it too); `ctest` checks that libraries really leave the memory
+(`engine/tests/reload_tests.cpp`, in
+the full builds). Rebuild and reload everything that uses
+a component whose members changed: they share it in memory. On Windows
 a loaded `.dll` can't be overwritten, so to pick up a new build, unload,
 rebuild, then load (and a plugin a running game links against stays
 mapped: its code isn't replaced). Not undone: assets registered in the
 `AssetStore`, and a `SystemId` kept on a removed system dangles.
+
+#### Changing a system while the game runs
+
+In the editor's build (Linux only), each file of the game's `src/systems/`
+is a library of its own, `games/<game>.systems/<name>.so`
+(`cmake/SplitSystems.cmake`; the other builds put them all in the game's
+library). Leave the engine running, change the system, run
+`./build.sh editor` in another terminal: only that one is compiled, and it
+replaces the running one within half a second of being built. The terminal
+says `Reloaded system: EnemyAISystem`.
+
+- Entities, components, resources and the other systems stay as they are.
+  The system's own members start over; its place among the others is kept,
+  and its `setup` is read again.
+- A file added to `src/systems/` is added to the game, one removed is
+  removed from it.
+- For the systems' code only. They share the components in memory with the
+  game, so a system built from other headers than the running game's
+  (`COMPONENT`s, the engine's, the plugins') is refused: the one running
+  goes on, and the terminal says to reload the game (Stop). Any change to a
+  shared header counts, even a comment; a system's own header doesn't,
+  unless it declares a component.
+- Code outside `src/systems/` (helpers, systems added in `on_init`) is the
+  game's: it comes with the next Stop.
+- A `static` or `inline` variable in a header, if it isn't constant, has one
+  copy per library: share state through a resource instead.
+- `engine/includes/game/SystemLibraries.hpp` does it,
+  `engine/tests/split_systems_tests.cpp` tests it.
 
 ### The editor (`plugins/editor`)
 

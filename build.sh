@@ -10,14 +10,17 @@
 # no ASan; scenes and shaders are read from the source tree, as in Debug.
 usage() {
     cat <<EOF
-Usage: $0 [debug|release|editor|test]
+Usage: $0 [debug|release|editor|package|test]
 
   debug    (default) -O0 and AddressSanitizer, in build/
   release  -O3, without the editor: to ship, in build-release/
   editor   opens in the editor, with a Play button; -O2, in build-editor/
+  package  one executable with the renderer, the game, its plugins and its
+           files in it, to hand out: dist/bullethell; -O3, in build-package/
   test     builds and runs the headless tests, in build-tests/
 
-The first three give ./solypengine, to run from the repo root.
+The first three give ./solypengine, to run from the repo root. The package
+runs from anywhere.
 Environment: JOBS, files compiled at once (default 4: each takes RAM).
 Example: JOBS=8 $0 editor
 EOF
@@ -50,6 +53,13 @@ case "$mode" in
         build_dir="build-editor"
         build_type="RelWithDebInfo"
         options=(-DSOLYPENGINE_EDITOR_BUILD=ON)
+        ;;
+    package)
+        cmake -B build-package -DCMAKE_BUILD_TYPE=Release -DSOLYPENGINE_EDITOR=OFF -DSOLYPENGINE_ASCII=OFF \
+            -DSOLYPENGINE_PACKAGE=ON || exit 1
+        cmake --build build-package -j "$jobs" --target engine || exit 1
+        ls -lh dist/
+        exit 0
         ;;
     test)
         cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit 1

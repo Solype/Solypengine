@@ -5,6 +5,7 @@
 #include "components/Collider3D.hpp"
 #include "ecs/Command.hpp"
 #include "graphics/Color.hpp"
+#include "net/NetworkSystems.hpp"
 #include <array>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
@@ -12,6 +13,24 @@
 #include <vector>
 
 namespace bullethell {
+
+bool simulates_world(ecs::registry& reg)
+{
+    auto network = reg.resource<net::Network>();
+    return !network.is_valid() || network->mode() != net::Mode::Client;
+}
+
+bool is_server(ecs::registry& reg)
+{
+    auto network = reg.resource<net::Network>();
+    return network.is_valid() && network->mode() == net::Mode::Server;
+}
+
+bool is_client(ecs::registry& reg)
+{
+    auto network = reg.resource<net::Network>();
+    return network.is_valid() && network->mode() == net::Mode::Client;
+}
 
 // One color per client id (the host keeps the local player's cyan).
 renderer::Color player_color(net::ClientId client)
@@ -92,111 +111,6 @@ void fire_player_bullet(ecs::Command& command, Vec3 position, glm::vec2 forward)
         components3d::NotOccluding {},
         bullet_collider(channel::kPlayerShots),
         bullet_body(glm::vec3 { forward, 0.0f }, 500.0f));
-}
-
-void NetPlayerSpawnSystem::execute(float, Accessor sys, ecs::Command& command)
-{
-    auto network = sys.resource<net::Network>();
-    if (!network.is_valid() || !network->is_server())
-        return;
-    auto events = sys.event<net::PeerEvent>();
-    if (!events.is_valid())
-        return;
-    std::vector<net::PeerEvent> const list = events->read();
-
-    for (auto const& event : list) {
-        if (event.kind == net::PeerEvent::Kind::Connected) {
-            // On a circle around the start, so they don't spawn inside
-            // each other.
-            ecs::Transform transform;
-            transform.set_local_position(spawn_point(event.client));
-
-            auto collider = physics::Collider3D::box({ 8.f, 8.f, 8.f });
-            collider.offset = { 0.f, 0.f, 8.f };
-            collider.friction = 0.f;
-            collider.channels = channel::kSolid | channel::kEnemyShots;
-            physics::RigidBody3D body;
-            body.mass = 3.f;
-            body.lock_rotation = true;
-            body.can_sleep = false;
-            input::PlayerInput input;
-            input.axes[controls::kYawAxis] = controls::kStartYaw;
-            input.axes[controls::kPitchAxis] = controls::kStartPitch;
-
-            command.create_entity(
-                ecs::GlobalTransform {},
-                std::move(transform),
-                std::move(collider),
-                std::move(body),
-                std::move(input),
-                net::Owner { event.client },
-                net::Replicated {},
-                PlayerAvatar {},
-                Health {},
-                Gun {});
-        } else if (event.kind == net::PeerEvent::Kind::Disconnected) {
-            for (auto [entity, owner, avatar] : sys.query<net::Owner, PlayerAvatar>())
-                if (owner.client == event.client)
-                    command.delete_entity(entity);
-        }
-    }
-}
-
-void RemotePlayerControlSystem::execute(float dt, Accessor sys, ecs::Command& command)
-{
-    for (auto [entity, transform, body, input, owner, avatar, gun] :
-        sys.query<ecs::Transform, physics::RigidBody3D, input::PlayerInput, net::Owner, PlayerAvatar, Gun>()) {
-        if (owner.client == 0)
-            continue;
-        glm::vec2 const forward = drive_player(transform, body, input);
-        gun.cooldown -= dt;
-        if (input.held(controls::kFire) && gun.cooldown <= 0.0f) {
-            gun.cooldown = kFireInterval;
-            fire_player_bullet(command, transform.get_local_position(), forward);
-        }
-    }
-}
-
-void AvatarVisualSystem::execute(float, Accessor sys, ecs::Command& command)
-{
-    auto& dressed = sys.components<AvatarDressed>();
-    auto& cuboids = sys.components<components3d::Cuboid>();
-    auto& globals = sys.components<ecs::GlobalTransform>();
-    auto& owners = sys.components<net::Owner>();
-    auto& replicated = sys.components<net::Replicated>();
-
-    for (auto [entity, avatar, net_id] : sys.query<PlayerAvatar, net::Replicated>()) {
-        if (dressed.contains(entity) || net_id.id == 0)
-            continue;
-        net::ClientId const owner = owners.contains(entity) ? owners[entity]->client : 0;
-        if (!cuboids.contains(entity))
-            command.add_component(entity, components3d::Cuboid { glm::vec3 { 16.f }, player_color(owner) });
-        else
-            cuboids[entity]->color = player_color(owner);
-        if (!globals.contains(entity))
-            command.add_component(entity, ecs::GlobalTransform {});
-
-        // Its barrel, as on the local player: where it points is where it
-        // faces.
-        ecs::GlobalTransform barrel_global;
-        barrel_global._parent = entity;
-        ecs::Transform barrel_transform;
-        barrel_transform.set_local_position({ 0.f, -12.f, 5.f });
-        command.create_entity(
-            std::move(barrel_global),
-            std::move(barrel_transform),
-            components3d::Cuboid { glm::vec3 { 4.f, 4.f, 12.f }, renderer::Color::from_rgba8(230, 230, 230) },
-            AvatarPart { net_id.id });
-        command.add_component(entity, AvatarDressed {});
-    }
-
-    // A part whose avatar is gone (or no longer that network id) goes too.
-    for (auto [entity, part, global] : sys.query<AvatarPart, ecs::GlobalTransform>()) {
-        bool const attached = global._parent && replicated.contains(*global._parent)
-            && replicated[*global._parent]->id == part.avatar;
-        if (!attached)
-            command.delete_entity(entity);
-    }
 }
 
 }

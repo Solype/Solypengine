@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ecs/Declarations.hpp"
 #include "ecs/Registry.hpp"
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@ struct PluginInterface
     std::vector<std::string> dependencies;
 
     // Called once, after native components/resources/systems and the
-    // plugins in `dependencies` are registered, before the game's on_init.
+    // plugins in `dependencies` are registered, before the game's on_init. What ecs/Declare.hpp's macros
+    // declare is registered around it, see GameInterface::on_init.
     virtual void on_init(ecs::registry& reg) = 0;
 };
