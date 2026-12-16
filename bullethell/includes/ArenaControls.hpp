@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <unordered_map>
 
 namespace bullethell {
@@ -13,6 +14,8 @@ struct ArenaControls {
     // Robots dropping in on their own, every second or so: the terminal's
     // ROBOTS entry switches it on and off. Off at start.
     bool auto_spawn = false;
+    // The dungeon DungeonSystem builds (Dungeon.hpp); 0: none.
+    std::uint32_t dungeon_seed = 0;
 };
 
 // Resource: what NightLightSystem turned down, to turn it up again. Not its

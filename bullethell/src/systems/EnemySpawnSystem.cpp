@@ -61,12 +61,17 @@ void EnemySpawnSystem::execute(float dt, Accessor sys_con, ecs::Command &command
     float const angle = angle_dist(_rng);
     float const radius = radius_dist(_rng);
 
+    glm::vec2 const landing{ player_pos.x + std::cos(angle) * radius, player_pos.y + std::sin(angle) * radius };
+
+    // On a wall of the dungeon: another try next tick.
+    if (auto dungeon = sys_con.resource<bullethell::Dungeon>(); dungeon.is_valid()
+        && bullethell::blocked_by_dungeon(dungeon->layout, landing, bullethell::robot::kHalfExtents.x)) {
+        _spawn_timer = 0.0f;
+        return;
+    }
+
     ecs::Transform transform;
-    transform.set_local_position({
-        player_pos.x + std::cos(angle) * radius,
-        player_pos.y + std::sin(angle) * radius,
-        kSpawnHeight
-    });
+    transform.set_local_position({ landing.x, landing.y, kSpawnHeight });
 
     components3d::MeshRenderer mesh;
     mesh.model = world->robot_model;

@@ -1,4 +1,5 @@
 #include "TerminalRequestSystem.hpp"
+#include "Dungeon.hpp"
 #include "NetPlayers.hpp"
 #include "NetWorld.hpp"
 #include "net/NetworkSystems.hpp"
@@ -45,6 +46,9 @@ void TerminalRequestSystem::execute(float dt, Accessor sys, ecs::Command&)
         }
         case 3:
             controls->auto_spawn = !controls->auto_spawn;
+            break;
+        case 4:
+            controls->dungeon_seed = random_dungeon_seed();
             break;
         default:
             break;

@@ -84,6 +84,8 @@ void WorldVisualSystem::execute(float, Accessor sys, ecs::Command& command)
             controls->night = arena.night;
             // Shown on the terminal; the server alone drops robots.
             controls->auto_spawn = arena.auto_spawn;
+            // DungeonSystem builds the same walls as the server from it.
+            controls->dungeon_seed = arena.dungeon_seed;
         }
     }
 }

@@ -1,4 +1,5 @@
 #include "TerminalSystem.hpp"
+#include "Dungeon.hpp"
 #include "NetWorld.hpp"
 #include "ecs/Command.hpp"
 #include "graphics/Picking.hpp"
@@ -6,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 namespace {
@@ -57,6 +59,10 @@ void TerminalSystem::activate(Accessor &sys_con, int entry)
         case 3:
             // EnemySpawnSystem drops robots while it's on.
             controls->auto_spawn = !controls->auto_spawn;
+            break;
+        case 4:
+            // DungeonSystem builds it.
+            controls->dungeon_seed = bullethell::random_dungeon_seed();
             break;
         default:
             break;
@@ -128,11 +134,15 @@ void TerminalSystem::execute(float dt, Accessor sys_con, ecs::Command &)
     std::string const heal = _heal_cooldown > 0.0f
         ? "SOIN +1 PV   (" + std::to_string(static_cast<int>(std::ceil(_heal_cooldown))) + " s)"
         : "SOIN +1 PV   (pret)";
+    char dungeon[32] = "DONJON      [AUCUN]";
+    if (controls.is_valid() && controls->dungeon_seed != 0)
+        std::snprintf(dungeon, sizeof dungeon, "DONJON      [%08X]", static_cast<unsigned>(controls->dungeon_seed));
     std::array<std::string, bullethell::kTerminalEntries> const contents{
         std::string("LUMIERE     ") + (night ? "[NUIT]" : "[JOUR]"),
         std::string("CAMERA 01   ") + (pan ? "[PANO]" : "[FIXE]"),
         heal,
         std::string("ROBOTS      ") + (dropping ? "[LARGAGE]" : "[ARRET]"),
+        dungeon,
     };
     for (int i = 0; i < bullethell::kTerminalEntries; ++i)
         if (auto &text = sys_con.get<components2d::Text>(entities.entries[static_cast<std::size_t>(i)]))

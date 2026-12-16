@@ -144,3 +144,12 @@ target_link_options(scene_tests PRIVATE ${SOLYPENGINE_ASAN})
 # Editing is tested in every build, those without the editor included.
 target_compile_definitions(scene_tests PRIVATE ARENA_FILE="${BULLETHELL_SCENE}" SOLYPENGINE_EDITOR_TOOLS)
 add_test(NAME scene COMMAND scene_tests)
+
+# The dungeon generator alone.
+add_executable(dungeon_tests tests/dungeon_tests.cpp src/Dungeon.cpp)
+target_include_directories(dungeon_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+target_link_libraries(dungeon_tests PRIVATE glm)
+target_compile_features(dungeon_tests PRIVATE cxx_std_20)
+target_compile_options(dungeon_tests PRIVATE ${SOLYPENGINE_ASAN})
+target_link_options(dungeon_tests PRIVATE ${SOLYPENGINE_ASAN})
+add_test(NAME dungeon COMMAND dungeon_tests)

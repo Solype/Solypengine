@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ArenaControls.hpp"
+#include "Dungeon.hpp"
 #include "GameFlow.hpp"
 #include "Health.hpp"
 #include "NetPlayers.hpp"
@@ -15,10 +16,11 @@
 // physics::RigidBody3D from the start), inactive until it touches down
 // (see EnemyLandingSystem). Only while the world runs, and while
 // ArenaControls::auto_spawn is on (the terminal's ROBOTS switch).
+// Never on the dungeon's walls.
 // Online it runs whatever the host's menu shows (see world_running).
 SYSTEM(EnemySpawnSystem,
     ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::PlayerAvatar, bullethell::Health>,
-    ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::ArenaControls>)
+    ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::ArenaControls, bullethell::Dungeon>)
 {
     static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
