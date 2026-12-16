@@ -1,6 +1,7 @@
 #include "EnemyAISystem.hpp"
 #include "Bullet.hpp"
 #include "Collision.hpp"
+#include "EnemySpawnSystem.hpp"
 #include "NetPlayers.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
@@ -19,6 +20,11 @@ constexpr float kBulletSpeed = 150.0f;
 // than pursuing — relative to the player, not a fixed world position,
 // since the camera follows the player wherever it wanders.
 constexpr float kBound = 700.0f;
+}
+
+void EnemyAISystem::setup(ecs::SystemSetup& setup)
+{
+    setup.only_if(bullethell::simulates_world).after<EnemySpawnSystem>();
 }
 
 void EnemyAISystem::execute(float dt, Accessor sys_con, ecs::Command &command)

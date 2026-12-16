@@ -5,6 +5,8 @@
 #include "graphics/raylibrenderer/RaylibInputSystem.hpp"
 #include "graphics/raylibrenderer/RaylibAudioSystem.hpp"
 #include "graphics/raylibrenderer/RaylibLoadAssetsSystem.hpp"
+#include "graphics/EmbeddedFiles.hpp"
+#include "graphics/raylibrenderer/EmbeddedAssets.hpp"
 #include "raylib.h"
 #include "raymath.h"
 #include "rlgl.h"
@@ -324,7 +326,12 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
             }
             else if constexpr (std::is_same_v<T, assets::MusicAsset>)
             {
-                _musics.emplace(id, LoadMusicStream(asset.get_path().c_str()));
+                // Read as it plays: raylib doesn't go through our loader.
+                if (auto const embedded = assets::find_embedded_file(asset.get_path()))
+                    _musics.emplace(id, LoadMusicStreamFromMemory(GetFileExtension(asset.get_path().c_str()),
+                        embedded->data(), static_cast<int>(embedded->size())));
+                else
+                    _musics.emplace(id, LoadMusicStream(asset.get_path().c_str()));
             }
             else if constexpr (std::is_same_v<T, assets::ShaderAsset>)
             {
@@ -757,6 +764,7 @@ void RaylibRenderer::unload_all()
 
 void RaylibRenderer::init_window(int width, int height, const std::string& title) const
 {
+    read_embedded_assets();
     InitWindow(width, height, title.c_str());
     InitAudioDevice();
 

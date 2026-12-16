@@ -1,23 +1,27 @@
 #include "GameFlowSystem.hpp"
+#include "CameraFollowSystem.hpp"
 #include "Controls.hpp"
 #include "ecs/Command.hpp"
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <exception>
 #include <optional>
 #include <string>
 
-GameFlowSystem::GameFlowSystem(ecs::entity player, bool client)
-    : _player(player)
-    , _client(client)
+void GameFlowSystem::setup(ecs::SystemSetup& setup)
 {
+    setup.after<CameraFollowSystem>();
 }
 
 void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
 {
-    if (_client) {
-        if (auto &player_input = sys_con.get<input::PlayerInput>(_player)) {
+    auto world = sys_con.resource<bullethell::World>();
+    if (!world.is_valid())
+        return;
+    ecs::entity const player = world->player;
+
+    if (world->client) {
+        if (auto &player_input = sys_con.get<input::PlayerInput>(player)) {
             player_input->axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
             player_input->axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
         }
@@ -33,15 +37,15 @@ void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
 
     // Facing the start yaw: no rotation (see PlayerControlSystem's
     // yaw-to-rotation mapping).
-    if (auto &transform = sys_con.get<ecs::Transform>(_player)) {
+    if (auto &transform = sys_con.get<ecs::Transform>(player)) {
         transform->set_local_position({ 0.0f, 0.0f, 0.0f });
         transform->set_local_rotation(Quat{ 1.0f, 0.0f, 0.0f, 0.0f });
     }
-    if (auto &player_input = sys_con.get<input::PlayerInput>(_player)) {
+    if (auto &player_input = sys_con.get<input::PlayerInput>(player)) {
         player_input->axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
         player_input->axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
     }
-    if (auto &body = sys_con.get<physics::RigidBody3D>(_player))
+    if (auto &body = sys_con.get<physics::RigidBody3D>(player))
         body->linear_velocity = glm::vec3{0.0f};
 
     auto scene = sys_con.resource<ecs::Scene>();
@@ -61,7 +65,7 @@ void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
         body->wake_up();
     }
 
-    if (auto &health = sys_con.get<bullethell::Health>(_player)) {
+    if (auto &health = sys_con.get<bullethell::Health>(player)) {
         health->current = health->max;
         health->invulnerable_timer = 0.0f;
     }
@@ -152,9 +156,13 @@ void GameFlowSystem::activate(Accessor &sys_con, ecs::Command &command, bullethe
 
 void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
+    auto world = sys_con.resource<bullethell::World>();
+    if (!world.is_valid())
+        return;
+
     // A client whose server is gone (or never answered, or refused it):
     // back offline, the reason on the main menu.
-    if (_client) {
+    if (world->client) {
         if (auto events = sys_con.event<net::PeerEvent>(); events.is_valid()) {
             for (auto const& event : events->read()) {
                 if (event.kind == net::PeerEvent::Kind::Connected)
@@ -232,75 +240,11 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
     if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid())
         state->time_scale = playing || flow->online ? 1.0f : 0.0f;
 
-    if (auto &bindings = sys_con.get<input::InputBindings>(_player))
+    if (auto &bindings = sys_con.get<input::InputBindings>(world->player))
         bindings->enabled = playing;
 
     if (auto window = sys_con.resource<renderer::WindowInfo>(); window.is_valid())
         window->cursor_mode = playing
             ? renderer::WindowInfo::CursorMode::Locked
             : renderer::WindowInfo::CursorMode::Visible;
-}
-
-void MenuPointerSystem::execute(float, Accessor sys_con, ecs::Command&)
-{
-    auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (!flow.is_valid())
-        return;
-    bullethell::Phase const phase = flow->phase;
-
-    bool moved = false;
-    if (auto cursor = sys_con.event<input::CursorMovedEvent>(); cursor.is_valid()) {
-        for (auto const& event : cursor->read()) {
-            _cursor_x = event.x;
-            _cursor_y = event.y;
-            moved = true;
-        }
-    }
-    bool clicking = false;
-    if (auto buttons = sys_con.event<input::MouseButtonEvent>(); buttons.is_valid())
-        for (auto const& event : buttons->read())
-            if (event.pressed && event.button == input::MouseButton::Left)
-                clicking = true;
-
-    // Typing the address: printable ASCII only (a host name or an IP and
-    // a port), and not too long to show.
-    if (phase == bullethell::Phase::Join) {
-        std::string address = flow->address;
-        if (auto text = sys_con.event<input::TextEvent>(); text.is_valid())
-            for (auto const& event : text->read())
-                if (event.codepoint > 32 && event.codepoint < 127 && address.size() < 64)
-                    address.push_back(static_cast<char>(event.codepoint));
-        if (auto keys = sys_con.event<input::KeyEvent>(); keys.is_valid())
-            for (auto const& event : keys->read())
-                if (event.pressed && event.key == input::KeyCode::Backspace && !address.empty())
-                    address.pop_back();
-        flow->address = address;
-    }
-
-    if (phase == bullethell::Phase::Playing || _cursor_x < 0.0f)
-        return;
-    auto window = sys_con.resource<renderer::WindowInfo>();
-    if (!window.is_valid())
-        return;
-    float const width = static_cast<float>(window->width);
-    float const height = static_cast<float>(window->height);
-
-    // Wide enough for the longest label, centered as HudSystem draws them.
-    constexpr float kHalfWidth = 260.0f;
-    constexpr float kMargin = 10.0f;
-    std::size_t const count = bullethell::menu_entries(phase, flow->online).size();
-    for (std::size_t i = 0; i < count; ++i) {
-        float const top = bullethell::menu_entry_top(i, height);
-        bool const over = std::abs(_cursor_x - width * 0.5f) <= kHalfWidth
-            && _cursor_y >= top - kMargin && _cursor_y <= top + bullethell::kMenuEntryHeight + kMargin;
-        if (!over)
-            continue;
-        // Only when the mouse moves: the keyboard keeps its selection
-        // under a still cursor.
-        if (moved)
-            flow->selected = static_cast<int>(i);
-        if (clicking)
-            flow->clicked = static_cast<int>(i);
-        break;
-    }
 }

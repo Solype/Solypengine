@@ -14,9 +14,84 @@
     #include <dlfcn.h>
 #endif
 
+#include <deque>
+#include <utility>
+
+// The system's calls, below.
+static void *open_file(std::string const &filename, bool complete);
+static void close_file(void *lib);
+static void *find_in_file(void *lib, std::string const &name);
+
+namespace {
+
+struct Builtin {
+    std::string file;
+    std::map<std::string, void *> symbols;
+};
+
+// In a function: filled by another file's static. A deque: the entries'
+// addresses are the handles.
+std::deque<Builtin> &builtins()
+{
+    static std::deque<Builtin> all;
+    return all;
+}
+
+Builtin *builtin_of(void *lib)
+{
+    for (auto &builtin : builtins())
+        if (&builtin == lib)
+            return &builtin;
+    return nullptr;
+}
+
+}
+
+void DLLdr::add_builtin(std::string file, std::map<std::string, void *> symbols)
+{
+    builtins().push_back({ std::move(file), std::move(symbols) });
+}
+
+bool DLLdr::has_builtin()
+{
+    return !builtins().empty();
+}
+
+std::vector<std::string> DLLdr::builtin_in(std::string const &dir)
+{
+    std::vector<std::string> names;
+    for (auto const &builtin : builtins())
+        if (builtin.file.starts_with(dir + "/"))
+            names.push_back(builtin.file.substr(dir.size() + 1));
+    return names;
+}
+
+void *DLLdr::detail::open_library(std::string const &filename, bool complete)
+{
+    for (auto &builtin : builtins())
+        if (builtin.file == filename)
+            return &builtin;
+    return open_file(filename, complete);
+}
+
+void DLLdr::detail::close_library(void *lib)
+{
+    if (!builtin_of(lib))
+        close_file(lib);
+}
+
+void *DLLdr::detail::find_symbol(void *lib, std::string const &name)
+{
+    Builtin const *builtin = builtin_of(lib);
+    if (!builtin)
+        return find_in_file(lib, name);
+    auto const found = builtin->symbols.find(name);
+    return found == builtin->symbols.end() ? nullptr : found->second;
+}
+
 #ifdef _WIN32
 
-void *DLLdr::detail::open_library(std::string const &filename)
+static void *open_file(std::string const &filename, bool)
 {
     HMODULE lib = LoadLibraryA(filename.c_str());
 
@@ -29,12 +104,12 @@ void *DLLdr::detail::open_library(std::string const &filename)
     return reinterpret_cast<void *>(lib);
 }
 
-void DLLdr::detail::close_library(void *lib)
+static void close_file(void *lib)
 {
     FreeLibrary(reinterpret_cast<HMODULE>(lib));
 }
 
-void *DLLdr::detail::find_symbol(void *lib, std::string const &name)
+static void *find_in_file(void *lib, std::string const &name)
 {
     return reinterpret_cast<void *>(GetProcAddress(reinterpret_cast<HMODULE>(lib), name.c_str()));
 }
@@ -53,21 +128,21 @@ void DLLdr::add_search_directory(std::string const &dir)
 
 #else
 
-void *DLLdr::detail::open_library(std::string const &filename)
+static void *open_file(std::string const &filename, bool complete)
 {
-    void *lib = dlopen(filename.c_str(), RTLD_LAZY);
+    void *lib = dlopen(filename.c_str(), complete ? RTLD_NOW : RTLD_LAZY);
 
     if (lib == nullptr)
         std::cerr << dlerror() << std::endl;
     return lib;
 }
 
-void DLLdr::detail::close_library(void *lib)
+static void close_file(void *lib)
 {
     dlclose(lib);
 }
 
-void *DLLdr::detail::find_symbol(void *lib, std::string const &name)
+static void *find_in_file(void *lib, std::string const &name)
 {
     return dlsym(lib, name.c_str());
 }

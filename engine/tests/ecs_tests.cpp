@@ -4,6 +4,7 @@
 // ./build/engine/ecs_tests.
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
+#include "ecs/Declare.hpp"
 #include "ecs/Registry.hpp"
 #include "ecs/TypeId.hpp"
 #include "graphics/SceneOccluders.hpp"
@@ -12,9 +13,72 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <vector>
+
+// --- What ecs/Declare.hpp declares, registered by nobody else ---
+namespace declared {
+
+COMPONENT(Tag) {};
+
+COMPONENT(Gun) {
+    enum class Mode { Single, Burst };
+    FIELD(float, cooldown, 0.25f, range(0.0f, 10.0f).step(0.5f))
+    FIELD(int, ammo, 30)
+    ENUM_FIELD(Mode, mode, Mode::Burst, "Single", "Burst")
+    FIELD(glm::vec3, muzzle, glm::vec3(1.0f, 2.0f, 3.0f))
+    FIELD(std::optional<ecs::entity>, target, std::nullopt, allow_recursion())
+    READ_ONLY_FIELD(bool, hot, false)
+    int hidden = 7;
+
+    bool empty() const { return ammo == 0; }
+    static void describe(ecs::ComponentDescription<Gun>& description)
+    {
+        description.property("half", [](Gun const& gun) { return gun.ammo / 2; },
+            [](Gun& gun, int half) { gun.ammo = half * 2; });
+    }
+};
+
+// Named against the order they must run in.
+SYSTEM(ASecond, ecs::Components<Gun>) {
+    static void setup(ecs::SystemSetup& setup);
+    void execute(float, Accessor sys, ecs::Command&) override;
+};
+
+SYSTEM(BFirst, ecs::Components<Gun>) {
+    void execute(float, Accessor sys, ecs::Command&) override
+    {
+        for (auto [entity, gun] : sys.query<Gun>())
+            gun.ammo += 1;
+    }
+};
+
+SYSTEM(CZeroth, ecs::Components<Gun>) {
+    static void setup(ecs::SystemSetup& setup) { setup.before<BFirst>(); }
+    void execute(float, Accessor sys, ecs::Command&) override
+    {
+        for (auto [entity, gun] : sys.query<Gun>())
+            gun.ammo = 4;
+    }
+};
+
+SYSTEM(Never, ecs::Components<Gun>) {
+    static void setup(ecs::SystemSetup& setup) { setup.only_if([](ecs::registry&) { return false; }); }
+    void execute(float, Accessor, ecs::Command&) override {}
+};
+
+void ASecond::setup(ecs::SystemSetup& setup) { setup.after<BFirst>(); }
+void ASecond::execute(float, Accessor sys, ecs::Command&)
+{
+    for (auto [entity, gun] : sys.query<Gun>())
+        gun.ammo *= 10;
+}
+
+}
 
 namespace {
 
@@ -399,6 +463,52 @@ ecs::GlobalTransform placed_at(glm::vec3 at)
     return global;
 }
 
+void test_declared()
+{
+    ecs::registry reg;
+    auto const& library = *solypengine_declarations();
+    CHECK(library.components.size() == 2 && library.systems.size() == 4, "%zu components, %zu systems",
+        library.components.size(), library.systems.size());
+
+    reg.begin_owner("game");
+    library.register_components(reg);
+    library.add_systems(reg);
+    // Again, as a library including another one's headers does.
+    library.register_components(reg);
+    library.add_systems(reg);
+    reg.end_owner();
+    reg.systems().build_dependencies(false);
+
+    auto infos = reg.component_infos();
+    CHECK(infos.size() == 2 && infos[0]->name == "declared::Gun" && infos[1]->name == "declared::Tag", "%zu infos", infos.size());
+    ecs::ComponentInfo const& info = *infos[0];
+    char const *const names[] = { "cooldown", "ammo", "mode", "muzzle", "target", "hot", "half" };
+    CHECK(info.add && infos[1]->add, "can't be added without its type");
+    CHECK(info.described && info.fields.size() == std::size(names), "%zu fields", info.fields.size());
+    for (std::size_t i = 0; i < std::min(info.fields.size(), std::size(names)); ++i)
+        CHECK(info.fields[i].name == names[i], "field %zu is %s", i, info.fields[i].name.c_str());
+    CHECK(info.fields[0].max == 10.0f && info.fields[0].step == 0.5f, "options lost");
+    CHECK(info.fields[2].labels.size() == 2 && info.fields[4].is_entity && info.fields[4].allow_recursion
+        && !info.fields[5].set, "wrong fields");
+
+    // Still a plain struct.
+    declared::Gun const made{ .ammo = 3 };
+    CHECK(made.ammo == 3 && made.cooldown == 0.25f && made.mode == declared::Gun::Mode::Burst && made.hidden == 7
+        && made.muzzle.z == 3.0f && !made.empty(), "wrong values");
+    CHECK(std::is_empty_v<declared::Tag> && std::is_trivially_copyable_v<declared::Gun>, "bigger than it was written");
+
+    ecs::entity const e = reg.create_entity(declared::Gun{});
+    info.fields[6].set(info.find(reg, e), std::int64_t{ 8 });
+    CHECK(reg.get_components<declared::Gun>()[e]->ammo == 16, "property not set");
+    // (4 + 1) * 10: once each, in order.
+    reg.run_systems(0.1f);
+    CHECK(reg.get_components<declared::Gun>()[e]->ammo == 50, "systems gave %d", reg.get_components<declared::Gun>()[e]->ammo);
+    CHECK(!reg.systems().find_system<declared::Never>(), "added against its condition");
+
+    reg.unload_owner("game");
+    CHECK(reg.component_infos().empty() && !reg.systems().find_system<declared::BFirst>(), "they outlive their owner");
+}
+
 void test_scene_occluders()
 {
     renderer::SceneOccluders scene;
@@ -539,6 +649,7 @@ int main()
         { "unload owner", test_unload_owner },
         { "unload features", test_unload_features },
         { "component descriptions", test_component_descriptions },
+        { "declared components and systems", test_declared },
         { "scene occluders", test_scene_occluders },
     };
     for (auto const& test : tests) {

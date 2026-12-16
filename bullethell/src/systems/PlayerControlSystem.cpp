@@ -2,6 +2,7 @@
 #include "Bullet.hpp"
 #include "Collision.hpp"
 #include "Controls.hpp"
+#include "GameFlowSystem.hpp"
 #include "NetPlayers.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
@@ -13,20 +14,22 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/trigonometric.hpp>
 
-PlayerControlSystem::PlayerControlSystem(ecs::entity player)
-    : _player(player)
+void PlayerControlSystem::setup(ecs::SystemSetup& setup)
 {
+    setup.after<GameFlowSystem>();
 }
 
 void PlayerControlSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
+    auto world = sys_con.resource<bullethell::World>();
     auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (!flow.is_valid() || flow->phase != bullethell::Phase::Playing)
+    if (!world.is_valid() || !flow.is_valid() || flow->phase != bullethell::Phase::Playing)
         return;
 
-    auto &transform = sys_con.get<ecs::Transform>(_player);
-    auto &body = sys_con.get<physics::RigidBody3D>(_player);
-    auto &player_input = sys_con.get<input::PlayerInput>(_player);
+    ecs::entity const player = world->player;
+    auto &transform = sys_con.get<ecs::Transform>(player);
+    auto &body = sys_con.get<physics::RigidBody3D>(player);
+    auto &player_input = sys_con.get<input::PlayerInput>(player);
     if (!transform || !body || !player_input)
         return;
 

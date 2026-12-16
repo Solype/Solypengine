@@ -5,8 +5,7 @@
 #include "GameFlow.hpp"
 #include "Health.hpp"
 #include "NetPlayers.hpp"
-#include "ecs/BaseSystem.hpp"
-#include "ecs/Entity.hpp"
+#include "ecs/Declare.hpp"
 #include "components/RigidBody3D.hpp"
 #include "components/Transform.hpp"
 #include "graphics/components3d.hpp"
@@ -20,12 +19,12 @@
 // server's: everyone's). Reaching 0 ends the run solo (GameFlow ->
 // GameOver); online, that player starts again at its spawn point, healed.
 // Must run after PhysicsSystem3D (see PlayerBulletHitSystem's note).
-class PlayerHitSystem : public ecs::BaseSystem<
+SYSTEM(PlayerHitSystem,
     ecs::Components<bullethell::Health, components3d::Cuboid, bullethell::Enemy, bullethell::Dying, bullethell::EnemyBullet,
         bullethell::PlayerAvatar, physics::RigidBody3D, ecs::Transform, net::Owner>,
     ecs::Resources<bullethell::GameFlow>,
-    ecs::Events<physics::Contact3DEvent>
-> {
-public:
+    ecs::Events<physics::Contact3DEvent>)
+{
+    static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 };

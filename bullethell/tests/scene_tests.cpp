@@ -1,9 +1,13 @@
 // Headless tests of the scene files (ecs::Scene), on the real arena
 // (scenes/arena.json) with the real component descriptions. No window, no
 // plugin, no game started. Run with `./build.sh test` or ctest.
+#include "Avatar.hpp"
+#include "Bullet.hpp"
 #include "Collision.hpp"
-#include "Descriptions.hpp"
+#include "Enemy.hpp"
+#include "Health.hpp"
 #include "Prop.hpp"
+#include "Stats.hpp"
 #include "components/Collider3D.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Name.hpp"
@@ -44,7 +48,8 @@ void register_everything(ecs::registry& reg)
 {
     describe_native_components(reg);
     physics::describe_components(reg);
-    bullethell::describe_components(reg);
+    // bullethell's, those of the headers above.
+    ecs::detail::declarations().register_components(reg);
     reg.register_component<ecs::SceneObject>();
     reg.emplace_resource<assets::AssetStore>();
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Avatar.hpp"
 #include "Health.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/RigidBody3D.hpp"
@@ -30,27 +31,14 @@ namespace bullethell {
 inline constexpr std::uint16_t kReplicatedTransform = 1;
 inline constexpr std::uint16_t kReplicatedAvatar = 2;
 
-// Component, replicated: this entity is a player (local or remote).
-struct PlayerAvatar {};
-
-// Component, local: the avatar has its barrel already (AvatarVisualSystem
-// leaves it alone). The local player gets it from the start.
-struct AvatarDressed {};
-
-// Component, local: a piece AvatarVisualSystem added to the avatar with
-// network id `avatar` (parented to it); deleted when that avatar is gone.
-struct AvatarPart {
-    std::uint32_t avatar = 0;
-};
-
-// Component, server: time until a client's player may fire again (the
-// local player's is PlayerControlSystem's own).
-struct Gun {
-    float cooldown = 0.0f;
-};
-
 // Time between two shots while fire is held.
 inline constexpr float kFireInterval = 0.15f;
+
+// For ecs::SystemSetup::only_if. The world is simulated solo and on the
+// server; a client only draws what the server sends (NetWorld.hpp).
+bool simulates_world(ecs::registry& reg);
+bool is_server(ecs::registry& reg);
+bool is_client(ecs::registry& reg);
 
 // The color of the player of client `client` (0: the local or host one).
 renderer::Color player_color(net::ClientId client);
@@ -98,38 +86,5 @@ inline bool nearest_player(std::vector<Vec3> const& positions, Vec3 from, Vec3& 
     }
     return !positions.empty();
 }
-
-// Server, every tick: a player body for each client that connects (spread
-// around the start), deleted when it leaves.
-class NetPlayerSpawnSystem : public ecs::BaseSystem<
-    ecs::Components<net::Owner, PlayerAvatar>,
-    ecs::Resources<net::Network>,
-    ecs::Events<net::PeerEvent>
-> {
-public:
-    void execute(float dt, Accessor sys, ecs::Command& command) override;
-};
-
-// Server, every tick: drives the clients' players from the inputs they
-// sent, and fires for them (the host's own goes through
-// PlayerControlSystem).
-class RemotePlayerControlSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::RigidBody3D, input::PlayerInput, net::Owner, PlayerAvatar, Gun>
-> {
-public:
-    void execute(float dt, Accessor sys, ecs::Command& command) override;
-};
-
-// Both sides, every frame: gives the other players a body to look at (a
-// cube in their client's color, and a barrel), and removes the barrel of
-// a player that left.
-class AvatarVisualSystem : public ecs::BaseSystem<
-    ecs::Components<PlayerAvatar, AvatarDressed, AvatarPart, net::Replicated, net::Owner,
-        components3d::Cuboid, ecs::GlobalTransform, ecs::Transform>
-> {
-public:
-    ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
-    void execute(float dt, Accessor sys, ecs::Command& command) override;
-};
 
 }

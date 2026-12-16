@@ -2,13 +2,12 @@
 #include "ecs/Command.hpp"
 #include <algorithm>
 
-EnemyDeathSystem::EnemyDeathSystem(renderer::AssetId dissolve_shader, bool deletes)
-    : _dissolve_shader(dissolve_shader), _deletes(deletes)
-{
-}
-
 void EnemyDeathSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
 {
+    auto world = sys_con.resource<bullethell::World>();
+    if (!world.is_valid())
+        return;
+
     for (auto [entity, dying] : sys_con.query<bullethell::Dying>()) {
         if (!dying.started) {
             dying.started = true;
@@ -19,7 +18,7 @@ void EnemyDeathSystem::execute(float dt, Accessor sys_con, ecs::Command &command
             }
 
             components3d::Material dissolve;
-            dissolve.shader = _dissolve_shader;
+            dissolve.shader = world->dissolve_shader;
             dissolve.set("progress", 0.0f);
             dissolve.set("edgeColor", glm::vec3{ 0.3f, 0.9f, 1.0f });
             command.add_component(entity, dissolve);
@@ -28,7 +27,7 @@ void EnemyDeathSystem::execute(float dt, Accessor sys_con, ecs::Command &command
         dying.remaining -= dt;
         if (dying.remaining <= 0.0f) {
             // A client's copy goes when the server's does.
-            if (_deletes)
+            if (!world->client)
                 command.delete_entity(entity);
             continue;
         }
