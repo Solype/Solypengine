@@ -91,7 +91,7 @@ void PhysicsSystem3D::write_back(physics::Body3D const& body, Link const& link, 
         glm::mat4 parent = start.parent;
         // Its own way: what its parent did this tick is taken back out.
         if (body.is_dynamic())
-            if (auto const now = attachment_of(ecs::entity{ static_cast<std::size_t>(body.id) }, sys_con))
+            if (auto const now = attachment_of(sys_con.entity_from_index(body.id), sys_con))
                 parent = now->parent;
         // Nothing moved: not through matrices and back for nothing.
         if (body.position == start.position && body.rotation == start.rotation && parent == start.parent)
@@ -253,8 +253,8 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
         events.reserve(world.contacts().size());
         for (auto const& contact : world.contacts())
             events.push_back({
-                ecs::entity{ static_cast<std::size_t>(contact.id_a) },
-                ecs::entity{ static_cast<std::size_t>(contact.id_b) },
+                sys_con.entity_from_index(contact.id_a),
+                sys_con.entity_from_index(contact.id_b),
                 contact.normal,
                 contact.point,
                 contact.impulse,
@@ -266,7 +266,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
     if (auto landed = sys_con.event<physics::LandedEvent>(); landed.is_valid() && !world.landed().empty()) {
         std::vector<physics::LandedEvent> events;
         for (auto id : world.landed())
-            events.push_back({ ecs::entity{ static_cast<std::size_t>(id) } });
+            events.push_back({ sys_con.entity_from_index(id) });
         landed->append(std::move(events));
     }
 }

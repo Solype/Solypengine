@@ -119,7 +119,7 @@ void Replication::capture(ecs::registry& reg, std::uint32_t tick)
     auto& owners = reg.get_components<Owner>();
     std::vector<std::pair<std::uint32_t, ecs::entity>> order;
     for (auto index : replicated.used_indices())
-        order.emplace_back(replicated[index]->id, ecs::entity(index));
+        order.emplace_back(replicated[index]->id, reg.entity_from_index(index));
     std::sort(order.begin(), order.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
 
     // Packs the entities as the full snapshot will, to leave out what
@@ -606,7 +606,7 @@ void Replication::apply_state(ecs::registry& reg, ClientId me, State const& stat
             // another of our entities in this same tick.
             auto const& avatars = reg.get_components<LocalAvatar>().used_indices();
             if (!avatars.empty()) {
-                ecs::entity const avatar(avatars.front());
+                ecs::entity const avatar = reg.entity_from_index(avatars.front());
                 bool const taken = replicated.contains(avatar) && replicated[avatar]->id != entity.id
                     && state.find(replicated[avatar]->id) != nullptr;
                 if (!taken)

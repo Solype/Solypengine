@@ -65,7 +65,7 @@ struct FakeAccessor {
         std::vector<std::pair<ecs::entity, T>> out;
         for (auto& [id, component] : table<T>())
             if (component)
-                out.emplace_back(ecs::entity(id), *component);
+                out.emplace_back(ecs::entity(id, 0), *component);
         return out;
     }
 };
@@ -149,19 +149,19 @@ void test_collect_with_cache()
 {
     FakeAccessor scene;
     for (std::size_t e = 1; e <= 50; ++e) {
-        scene.get<ecs::GlobalTransform>(ecs::entity(e)) = placed_at({ static_cast<float>(e) * 20.0f, 0.0f, 0.0f });
+        scene.get<ecs::GlobalTransform>(ecs::entity(e, 0)) = placed_at({ static_cast<float>(e) * 20.0f, 0.0f, 0.0f });
         components3d::Cuboid box;
         box.size = { 10.0f, 10.0f, 10.0f };
-        scene.get<components3d::Cuboid>(ecs::entity(e)) = box;
+        scene.get<components3d::Cuboid>(ecs::entity(e, 0)) = box;
     }
     // A mesh, its model 4 x 4 x 4 around its origin.
-    scene.get<ecs::GlobalTransform>(ecs::entity(60)) = placed_at({ 0.0f, 100.0f, 0.0f });
+    scene.get<ecs::GlobalTransform>(ecs::entity(60, 0)) = placed_at({ 0.0f, 100.0f, 0.0f });
     components3d::MeshRenderer mesh;
     mesh.model = renderer::AssetId(3);
-    scene.get<components3d::MeshRenderer>(ecs::entity(60)) = mesh;
+    scene.get<components3d::MeshRenderer>(ecs::entity(60, 0)) = mesh;
     // Hidden and see-through ones don't count.
-    scene.get<components2d::Visibility>(ecs::entity(5)) = components2d::Visibility{ false };
-    scene.get<components3d::NotOccluding>(ecs::entity(6)) = components3d::NotOccluding{};
+    scene.get<components2d::Visibility>(ecs::entity(5, 0)) = components2d::Visibility{ false };
+    scene.get<components3d::NotOccluding>(ecs::entity(6, 0)) = components3d::NotOccluding{};
 
     int bounds_asked = 0;
     auto model_bounds = [&bounds_asked](renderer::AssetId model, glm::vec3& low, glm::vec3& high) {
@@ -189,9 +189,9 @@ void test_collect_with_cache()
     CHECK(second.boxes.size() == 49, "%zu boxes", second.boxes.size());
 
     // One box moves, one grows, one goes away.
-    scene.get<ecs::GlobalTransform>(ecs::entity(10)) = placed_at({ 200.0f, 300.0f, 0.0f });
-    scene.get<components3d::Cuboid>(ecs::entity(11))->size.x = 30.0f;
-    scene.get<components3d::Cuboid>(ecs::entity(12)).reset();
+    scene.get<ecs::GlobalTransform>(ecs::entity(10, 0)) = placed_at({ 200.0f, 300.0f, 0.0f });
+    scene.get<components3d::Cuboid>(ecs::entity(11, 0))->size.x = 30.0f;
+    scene.get<components3d::Cuboid>(ecs::entity(12, 0)).reset();
     renderer::SceneOccluders third;
     renderer::collect_occluders(scene, third, model_bounds, &cache);
     CHECK(cache.recomputed == 2 && third.boxes.size() == 48, "moving frame: %zu computed, %zu boxes",

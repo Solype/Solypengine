@@ -17,7 +17,7 @@ ecs::registry::registry() :
 ecs::entity ecs::registry::create_entity()
 {
     if (this->_unused_entities.empty())
-        return entity(this->_total_entity_count.fetch_add(1));
+        return entity(this->_total_entity_count.fetch_add(1), 0);
 
     std::size_t id = *this->_unused_entities.begin();
     this->_unused_entities.erase(this->_unused_entities.begin());
@@ -33,13 +33,16 @@ ecs::entity ecs::registry::reserve_entity()
     return e;
 }
 
-ecs::entity ecs::registry::entity_from_index(std::size_t idx)
+ecs::entity ecs::registry::entity_from_index(std::size_t idx) const
 {
-    return entity(idx);
+    return entity_at(this->_generations, idx);
 }
 
 void ecs::registry::delete_entity(entity const &e)
 {
+    // A stale handle would otherwise delete whatever reuses its index.
+    if (!is_entity_valid(e))
+        return;
     for (auto &destructor : this->_destructors) {
         destructor.second(*this, e);
     }
@@ -48,6 +51,9 @@ void ecs::registry::delete_entity(entity const &e)
         this->_is_free.resize(this->_total_entity_count, 0);
     if (e < this->_is_free.size())
         std::atomic_ref<std::uint8_t>(this->_is_free[e]).store(1, std::memory_order_release);
+    if (this->_generations.size() < this->_total_entity_count)
+        this->_generations.resize(this->_total_entity_count, 0);
+    ++this->_generations[e];
 }
 
 void ecs::registry::set_slot(std::vector<void *> &slots, std::size_t id, void *value)
@@ -273,10 +279,11 @@ bool ecs::registry::is_entity_valid(ecs::entity const &e) const
 {
     if (e >= this->_total_entity_count.load(std::memory_order_acquire))
         return false;
-    // Minted after the last delete_entity: never freed.
+    // Minted after the last delete_entity: never freed, generation 0.
     if (e >= this->_is_free.size())
-        return true;
+        return e.generation() == 0;
     // atomic_ref needs a mutable object; this only loads.
     auto &flag = const_cast<std::uint8_t &>(this->_is_free[e]);
-    return std::atomic_ref<std::uint8_t>(flag).load(std::memory_order_acquire) == 0;
+    return std::atomic_ref<std::uint8_t>(flag).load(std::memory_order_acquire) == 0
+        && e.generation() == this->_generations[e];
 }

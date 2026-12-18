@@ -28,6 +28,7 @@ namespace ecs {
         sparse_array<T>& components();
 
         bool is_valid(ecs::entity e);
+        ecs::entity entity_from_index(std::size_t index) const;
         std::size_t entity_count();
 
         // --- Resource --- //

@@ -295,7 +295,7 @@ void wake_bodies(ecs::registry& reg)
     if (asleep == info->fields.end() || !asleep->set)
         return;
     for (std::size_t const id : reg.get_components<ecs::Transform>().used_indices())
-        if (void *body = info->find(reg, ecs::entity(id)))
+        if (void *body = info->find(reg, reg.entity_from_index(id)))
             asleep->set(body, false);
 }
 
@@ -371,7 +371,7 @@ void Viewport::find_markers(ecs::registry& reg)
     auto& lights = reg.get_components<components3d::Light>();
     auto& cameras = reg.get_components<components3d::Camera>();
     for (std::size_t const id : globals.used_indices()) {
-        ecs::entity const entity(id);
+        ecs::entity const entity = reg.entity_from_index(id);
         if (!globals.contains(id) || is_flat(reg, entity))
             continue;
 
@@ -456,16 +456,16 @@ void Viewport::draw_colliders(ecs::registry& reg, ImDrawList& list, std::optiona
     WorldLines const lines(list, _view);
     auto& transforms = reg.get_components<ecs::Transform>();
     for (std::size_t const id : transforms.used_indices()) {
-        bool const is_selected = selected == ecs::entity(id);
+        bool const is_selected = selected == reg.entity_from_index(id);
         if (!transforms.contains(id) || (!_show_colliders && !is_selected))
             continue;
-        void const *component = info->find(reg, ecs::entity(id));
+        void const *component = info->find(reg, reg.entity_from_index(id));
         auto const collider = component ? read_collider(*info, component) : std::nullopt;
         if (!collider || collider->shape == Collider::Shape::Plane)
             continue;
 
         // As the physics places it: without the scale.
-        glm::mat4 const world = world_matrix(reg, ecs::entity(id));
+        glm::mat4 const world = world_matrix(reg, reg.entity_from_index(id));
         glm::mat4 turned(1.0f);
         for (int axis = 0; axis < 3; ++axis)
             turned[axis] = glm::vec4(unit_or(glm::vec3(world[axis]), glm::vec3(turned[axis])), 0.0f);
@@ -620,19 +620,19 @@ std::optional<ecs::entity> Viewport::pick(ecs::registry& reg, glm::vec2 cursor) 
     std::optional<ecs::entity> found;
     float nearest = _view.far_plane;
     if (auto occluders = reg.resource<renderer::SceneOccluders>(); occluders.is_valid()) {
-        if (auto const hit = occluders->raycast(eye, direction, nearest); hit && reg.is_entity_valid(ecs::entity(hit->entity))) {
-            found = ecs::entity(hit->entity);
+        if (auto const hit = occluders->raycast(eye, direction, nearest); hit && reg.is_entity_valid(reg.entity_from_index(hit->entity))) {
+            found = reg.entity_from_index(hit->entity);
             nearest = hit->distance;
         }
     }
     auto& billboards = reg.get_components<components3d::Billboard>();
     auto& globals = reg.get_components<ecs::GlobalTransform>();
     for (std::size_t const id : billboards.used_indices()) {
-        if (!billboards.contains(id) || !globals.contains(id) || is_hidden(reg, ecs::entity(id)))
+        if (!billboards.contains(id) || !globals.contains(id) || is_hidden(reg, reg.entity_from_index(id)))
             continue;
         auto const hit = renderer::raycast_panel(renderer::billboard_panel(*billboards[id], *globals[id], _view), eye, direction);
         if (hit && hit->distance < nearest) {
-            found = ecs::entity(id);
+            found = reg.entity_from_index(id);
             nearest = hit->distance;
         }
     }
@@ -684,7 +684,7 @@ void Viewport::draw_toolbar(ecs::registry& reg, std::optional<ecs::entity>& sele
         if (_show_hidden) {
             bool first = true;
             for (std::size_t const id : reg.get_components<components3d::Light>().used_indices()) {
-                ecs::entity const entity(id);
+                ecs::entity const entity = reg.entity_from_index(id);
                 if (!has<components3d::Light>(reg, entity) || has<ecs::GlobalTransform>(reg, entity))
                     continue;
                 if (first)

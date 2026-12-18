@@ -22,7 +22,8 @@ public:
         using difference_type = std::ptrdiff_t;
         using iterator_category = std::forward_iterator_tag;
 
-        iterator(std::tuple<sparse_array<Components>&...> containers, std::size_t index);
+        iterator(std::tuple<sparse_array<Components>&...> containers, std::vector<std::uint32_t> const& generations,
+            std::size_t index);
 
         iterator& operator++();
         iterator operator++(int);
@@ -45,12 +46,15 @@ public:
     private:
 
         std::tuple<sparse_array<Components>&...> _containers;
+        std::vector<std::uint32_t> const* _generations;
         std::size_t _index;
     };
 
 public:
 
-    Query(sparse_array<Components>&... containers);
+    // generations: the registry's (registry::generations), so the entities
+    // handed out carry their current generation.
+    Query(std::vector<std::uint32_t> const& generations, sparse_array<Components>&... containers);
 
     iterator begin();
     iterator end();
@@ -58,6 +62,7 @@ public:
 private:
 
     std::tuple<sparse_array<Components>&...> _containers;
+    std::vector<std::uint32_t> const& _generations;
 };
 
 }
