@@ -1051,7 +1051,7 @@ bool same_world(ecs::registry& server, net::Replication& received, ecs::registry
     auto& teams = server.get_components<Team>();
     std::size_t count = 0;
     for (auto index : replicated.used_indices()) {
-        ecs::entity const e(index);
+        ecs::entity const e = server.entity_from_index(index);
         auto copy = received.find(replicated[index]->id);
         if (!copy || !client.is_entity_valid(*copy))
             return false;

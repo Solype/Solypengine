@@ -246,7 +246,7 @@ void EditorSystem::reselect()
     auto& objects = _reg.get_components<ecs::SceneObject>();
     for (std::size_t const id : objects.used_indices())
         if (objects.contains(id) && objects[id]->id == *wanted)
-            _selected = ecs::entity(id);
+            _selected = _reg.entity_from_index(id);
 }
 
 void EditorSystem::save_scene()
