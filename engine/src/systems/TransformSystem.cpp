@@ -58,6 +58,7 @@ bool TransformSystem::resolve_global(ecs::entity entity, Accessor sys_con, ecs::
     if (changed)
     {
         local.reset_dirty();
+        global.placed = true;
 
         if (!has_parent) {
             global.matrix = local.get_local_matrix();
