@@ -37,13 +37,12 @@ void DungeonSystem::execute(float, Accessor sys, ecs::Command& command)
         auto collider = physics::Collider3D::box({ size.x * 0.5f, size.y * 0.5f, kWallSolidHeight * 0.5f });
         collider.offset = { 0.0f, 0.0f, kWallSolidHeight * 0.5f };
         collider.channels = channel::kScenery;
-        command.create_entity(
-            ecs::GlobalTransform {},
-            std::move(transform),
-            DungeonPiece {},
-            std::move(collider),
-            components3d::Cuboid { glm::vec3 { size.x, kWallHeight, size.y }, renderer::Color::from_rgba8(170, 150, 190), 0.2f });
+        // Only the collider: the walls are drawn by chunks, below.
+        command.create_entity(ecs::GlobalTransform {}, std::move(transform), DungeonPiece {}, std::move(collider));
     }
+    for (components3d::CuboidChunk& chunk :
+        dungeon_wall_chunks(dungeon->layout, kWallHeight, renderer::Color::from_rgba8(170, 150, 190)))
+        command.create_entity(ecs::GlobalTransform {}, ecs::Transform {}, DungeonPiece {}, std::move(chunk));
 
     auto make_sign = [&command](glm::vec3 position, char const *content, float size) {
         ecs::Transform transform;

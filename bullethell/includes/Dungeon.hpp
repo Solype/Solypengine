@@ -1,5 +1,7 @@
 #pragma once
 
+#include "graphics/Color.hpp"
+#include "graphics/components3d.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <vector>
@@ -54,6 +56,16 @@ inline glm::vec2 dungeon_corner(int x, int y)
 }
 
 bool inside_dungeon(glm::vec2 position);
+
+// Side, in cells, of the squares the walls are drawn by.
+inline constexpr int kDungeonChunkCells = 8;
+
+// The walls to draw, `height` high: one CuboidChunk per square of
+// kDungeonChunkCells cells holding walls (a block goes with the square of
+// its first cell), in world positions, for entities at the origin. The
+// renderers cull a chunk as one, instead of every wall.
+std::vector<components3d::CuboidChunk> dungeon_wall_chunks(DungeonLayout const& layout, float height,
+    renderer::Color color);
 
 // Whether a square of half side `margin` around `position` touches the
 // dungeon anywhere but on its floor.
