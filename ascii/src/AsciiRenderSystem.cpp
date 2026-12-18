@@ -616,6 +616,15 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
             cast_box(to_world, Sample{ 0.0f, {}, rgb(cuboid.color), cuboid.specular });
         }
 
+        for (auto [entity, chunk] : sys_con.query<components3d::CuboidChunk>()) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global)
+                continue;
+            glm::mat4 const placement = entity_render_matrix(*global);
+            for (components3d::CuboidChunk::Box const& box : chunk.boxes())
+                cast_box(chunk_box_render_matrix(placement, box), Sample{ 0.0f, {}, rgb(box.color), box.specular });
+        }
+
         for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
             auto &global = sys_con.get<ecs::GlobalTransform>(entity);
             if (!is_visible(entity) || !global)

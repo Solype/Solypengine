@@ -501,6 +501,15 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 - Game shaders: `components3d::Material{shader, params}` with an
   `assets::ShaderAsset`. They can `#include "lighting.glsl"` (`solyShade`,
   `solyFog`, `solyShadow`) and engine uniforms are bound automatically.
+- Static scenery made of many boxes goes in a `components3d::CuboidChunk`
+  (one entity, boxes added with `add()`) rather than one `Cuboid` entity
+  per box: the renderers test the chunk's bounds against the view (or the
+  shadow area) once, then draw its boxes in the same instanced batches as
+  Cuboids. Its boxes count as occluders, cached until the chunk moves or
+  gets a box (`revision()`). Boxes don't turn and take no `Material`;
+  collisions stay separate (`physics::Collider3D` entities). bullethell
+  draws its dungeon walls this way, by squares of 8 cells
+  (`dungeon_wall_chunks`).
 
 ### Diegetic UI
 

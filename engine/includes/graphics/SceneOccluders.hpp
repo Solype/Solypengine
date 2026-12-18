@@ -67,6 +67,30 @@ inline glm::mat4 cuboid_render_matrix(ecs::GlobalTransform const& global, compon
     return glm::translate(m, glm::vec3(0.0f, 0.5f, 0.0f));
 }
 
+// A CuboidChunk box: a Cuboid standing at `box.position` in the chunk
+// entity's space. `chunk`: entity_render_matrix of the chunk's entity,
+// computed once for all its boxes.
+inline glm::mat4 chunk_box_render_matrix(glm::mat4 const& chunk, components3d::CuboidChunk::Box const& box)
+{
+    glm::mat4 const placed = glm::translate(chunk, swap_yz(box.position));
+    return glm::translate(glm::scale(placed, box.size), glm::vec3(0.0f, 0.5f, 0.0f));
+}
+
+// A sphere around every box of a CuboidChunk, in render space: what the
+// renderers test against the view.
+struct RenderSphere {
+    glm::vec3 center{ 0.0f };
+    float radius = 0.0f;
+};
+
+inline RenderSphere chunk_render_bounds(ecs::GlobalTransform const& global, components3d::CuboidChunk const& chunk)
+{
+    glm::vec3 const center(global.matrix * glm::vec4((chunk.low() + chunk.high()) * 0.5f, 1.0f));
+    float const scale = std::max({ glm::length(glm::vec3(global.matrix[0])), glm::length(glm::vec3(global.matrix[1])),
+        glm::length(glm::vec3(global.matrix[2])) });
+    return { swap_yz(center), 0.5f * glm::length(chunk.high() - chunk.low()) * scale };
+}
+
 // A Sphere3D's radius and center (render space): resting on the entity's
 // position, lifted along its own up axis.
 inline float sphere_render_radius(components3d::Sphere3D const& sphere, ecs::GlobalTransform const& global)
@@ -499,14 +523,35 @@ public:
         return &slots[entity];
     }
 
+    // A CuboidChunk's boxes, kept while its placement and its boxes
+    // (CuboidChunk::revision) stay the same.
+    struct ChunkEntry {
+        bool valid = false;
+        glm::mat4 placement{ 1.0f };
+        std::uint64_t revision = 0;
+        std::vector<glm::mat4> to_local;
+        std::vector<SceneOccluders::Bounds> bounds;
+    };
+
+    // The slot for chunk `entity`; null past kMaxEntity.
+    ChunkEntry* chunk_slot(std::size_t entity)
+    {
+        if (entity >= kMaxEntity)
+            return nullptr;
+        if (_chunks.size() <= entity)
+            _chunks.resize(entity + 1);
+        return &_chunks[entity];
+    }
+
 private:
     static constexpr std::size_t kMaxEntity = std::size_t{ 1 } << 20;
     std::vector<Entry> _slots[2];
+    std::vector<ChunkEntry> _chunks;
 };
 
 // Fills `out` from what the render system's `sys_con` sees (it needs the
-// GlobalTransform, Visibility, NotOccluding, Cuboid, Sphere3D, Plane and
-// MeshRenderer components), then indexes it (SceneOccluders::build_index).
+// GlobalTransform, Visibility, NotOccluding, Cuboid, CuboidChunk,
+// Sphere3D, Plane and MeshRenderer components), then indexes it (SceneOccluders::build_index).
 // `model_bounds(AssetId, glm::vec3& low, glm::vec3& high)` gives a model's
 // bind-pose bounds in model space and returns whether it knows the model:
 // renderers own the models. With a `cache`, boxes that haven't moved since
@@ -554,6 +599,35 @@ void collect_occluders(Accessor& sys_con, SceneOccluders& out, ModelBounds&& mod
         key.a = cuboid.size;
         add_box(OccluderCache::CuboidBox, static_cast<std::size_t>(entity), key,
             [&]() -> std::optional<glm::mat4> { return cuboid_render_matrix(*global, cuboid); });
+    }
+    for (auto [entity, chunk] : sys_con.template query<components3d::CuboidChunk>()) {
+        auto &global = sys_con.template get<ecs::GlobalTransform>(entity);
+        if (!global || !counts(entity))
+            continue;
+        std::size_t const id = static_cast<std::size_t>(entity);
+        OccluderCache::ChunkEntry uncached;
+        OccluderCache::ChunkEntry* entry = cache != nullptr ? cache->chunk_slot(id) : nullptr;
+        if (entry == nullptr)
+            entry = &uncached;
+        if (!entry->valid || entry->placement != global->matrix || entry->revision != chunk.revision()) {
+            entry->to_local.clear();
+            entry->bounds.clear();
+            glm::mat4 const placement = entity_render_matrix(*global);
+            for (components3d::CuboidChunk::Box const& box : chunk.boxes()) {
+                glm::mat4 const placed = chunk_box_render_matrix(placement, box);
+                entry->to_local.push_back(glm::inverse(placed));
+                entry->bounds.push_back(SceneOccluders::unit_box_bounds(placed));
+            }
+            entry->valid = true;
+            entry->placement = global->matrix;
+            entry->revision = chunk.revision();
+            if (cache != nullptr)
+                cache->recomputed += chunk.boxes().size();
+        }
+        for (std::size_t i = 0; i < entry->to_local.size(); ++i) {
+            out.boxes.push_back({ id, entry->to_local[i] });
+            out.box_bounds.push_back(entry->bounds[i]);
+        }
     }
     for (auto [entity, sphere] : sys_con.template query<components3d::Sphere3D>()) {
         auto &global = sys_con.template get<ecs::GlobalTransform>(entity);

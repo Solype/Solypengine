@@ -146,8 +146,8 @@ target_compile_definitions(scene_tests PRIVATE ARENA_FILE="${BULLETHELL_SCENE}" 
 add_test(NAME scene COMMAND scene_tests)
 
 # The dungeon generator alone.
-add_executable(dungeon_tests tests/dungeon_tests.cpp src/Dungeon.cpp)
-target_include_directories(dungeon_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+add_executable(dungeon_tests tests/dungeon_tests.cpp src/Dungeon.cpp ${CMAKE_SOURCE_DIR}/engine/src/graphics/Color.cpp)
+target_include_directories(dungeon_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes ${CMAKE_SOURCE_DIR}/engine/includes)
 target_link_libraries(dungeon_tests PRIVATE glm)
 target_compile_features(dungeon_tests PRIVATE cxx_std_20)
 target_compile_options(dungeon_tests PRIVATE ${SOLYPENGINE_ASAN})
