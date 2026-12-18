@@ -29,9 +29,10 @@ void physics::describe_components(ecs::registry& reg)
         .field("gravity", &Airborne::gravity).step(1.0f);
 
     reg.describe_component<Collider3D>()
-        .enumeration("shape", &Collider3D::shape, { "Box", "Sphere", "Plane" })
+        .enumeration("shape", &Collider3D::shape, { "Box", "Sphere", "Plane", "Capsule" })
         .field("half_extents", &Collider3D::half_extents)
         .field("radius", &Collider3D::radius).range(0.001f, 1.0e6f)
+        .field("half_height", &Collider3D::half_height).range(0.001f, 1.0e6f)
         .field("offset", &Collider3D::offset)
         .field("friction", &Collider3D::friction).range(0.0f, 10.0f).step(0.01f)
         .field("restitution", &Collider3D::restitution).range(0.0f, 1.0f).step(0.01f)

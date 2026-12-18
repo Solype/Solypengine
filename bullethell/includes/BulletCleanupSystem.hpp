@@ -5,7 +5,7 @@
 #include "GameFlow.hpp"
 #include "Health.hpp"
 #include "NetPlayers.hpp"
-#include "ecs/BaseSystem.hpp"
+#include "ecs/Declare.hpp"
 #include "ecs/Entity.hpp"
 #include "components/RigidBody3D.hpp"
 #include "components/Transform.hpp"
@@ -20,12 +20,12 @@
 // apply_impulse). Hits on robots and on players are
 // PlayerBulletHitSystem's and PlayerHitSystem's. Frozen entirely while the
 // world isn't running (see world_running). Must run after PhysicsSystem3D.
-class BulletCleanupSystem : public ecs::BaseSystem<
+SYSTEM(BulletCleanupSystem,
     ecs::Components<ecs::Transform, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Enemy, physics::RigidBody3D,
         bullethell::PlayerAvatar, bullethell::Health>,
     ecs::Resources<bullethell::GameFlow, physics::PhysicsWorld3D>,
-    ecs::Events<physics::Contact3DEvent>
-> {
-public:
+    ecs::Events<physics::Contact3DEvent>)
+{
+    static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 };

@@ -25,7 +25,7 @@ function(solypengine_add_plugin name)
     cmake_parse_arguments(ARG "" "" "DEPENDS" ${ARGN})
 
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-    add_library(${name} SHARED ${sources})
+    add_library(${name} ${SOLYPENGINE_LIBRARY_TYPE} ${sources})
 
     target_include_directories(${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/includes)
     target_compile_features(${name} PUBLIC cxx_std_20)

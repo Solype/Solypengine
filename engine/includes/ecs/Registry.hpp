@@ -161,8 +161,9 @@ class registry {
 
         // Input systems, sequentially on the calling thread.
         void run_input_systems(float delta_time);
-        // One simulation tick: Game systems (parallelized via the thread
-        // pool), then Tick events are cleared.
+        // One simulation tick: PreTick systems, sequentially on the calling
+        // thread, then Game systems (parallelized via the thread pool),
+        // then Tick events are cleared.
         void run_tick(float delta_time);
         // Update systems, sequentially on the calling thread.
         void run_update_systems(float delta_time);
@@ -206,6 +207,9 @@ class registry {
         std::size_t unload_system();
         // Removes that one system; false if it isn't registered.
         bool unload_system(SystemManager::SystemId const& id);
+        // SystemManager::replace_system, same rules: build_dependencies()
+        // is still to be called.
+        SystemManager::SystemId replace_system(SystemManager::SystemId const& old, std::unique_ptr<ISystem> sys);
 
         // Unregisters component type T: every entity's T goes, and so do
         // the systems declaring T in their Components<> (they couldn't

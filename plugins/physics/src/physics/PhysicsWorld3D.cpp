@@ -14,10 +14,11 @@ int shape_rank(Body3D const& body)
 {
     switch (body.shape) {
         case Body3D::Shape::Sphere: return 0;
-        case Body3D::Shape::Box: return 1;
-        case Body3D::Shape::Plane: return 2;
+        case Body3D::Shape::Capsule: return 1;
+        case Body3D::Shape::Box: return 2;
+        case Body3D::Shape::Plane: return 3;
     }
-    return 3;
+    return 4;
 }
 
 narrowphase::Box as_box(Body3D const& body)
@@ -30,22 +31,102 @@ narrowphase::Sphere as_sphere(Body3D const& body)
     return { body.position, body.radius };
 }
 
+// From the middle of a capsule to the center of each of its round ends.
+float half_segment(Body3D const& body)
+{
+    return std::max(body.half_height - body.radius, 0.0f);
+}
+
+narrowphase::Capsule as_capsule(Body3D const& body)
+{
+    return { body.position, body.axes[2], half_segment(body), body.radius };
+}
+
+// 1 / the moments of inertia of a full capsule along its own axes.
+glm::vec3 capsule_inverse_inertia(Body3D const& body)
+{
+    float const r2 = body.radius * body.radius;
+    float const height = 2.0f * half_segment(body);
+    // The mass is spread by volume: pi r^2 h, and 4/3 pi r^3 for both ends.
+    float const ends_share = 4.0f * body.radius / (3.0f * height + 4.0f * body.radius);
+    float const ends = body.mass * ends_share;
+    float const cylinder = body.mass - ends;
+    float const around = cylinder * r2 * 0.5f + ends * r2 * 0.4f;
+    float const across = cylinder * (height * height / 12.0f + r2 * 0.25f)
+        + ends * (r2 * 0.4f + height * height * 0.25f + height * body.radius * 0.375f);
+    return 1.0f / glm::vec3{ across, across, around };
+}
+
+// How far along the ray (`direction` of length 1) it enters the sphere: 0
+// from inside.
+std::optional<float> ray_sphere(glm::vec3 const& origin, glm::vec3 const& direction, glm::vec3 const& center, float radius)
+{
+    glm::vec3 const m = origin - center;
+    float const b = glm::dot(m, direction);
+    float const c = glm::dot(m, m) - radius * radius;
+    if (c > 0.0f && b > 0.0f)
+        return std::nullopt;
+    float const discriminant = b * b - c;
+    if (discriminant < 0.0f)
+        return std::nullopt;
+    return std::max(-b - std::sqrt(discriminant), 0.0f);
+}
+
+std::optional<float> ray_capsule(glm::vec3 const& origin, glm::vec3 const& direction, narrowphase::Capsule const& capsule)
+{
+    glm::vec3 const m = origin - capsule.center;
+    float const m_along = glm::dot(m, capsule.axis);
+    glm::vec3 const inside = m - capsule.axis * glm::clamp(m_along, -capsule.half_segment, capsule.half_segment);
+    if (glm::dot(inside, inside) <= capsule.radius * capsule.radius)
+        return 0.0f;
+
+    // From outside, the first of what it's made of: both ends, the side.
+    glm::vec3 const end = capsule.axis * capsule.half_segment;
+    std::optional<float> nearest = ray_sphere(origin, direction, capsule.center + end, capsule.radius);
+    if (auto const other = ray_sphere(origin, direction, capsule.center - end, capsule.radius);
+        other && (!nearest || *other < *nearest))
+        nearest = other;
+
+    float const d_along = glm::dot(direction, capsule.axis);
+    glm::vec3 const m_flat = m - capsule.axis * m_along;
+    glm::vec3 const d_flat = direction - capsule.axis * d_along;
+    float const a = glm::dot(d_flat, d_flat);
+    float const b = glm::dot(m_flat, d_flat);
+    float const c = glm::dot(m_flat, m_flat) - capsule.radius * capsule.radius;
+    float const discriminant = b * b - a * c;
+    if (a > 1e-10f && discriminant >= 0.0f) {
+        float const side = (-b - std::sqrt(discriminant)) / a;
+        if (side >= 0.0f && std::abs(m_along + side * d_along) <= capsule.half_segment && (!nearest || side < *nearest))
+            nearest = side;
+    }
+    return nearest;
+}
+
 narrowphase::HalfSpace as_half_space(Body3D const& body)
 {
     glm::vec3 const normal = body.axes[2];
     return { normal, glm::dot(normal, body.position) };
 }
 
-// `a` ranks before `b` (sphere < box < plane), see shape_rank.
+// `a` ranks before `b` (sphere < capsule < box < plane), see shape_rank.
 bool collide(Body3D const& a, Body3D const& b, narrowphase::Manifold &out)
 {
     using Shape = Body3D::Shape;
     if (a.shape == Shape::Sphere) {
         if (b.shape == Shape::Sphere)
             return narrowphase::sphere_sphere(as_sphere(a), as_sphere(b), out);
+        if (b.shape == Shape::Capsule)
+            return narrowphase::sphere_capsule(as_sphere(a), as_capsule(b), out);
         if (b.shape == Shape::Box)
             return narrowphase::sphere_box(as_sphere(a), as_box(b), out);
         return narrowphase::sphere_half_space(as_sphere(a), as_half_space(b), out);
+    }
+    if (a.shape == Shape::Capsule) {
+        if (b.shape == Shape::Capsule)
+            return narrowphase::capsule_capsule(as_capsule(a), as_capsule(b), out);
+        if (b.shape == Shape::Box)
+            return narrowphase::capsule_box(as_capsule(a), as_box(b), out);
+        return narrowphase::capsule_half_space(as_capsule(a), as_half_space(b), out);
     }
     if (a.shape == Shape::Box) {
         if (b.shape == Shape::Box)
@@ -60,6 +141,8 @@ glm::vec3 bounds_extent(Body3D const& body)
 {
     if (body.shape == Body3D::Shape::Sphere)
         return glm::vec3{body.radius};
+    if (body.shape == Body3D::Shape::Capsule)
+        return glm::abs(body.axes[2]) * half_segment(body) + body.radius;
     glm::vec3 extent{0.0f};
     for (int k = 0; k < 3; ++k)
         extent += glm::abs(body.axes[k]) * body.half_extents[k];
@@ -72,6 +155,8 @@ float lowest_along(Body3D const& body, glm::vec3 const& normal)
     float const center = glm::dot(normal, body.position);
     if (body.shape == Body3D::Shape::Sphere)
         return center - body.radius;
+    if (body.shape == Body3D::Shape::Capsule)
+        return center - body.radius - half_segment(body) * std::abs(glm::dot(normal, body.axes[2]));
     float reach = 0.0f;
     for (int k = 0; k < 3; ++k)
         reach += body.half_extents[k] * std::abs(glm::dot(normal, body.axes[k]));
@@ -229,6 +314,8 @@ void PhysicsWorld3D::prepare_bodies()
             body.angular_velocity = glm::vec3{0.0f};
         } else if (body.shape == Body3D::Shape::Sphere) {
             body.inverse_inertia_local = glm::vec3{2.5f / (body.mass * body.radius * body.radius)};
+        } else if (body.shape == Body3D::Shape::Capsule) {
+            body.inverse_inertia_local = capsule_inverse_inertia(body);
         } else {
             glm::vec3 const e2 = body.half_extents * body.half_extents;
             body.inverse_inertia_local = glm::vec3{
@@ -445,7 +532,8 @@ void PhysicsWorld3D::rebuild_resting_grid()
         ++count;
         if (body.is_moving())
             continue;
-        _resting_snapshot.push_back({ i, body.shape, body.position, body.rotation, body.half_extents, body.radius });
+        _resting_snapshot.push_back({ i, body.shape, body.position, body.rotation, body.half_extents, body.radius,
+            body.half_height });
         _resting_bounds.push_back({ body.position - extent, body.position + extent, i, false });
     }
     _resting_cell = cell_size(diameter_sum, count);
@@ -728,16 +816,21 @@ std::optional<RayHit3D> PhysicsWorld3D::raycast(glm::vec3 origin, glm::vec3 dire
         glm::vec3 normal{0.0f};
 
         if (body.shape == Body3D::Shape::Sphere) {
-            glm::vec3 const m = origin - body.position;
-            float const b = glm::dot(m, direction);
-            float const c = glm::dot(m, m) - body.radius * body.radius;
-            if (c > 0.0f && b > 0.0f)
+            auto const hit = ray_sphere(origin, direction, body.position, body.radius);
+            if (!hit)
                 continue;
-            float const discriminant = b * b - c;
-            if (discriminant < 0.0f)
-                continue;
-            distance = std::max(-b - std::sqrt(discriminant), 0.0f);
+            distance = *hit;
             normal = glm::normalize(origin + direction * distance - body.position);
+        } else if (body.shape == Body3D::Shape::Capsule) {
+            float const segment = half_segment(body);
+            auto const hit = ray_capsule(origin, direction, { body.position, axes[2], segment, body.radius });
+            if (!hit)
+                continue;
+            distance = *hit;
+            glm::vec3 const from_center = origin + direction * distance - body.position;
+            float const along = glm::clamp(glm::dot(from_center, axes[2]), -segment, segment);
+            // From inside, like a box: back where it came from.
+            normal = distance > 0.0f ? glm::normalize(from_center - axes[2] * along) : -direction;
         } else if (body.shape == Body3D::Shape::Plane) {
             glm::vec3 const up = axes[2];
             float const facing = glm::dot(up, direction);
@@ -801,6 +894,7 @@ std::vector<std::uint64_t> PhysicsWorld3D::overlap_sphere(glm::vec3 center, floa
         bool hit = false;
         switch (body.shape) {
             case Body3D::Shape::Sphere: hit = narrowphase::sphere_sphere(probe, as_sphere(copy), unused); break;
+            case Body3D::Shape::Capsule: hit = narrowphase::sphere_capsule(probe, as_capsule(copy), unused); break;
             case Body3D::Shape::Box: hit = narrowphase::sphere_box(probe, as_box(copy), unused); break;
             case Body3D::Shape::Plane: hit = narrowphase::sphere_half_space(probe, as_half_space(copy), unused); break;
         }

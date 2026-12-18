@@ -2,6 +2,7 @@
 #include "components/AudioSource.hpp"
 #include "components/MusicSource.hpp"
 #include "components/Name.hpp"
+#include "components/TickBehavior.hpp"
 #include "components/NativeDescriptions.hpp"
 #include "graphics/AssetStore.hpp"
 #include "components/components2d.hpp"
@@ -12,6 +13,7 @@
 #include "systems/PlayerInputSystem.hpp"
 #include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
+#include "systems/TickBehaviorSystem.hpp"
 #include "systems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Event.hpp"
@@ -86,6 +88,25 @@ std::string plugin_owner(std::string const& name)
 
 constexpr char const *kGameOwner = "game";
 
+// What the library declares with ecs/Declare.hpp's macros.
+template<typename Library>
+ecs::Declarations declared_by(DLLdr::DLLoader<Library> const& loader)
+{
+    auto const find = reinterpret_cast<ecs::Declarations const *(*)()>(loader.find("solypengine_declarations"));
+    return find ? *find() : ecs::Declarations {};
+}
+
+// on_init, and what's declared.
+template<typename Library>
+void initialize(ecs::registry& reg, std::string const& owner, Library& library, ecs::Declarations const& declared)
+{
+    reg.begin_owner(owner);
+    declared.register_components(reg);
+    library.on_init(reg);
+    declared.add_systems(reg);
+    reg.end_owner();
+}
+
 bool contains(std::vector<std::string> const& names, std::string const& name)
 {
     return std::find(names.begin(), names.end(), name) != names.end();
@@ -124,6 +145,10 @@ Core::Core(bool headless, std::string renderer, std::string game, std::vector<st
 
 std::vector<std::string> Core::scan_for_libraries(std::string const& dir)
 {
+    // A packaged game has everything in it, whatever is around it.
+    if (DLLdr::has_builtin())
+        return DLLdr::builtin_in(dir);
+
     std::vector<std::string> found;
     SafeDirectoryLister list;
 
@@ -214,6 +239,7 @@ void Core::register_native_components()
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
     _reg.register_component<ecs::Name>();
+    _reg.register_component<ecs::TickBehavior>();
     _reg.register_component<ecs::SceneObject>();
     describe_native_components(_reg);
 }
@@ -262,6 +288,8 @@ void Core::register_native_systems()
     // Input systems run in registration order: after the renderer's, which
     // fills ButtonInput and the cursor events this one reads.
     _reg.systems().add_system(std::make_unique<PlayerInputSystem>());
+
+    _reg.systems().add_system(std::make_unique<TickBehaviorSystem>(_reg));
 
     // The physics plugin (plugins/physics) orders its systems around this
     // one: what moves Transform before it, what reads GlobalTransform after.
@@ -343,9 +371,7 @@ bool Core::load_plugin(std::string const& name)
     }
     std::erase(_plugins_loading, name);
 
-    _reg.begin_owner(plugin_owner(name));
-    plugin->on_init(_reg);
-    _reg.end_owner();
+    initialize(_reg, plugin_owner(name), *plugin, declared_by(*loader));
     printf("Loaded plugin: %s\n", name.c_str());
     _plugin_names.push_back(name);
     _plugins.push_back(std::move(plugin));
@@ -381,9 +407,15 @@ bool Core::open_game(std::string const& file)
         }
     }
     printf("Loaded game: %s\n", _game->name.c_str());
-    _reg.begin_owner(kGameOwner);
-    _game->on_init(_reg);
-    _reg.end_owner();
+    ecs::Declarations declared = declared_by(_game_loader);
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    // Its systems may each be a library of their own.
+    if (auto const headers = reinterpret_cast<char const *(*)()>(_game_loader.find("solypengine_shared_headers"))) {
+        _systems.open("./games/" + plugin_name(file) + ".systems", headers(), std::move(declared));
+        declared = _systems.declarations();
+    }
+#endif
+    initialize(_reg, kGameOwner, *_game, declared);
     _owners_loaded.push_back(kGameOwner);
     return true;
 }
@@ -436,6 +468,9 @@ void Core::unload_game()
     _reg.unload_owner(kGameOwner);
     printf("Unloaded game: %s\n", _game->name.c_str());
     _game.reset();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+    _systems.close();
+#endif
     _game_loader.close();
 }
 
@@ -499,6 +534,17 @@ void Core::process_library_requests()
     if (!requests.empty())
         finish_loads();
 }
+
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+void Core::refresh_systems()
+{
+    if (!_game || !_systems.is_due())
+        return;
+    _reg.begin_owner(kGameOwner);
+    _systems.refresh(_reg);
+    _reg.end_owner();
+}
+#endif
 
 void Core::finish_loads()
 {
@@ -606,6 +652,9 @@ void Core::run()
         _reg.run_graphics_systems(dt * time_scale);
         // No system running: plugins and the game can come and go.
         process_library_requests();
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+        refresh_systems();
+#endif
 
         // Counted from when this frame was due rather than from now: one
         // sleeping a bit too long is made up for by the next. A frame that

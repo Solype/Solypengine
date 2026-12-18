@@ -38,6 +38,12 @@ void DLLdr::DLLoader<T>::open(const std::string &filename)
 }
 
 template<typename T>
+void *DLLdr::DLLoader<T>::find(std::string const &name) const
+{
+    return detail::find_symbol(m_lib, name);
+}
+
+template<typename T>
 std::unique_ptr<T> DLLdr::DLLoader<T>::getSym(std::string const &name)
 {
     void *sym = detail::find_symbol(m_lib, name);

@@ -98,7 +98,38 @@ public:
         circle(center, y, z, color, thickness);
     }
 
+    // Along the z of `placed`, `half_height` from its middle to its tips.
+    void capsule(glm::mat4 const& placed, float radius, float half_height, ImU32 color, float thickness = 1.0f) const
+    {
+        glm::vec3 const center(placed[3]);
+        glm::vec3 const up(placed[2]);
+        float const segment = std::max(half_height - radius, 0.0f);
+        glm::vec3 const x = glm::vec3(placed[0]) * radius;
+        glm::vec3 const y = glm::vec3(placed[1]) * radius;
+        for (float const side : { 1.0f, -1.0f }) {
+            glm::vec3 const end = center + up * (segment * side);
+            circle(end, x, y, color, thickness);
+            arc(end, x, up * (radius * side), color, thickness);
+            arc(end, y, up * (radius * side), color, thickness);
+        }
+        for (glm::vec3 const& side : { x, -x, y, -y })
+            line(center + side + up * segment, center + side - up * segment, color, thickness);
+    }
+
 private:
+    // Half a circle, from `u` to `-u` through `v`.
+    void arc(glm::vec3 center, glm::vec3 u, glm::vec3 v, ImU32 color, float thickness) const
+    {
+        constexpr int kSegments = 16;
+        glm::vec3 previous = center + u;
+        for (int i = 1; i <= kSegments; ++i) {
+            float const angle = kPi * static_cast<float>(i) / kSegments;
+            glm::vec3 const next = center + u * std::cos(angle) + v * std::sin(angle);
+            line(previous, next, color, thickness);
+            previous = next;
+        }
+    }
+
     ImDrawList& _list;
     renderer::CameraView const& _view;
 };
@@ -205,10 +236,11 @@ Shape shape_of(ecs::registry& reg, ecs::entity entity)
 // physics::Collider3D through its description: the editor runs with or
 // without the physics plugin.
 struct Collider {
-    enum class Shape : std::int64_t { Box, Sphere, Plane };
+    enum class Shape : std::int64_t { Box, Sphere, Plane, Capsule };
     Shape shape = Shape::Box;
     glm::vec3 half_extents{ 0.0f };
     float radius = 0.0f;
+    float half_height = 0.0f;
     glm::vec3 offset{ 0.0f };
 };
 
@@ -224,10 +256,12 @@ std::optional<Collider> read_collider(ecs::ComponentInfo const& info, void const
             collider.half_extents = *extents, ++found;
         else if (auto const *radius = std::get_if<float>(&value); radius && field.name == "radius")
             collider.radius = *radius, ++found;
+        else if (auto const *half_height = std::get_if<float>(&value); half_height && field.name == "half_height")
+            collider.half_height = *half_height, ++found;
         else if (auto const *offset = std::get_if<glm::vec3>(&value); offset && field.name == "offset")
             collider.offset = *offset, ++found;
     }
-    return found == 4 ? std::optional(collider) : std::nullopt;
+    return found == 5 ? std::optional(collider) : std::nullopt;
 }
 
 ecs::ComponentInfo const *find_info(ecs::registry& reg, std::string const& name)
@@ -440,6 +474,8 @@ void Viewport::draw_colliders(ecs::registry& reg, ImDrawList& list, std::optiona
         ImU32 const color = is_selected ? IM_COL32(90, 230, 120, 255) : kColliderColor;
         if (collider->shape == Collider::Shape::Sphere)
             lines.sphere(glm::vec3(placed[3]), collider->radius, color);
+        else if (collider->shape == Collider::Shape::Capsule)
+            lines.capsule(placed, collider->radius, collider->half_height, color);
         else
             lines.box(glm::scale(placed, collider->half_extents * 2.0f), color);
     }

@@ -1,9 +1,8 @@
 #pragma once
 
-#include "ecs/BaseSystem.hpp"
+#include "World.hpp"
+#include "ecs/Declare.hpp"
 #include "ecs/EngineState.hpp"
-#include "ecs/Entity.hpp"
-#include "ecs/Registry.hpp"
 #include "components/components2d.hpp"
 #include "input/InputEvents.hpp"
 #include "physics/PhysicsWorld3D.hpp"
@@ -18,22 +17,16 @@
 // the step's own time), and online (--server, --connect) the network:
 // role, peers, RTT and loss (net::Network::summary). Runs once per frame
 // (Update), so it counts frames, not simulation ticks.
-class DebugOverlaySystem : public ecs::BaseSystem<
+SYSTEM(DebugOverlaySystem,
     ecs::Components<components2d::Text, components2d::Visibility>,
-    ecs::Resources<ecs::EngineState, physics::PhysicsWorld3D, net::Network, net::Replication>,
-    ecs::Events<input::KeyEvent>
-> {
-public:
-    static ecs::entity create_entity(ecs::registry &reg, float screen_width);
-
-    explicit DebugOverlaySystem(ecs::entity text);
-
+    ecs::Resources<bullethell::World, ecs::EngineState, physics::PhysicsWorld3D, net::Network, net::Replication>,
+    ecs::Events<input::KeyEvent>)
+{
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
 
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
-    ecs::entity _text;
     bool _shown = false;
     float _window_time = 0.0f;
     int _window_frames = 0;

@@ -53,6 +53,8 @@ build-*/
 # see content/CMakeLists.txt) — the source of truth lives in content/.
 /games/
 /renderers/
+# The packaged game (`./build.sh package`)
+/dist/
 
 # CMake generated files
 CMakeFiles/

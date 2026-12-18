@@ -22,11 +22,18 @@ struct Collider3D {
         // Infinite ground: everything below the plane through the entity's
         // position, facing its local +Z, is solid. Static only.
         Plane,
+        // A cylinder closed by two half spheres, along its local z:
+        // standing up unless turned. For characters: it slides over edges
+        // a box would catch on (with RigidBody3D::lock_rotation to stay up).
+        Capsule,
     };
 
     Shape shape = Shape::Box;
     glm::vec3 half_extents{16.0f, 16.0f, 16.0f};
     float radius = 16.0f;
+    // Capsule: half of its whole height, round ends included. No less than
+    // `radius`, which makes it a sphere.
+    float half_height = 32.0f;
     glm::vec3 offset{0.0f};
 
     // Combined per contact as sqrt(a * b) for friction, max(a, b) for
@@ -54,6 +61,15 @@ struct Collider3D {
         Collider3D collider;
         collider.shape = Shape::Sphere;
         collider.radius = radius;
+        return collider;
+    }
+
+    static Collider3D capsule(float radius, float half_height)
+    {
+        Collider3D collider;
+        collider.shape = Shape::Capsule;
+        collider.radius = radius;
+        collider.half_height = half_height;
         return collider;
     }
 
