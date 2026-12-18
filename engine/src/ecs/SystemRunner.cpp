@@ -148,10 +148,10 @@ void SystemRunner::run_sequential(SystemCategory category, float dt, SystemConte
             continue;
 
         // Startup/Shutdown run once: nothing to average.
-        if (category == SystemCategory::Input || category == SystemCategory::Update || category == SystemCategory::Graphics)
-            run_system(*raw, category, params);
-        else
+        if (category == SystemCategory::Startup || category == SystemCategory::Shutdown)
             raw->run(params.dt, params.sys_con, params.command);
+        else
+            run_system(*raw, category, params);
     }
 }
 

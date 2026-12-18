@@ -110,6 +110,7 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
 ./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
 ./build.sh release    # Release -> build-release/  (-O3, no ASan, no editor): to ship
 ./build.sh editor     # editor  -> build-editor/   (-O2): opens in the editor, see "The editor"
+./build.sh package    # one executable -> dist/bullethell: to hand out (below)
 ./build.sh test       # headless tests -> build-tests/ (Debug + ASan, no raylib)
 ./solypengine         # run from the repo root
 ./solypengine --headless   # no renderer, no window: the simulation alone
@@ -132,6 +133,26 @@ skipped with a message. It downloads cgltf 1.14 (glTF loading).
   renderer. `./build.sh test` uses it. `-DSOLYPENGINE_ASCII=OFF` skips the
   ASCII renderer. `-DSOLYPENGINE_EDITOR=OFF` leaves out the editor (and Dear
   ImGui's download), as Release does.
+
+- `./build.sh package` makes **one executable**, `dist/bullethell`: the
+  engine, the raylib renderer, the game, the plugins it uses and the files
+  they read (`Robot.glb`, shaders, the scene). It runs from any directory,
+  `--headless --server` included, and looks at none of `./games`,
+  `./renderers` and `./plugins`. No editor, as in Release.
+  - `cmake/Package.cmake` does it: the libraries become object libraries
+    linked into the engine, which opens them as if they were files
+    (`DLLdr::add_builtin`).
+  - A new file the game reads goes in `BULLETHELL_ASSETS`
+    (`bullethell/CMakeLists.txt`), a new plugin in `BULLETHELL_PLUGINS`.
+  - What a plugin declares with `COMPONENT`/`SYSTEM` is registered with the
+    game's there, so after the plugin's `on_init`.
+  - It needs the system's OpenGL, and a Linux at least as recent as the one
+    that built it: build on the oldest one to support. The C++ library is
+    built in if its static version is installed (Fedora:
+    `libstdc++-static`).
+  - `cmake --build build-package -j4 --target package_tests`, then
+    `ctest --test-dir build-package -R package`, check that nothing is
+    missing.
 
 - The scripts compile 4 files at once; `JOBS=8 ./build.sh` for another number.
   Never `cmake --build <dir> -j` without one: make then starts every file
@@ -194,6 +215,10 @@ The suites run with no window and no plugin loading:
 - `bullethell/tests/scene_tests.cpp` covers the scene files on the real
   `arena.json`: it loads without a problem and writes back byte for byte,
   the simulation stays out of it, editing, filters, bad files.
+- `bullethell/tests/dungeon_tests.cpp` covers the dungeon generator on
+  2000 seeds: everything can be reached, the walls have no hole, and one
+  seed's checksum is fixed, so that a compiler giving another dungeon is
+  noticed.
 
 ### Profiling systems (Debug only)
 
@@ -277,7 +302,7 @@ TODO.md       (git-ignored) personal roadmap, in French
 5. Load the game and call `GameInterface::on_init(reg)`. The game registers
    its own components, resources, entities and systems there.
 6. `build_dependencies()`, run Startup systems once, then run frames (Input,
-   N fixed ticks of Game, Update, Graphics — see below) until
+   N fixed ticks of PreTick and Game, Update, Graphics — see below) until
    `EngineState::should_stop`, then run Shutdown systems.
 
 The `DLLoader`s are declared before everything they loaded in `Core`, so
@@ -297,6 +322,7 @@ fast frame, several on a slow one, at most 5) and runs:
 |---|---|---|
 | `Startup` | once, before the loop | sequential |
 | `Input` | every frame, first | sequential, on the main thread (raylib) |
+| `PreTick` | every **tick**, right before Game, same dt | sequential, on the main thread |
 | `Game` | every **tick**, dt = `fixed_delta_time * time_scale` | **parallel** on the thread pool, layered |
 | `Update` | every frame, after the ticks | sequential, on the main thread |
 | `Graphics` | every frame, after Update | sequential, on the main thread (raylib) |
@@ -382,6 +408,24 @@ Rules worth remembering:
   ideally from an `Update` system: a Game system runs once per tick, not
   once per frame.
 
+### Code on one entity (`ecs::TickBehavior`)
+
+The equivalent of Unreal's "Event Tick", for what doesn't deserve a system:
+
+```cpp
+reg.emplace_component<ecs::TickBehavior>(coin,
+    [angle = 0.0f](ecs::registry& reg, ecs::entity self, float dt, ecs::Command& command) mutable {
+        angle += dt;
+        reg.get_components<ecs::Transform>()[self]->set_local_rotation(glm::angleAxis(angle, glm::vec3(0, 0, 1)));
+    });
+```
+
+It's called every tick, before the Game systems (so before the physics),
+and not while paused. Nothing else runs meanwhile: it may read and write any
+component or resource. Creating, deleting, adding and removing still go
+through `command`. It isn't saved in scenes nor replicated. Many entities
+doing the same: write a system, it runs in parallel.
+
 ### Coordinates
 
 Gameplay space is **z-up**: `(x, y)` is the ground plane and
@@ -413,7 +457,7 @@ against it and lists it in `GameInterface::plugins` (see "Plugins" below).
 Its `on_init` registers its components, resources and events, and orders
 its systems around the engine's `TransformSystem`.
 
-Add `physics::Collider3D` (`box`, `sphere`, `plane`, plus `offset`,
+Add `physics::Collider3D` (`box`, `sphere`, `capsule`, `plane`, plus `offset`,
 `friction`, `restitution`, `channels`, `is_trigger`) and, for anything that
 moves, `physics::RigidBody3D`. A collider without a body is static.
 `PhysicsSystem3D` keeps one `Body3D` per collider entity alive in
@@ -422,6 +466,10 @@ place from the components, adds new ones and removes those that are gone
 (through `remove_body()`, which wakes sleeping bodies). It then steps the
 simulation, writes the results back, and publishes `Contact3DEvent` and
 `LandedEvent`.
+
+A capsule stands along the entity's local z; `half_height` is half of its
+whole height, round ends included. For a character, give its `RigidBody3D`
+`lock_rotation`, or it falls over.
 
 The broad phase uses two uniform grids. Resting bodies (static or asleep)
 go in a grid that is kept across substeps and frames, and only rebuilt
@@ -612,6 +660,40 @@ the example). The plugin implements `PluginInterface` and exports
 `stats_report` (prints them at shutdown, through `stats::describe`) are
 examples; delete their folders to drop them.
 
+#### Declaring components and systems
+
+`ecs/Declare.hpp` declares a component or a system and registers it, in one
+place: nothing to add to `on_init`.
+
+```cpp
+COMPONENT(Gun) {
+    FIELD(float, cooldown, 0.2f, range(0.0f, 10.0f).step(0.01f))
+    FIELD(int, ammo, 30)
+    ENUM_FIELD(Mode, mode, Mode::Single, "Single", "Burst")
+    int hidden = 0; // works, but the editor and the scenes don't know it
+};
+
+SYSTEM(GunSystem, ecs::Components<Gun>, ecs::Resources<Stats>) {
+    static void setup(ecs::SystemSetup& setup) { setup.after<PhysicsSystem3D>().only_if(is_server); }
+    void execute(float dt, Accessor sys, ecs::Command& command) override;
+};
+```
+
+- Core registers a library's declared components just before its `on_init`
+  and adds its systems just after, both in the order of their names. What
+  `on_init` registers by hand still works, and runs alongside.
+- `setup` is optional: `after<T>()`, `before<T>()` (Game systems only) and
+  `only_if(condition)`, checked once `on_init` is done.
+- `Gun{ .ammo = 3 }` makes one, `Gun{ 0.2f, 3 }` doesn't compile: the macro
+  gives it an empty base.
+- A value with commas goes in parentheses: `glm::vec3(1, 2, 3)`.
+- A field behind functions goes in an optional
+  `static void describe(ecs::ComponentDescription<Gun>&)`.
+- A system whose constructor takes arguments is still a class added in
+  `on_init`.
+- One `SYSTEM` per file of its own, `src/systems/<its name>.cpp`, lets the
+  editor's build replace it while the game runs (below).
+
 #### Unloading and reloading
 
 What a plugin's or the game's `on_init` registers is recorded as theirs
@@ -660,11 +742,44 @@ system:
   A game can ask for its own reload this way.
 
 Core unloads everything after the Shutdown systems, the game first, then
-the plugins latest first. A reload reads the same file again: on Windows
+the plugins latest first. A reload reads the same file again, so a game
+rebuilt in the meantime comes back with its new code (Stop in the editor
+reloads it too); `ctest` checks that libraries really leave the memory
+(`engine/tests/reload_tests.cpp`, in
+the full builds). Rebuild and reload everything that uses
+a component whose members changed: they share it in memory. On Windows
 a loaded `.dll` can't be overwritten, so to pick up a new build, unload,
 rebuild, then load (and a plugin a running game links against stays
 mapped: its code isn't replaced). Not undone: assets registered in the
 `AssetStore`, and a `SystemId` kept on a removed system dangles.
+
+#### Changing a system while the game runs
+
+In the editor's build (Linux only), each file of the game's `src/systems/`
+is a library of its own, `games/<game>.systems/<name>.so`
+(`cmake/SplitSystems.cmake`; the other builds put them all in the game's
+library). Leave the engine running, change the system, run
+`./build.sh editor` in another terminal: only that one is compiled, and it
+replaces the running one within half a second of being built. The terminal
+says `Reloaded system: EnemyAISystem`.
+
+- Entities, components, resources and the other systems stay as they are.
+  The system's own members start over; its place among the others is kept,
+  and its `setup` is read again.
+- A file added to `src/systems/` is added to the game, one removed is
+  removed from it.
+- For the systems' code only. They share the components in memory with the
+  game, so a system built from other headers than the running game's
+  (`COMPONENT`s, the engine's, the plugins') is refused: the one running
+  goes on, and the terminal says to reload the game (Stop). Any change to a
+  shared header counts, even a comment; a system's own header doesn't,
+  unless it declares a component.
+- Code outside `src/systems/` (helpers, systems added in `on_init`) is the
+  game's: it comes with the next Stop.
+- A `static` or `inline` variable in a header, if it isn't constant, has one
+  copy per library: share state through a resource instead.
+- `engine/includes/game/SystemLibraries.hpp` does it,
+  `engine/tests/split_systems_tests.cpp` tests it.
 
 ### The editor (`plugins/editor`)
 
@@ -960,7 +1075,12 @@ and the clients mirror them.
 - **Replicated**: players (Transform, Health), robots (Transform, their
   animation clip and time, `Dying`), bullets (Transform), loose crates and
   balls (Transform, `PropLook`), and one `ArenaState` entity (scores,
-  night). `ReplicateWorldSystem` marks what the server creates.
+  night, dungeon seed). `ReplicateWorldSystem` marks what the server creates.
+- **Dungeon** (`Dungeon.hpp`): one is made at the start, south of the
+  arena, behind the pyramid; the terminal's DONJON entry makes another. Only its seed (4 bytes) is
+  sent: `DungeonSystem` builds the same walls from it on each side, also
+  for a client that joins later. Robots don't find their way around the
+  walls yet.
 - **Host**: a windowed `--server` also plays, and everyone sees it. A
   dedicated server (`--headless`) starts in Playing, and its own player
   has no body.
@@ -972,7 +1092,7 @@ and the clients mirror them.
   in their client's color, with a barrel (`AvatarVisualSystem`); every
   player blinks while invulnerable. Pillars and the floor are static and
   local.
-- **Terminal**: on a client, night, heal and the robots switch are sent
+- **Terminal**: on a client, night, heal, the robots switch and a new dungeon are sent
   to the server as a game message (`kTerminalMessage`, reliable); the
   server heals that client's player (one heal per 15 s each). Night and
   the robots switch come back to every client in `ArenaState`. The
@@ -1019,7 +1139,7 @@ measured.
 ## Roadmap
 
 Highlights (details in `TODO.md`): finishing 3D (instancing, cascaded
-shadows, more lights, capsules/CCD), polishing the bullethell showcase
+shadows, more lights, CCD), polishing the bullethell showcase
 (particles, sound, waves), then networking: the transport and replication are in
 (`plugins/network`), and bullethell plays in coop online (server
 authoritative), with delta snapshots and blended playback; prediction

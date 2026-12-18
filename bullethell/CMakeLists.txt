@@ -2,8 +2,14 @@ file(GLOB_RECURSE BULLETHELL_SOURCES
     CONFIGURE_DEPENDS
     src/*.cpp
 )
+# One SYSTEM per file there: in the editor's build each one is a library of
+# its own (below), in the others they are part of the game's.
+file(GLOB BULLETHELL_SYSTEMS CONFIGURE_DEPENDS src/systems/*.cpp)
+if(SOLYPENGINE_SPLIT_SYSTEMS)
+    list(REMOVE_ITEM BULLETHELL_SOURCES ${BULLETHELL_SYSTEMS})
+endif()
 
-add_library(bullethell SHARED
+add_library(bullethell ${SOLYPENGINE_LIBRARY_TYPE}
     ${BULLETHELL_SOURCES}
 )
 
@@ -29,29 +35,48 @@ solypengine_claim_output(bullethell)
 # Plugins (plugins/) the game uses: linking gives it their headers
 # (components, systems, resources) and code. Also listed in
 # BulletHellGame's GameInterface::plugins, so the engine refuses to start
-# the game without them.
+# the game without them. A package has them in it.
+set(BULLETHELL_PLUGINS physics network)
+set(BULLETHELL_PLUGINS ${BULLETHELL_PLUGINS} PARENT_SCOPE)
 target_link_libraries(bullethell
     PRIVATE
         game_headers
         glm
-        physics
-        network
+        ${BULLETHELL_PLUGINS}
 )
+
+if(SOLYPENGINE_SPLIT_SYSTEMS)
+    solypengine_split_systems(bullethell
+        SYSTEMS ${BULLETHELL_SYSTEMS}
+        LINK game_headers glm ${BULLETHELL_PLUGINS}
+        HEADERS
+            ${CMAKE_CURRENT_SOURCE_DIR}/includes
+            ${CMAKE_SOURCE_DIR}/engine/includes
+            ${CMAKE_SOURCE_DIR}/plugins/physics/includes
+            ${CMAKE_SOURCE_DIR}/plugins/network/includes
+    )
+endif()
 
 # Ship assets alongside the game's own .so, not the source tree — a real
 # deployment only has ./games, not bullethell/.
 # Robot.glb: raylib's example robot (examples/models/resources, CC0).
-file(COPY
-    ${CMAKE_CURRENT_SOURCE_DIR}/Robot.glb
-    DESTINATION ${CMAKE_SOURCE_DIR}/games
-)
+set(BULLETHELL_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/Robot.glb)
+if(SOLYPENGINE_PACKAGE)
+    solypengine_embed_files(bullethell ./games ${BULLETHELL_ASSETS})
+else()
+    file(COPY ${BULLETHELL_ASSETS} DESTINATION ${CMAKE_SOURCE_DIR}/games)
+endif()
 
 # Game shaders: shipped in ./games/shaders; Debug and editor builds point the game at
 # the source files instead, so the renderer's hot reload picks up edits
 # made here (same arrangement as the engine's graphics/shaders).
 set(BULLETHELL_SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dissolve.fs)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BULLETHELL_SHADERS})
-file(COPY ${BULLETHELL_SHADERS} DESTINATION ${CMAKE_SOURCE_DIR}/games/shaders)
+if(SOLYPENGINE_PACKAGE)
+    solypengine_embed_files(bullethell ./games/shaders ${BULLETHELL_SHADERS})
+else()
+    file(COPY ${BULLETHELL_SHADERS} DESTINATION ${CMAKE_SOURCE_DIR}/games/shaders)
+endif()
 target_compile_definitions(bullethell PRIVATE
     BULLETHELL_SHADER_DIR="$<IF:${SOLYPENGINE_READ_SOURCES},${CMAKE_CURRENT_SOURCE_DIR}/shaders,./games/shaders>"
 )
@@ -93,7 +118,6 @@ file(GLOB SCENE_TESTS_ECS_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/engine/src/ecs/ThreadPool/*.cpp)
 add_executable(scene_tests
     tests/scene_tests.cpp
-    src/Descriptions.cpp
     ${SCENE_TESTS_ECS_SOURCES}
     ${CMAKE_SOURCE_DIR}/engine/src/scene/Scene.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/components/GlobalTransform.cpp
@@ -120,3 +144,12 @@ target_link_options(scene_tests PRIVATE ${SOLYPENGINE_ASAN})
 # Editing is tested in every build, those without the editor included.
 target_compile_definitions(scene_tests PRIVATE ARENA_FILE="${BULLETHELL_SCENE}" SOLYPENGINE_EDITOR_TOOLS)
 add_test(NAME scene COMMAND scene_tests)
+
+# The dungeon generator alone.
+add_executable(dungeon_tests tests/dungeon_tests.cpp src/Dungeon.cpp)
+target_include_directories(dungeon_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+target_link_libraries(dungeon_tests PRIVATE glm)
+target_compile_features(dungeon_tests PRIVATE cxx_std_20)
+target_compile_options(dungeon_tests PRIVATE ${SOLYPENGINE_ASAN})
+target_link_options(dungeon_tests PRIVATE ${SOLYPENGINE_ASAN})
+add_test(NAME dungeon COMMAND dungeon_tests)

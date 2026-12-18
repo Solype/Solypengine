@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ecs/Declare.hpp"
 #include "graphics/Color.hpp"
 
 namespace bullethell {
@@ -7,10 +8,10 @@ namespace bullethell {
 // The player's hit points. After each hit, `invulnerable_timer` counts
 // down during which further hits are ignored (and the player blinks — see
 // PlayerHitSystem), so one burst of bullets costs one point, not five.
-struct Health {
-    int current = 5;
-    int max = 5;
-    float invulnerable_timer = 0.0f;
+COMPONENT(Health) {
+    FIELD(int, current, 5, range(0.0f, 1000.0f))
+    FIELD(int, max, 5, range(1.0f, 1000.0f))
+    FIELD(float, invulnerable_timer, 0.0f, step(0.01f))
 };
 
 inline constexpr float kInvulnerabilityDuration = 1.2f;

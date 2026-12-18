@@ -30,8 +30,10 @@ target_link_options(engine PRIVATE ${SOLYPENGINE_ASAN})
 # resolved at dlopen time. A Windows DLL must resolve them when it is
 # linked instead, against the import library of solypengine.exe (see
 # game_headers below).
-set_target_properties(engine PROPERTIES ENABLE_EXPORTS ON)
-if(WIN32)
+if(NOT SOLYPENGINE_PACKAGE)
+    set_target_properties(engine PROPERTIES ENABLE_EXPORTS ON)
+endif()
+if(WIN32 AND NOT SOLYPENGINE_PACKAGE)
   target_link_options(engine PRIVATE -Wl,--export-all-symbols)
 endif()
 
@@ -66,7 +68,7 @@ target_include_directories(game_headers
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/graphics
         ${CMAKE_CURRENT_SOURCE_DIR}/includes/ecs
 )
-if(WIN32)
+if(WIN32 AND NOT SOLYPENGINE_PACKAGE)
   target_link_libraries(game_headers INTERFACE engine)
 endif()
 
@@ -80,6 +82,7 @@ file(GLOB ECS_CORE_SOURCES CONFIGURE_DEPENDS src/ecs/*.cpp src/ecs/ThreadPool/*.
 add_executable(ecs_tests
     tests/ecs_tests.cpp
     ${ECS_CORE_SOURCES}
+    src/systems/TickBehaviorSystem.cpp
     src/components/GlobalTransform.cpp
     src/graphics/Color.cpp
 )
@@ -105,3 +108,70 @@ target_compile_features(render_tests PRIVATE cxx_std_20)
 target_compile_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
 target_link_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
 add_test(NAME render COMMAND render_tests)
+
+# Loads, unloads and reloads real libraries: two generations of a tiny game
+# made for it, then the plugins and the game, opened and closed only.
+# dlopen: not on Windows. It needs them all built, into the source tree:
+# not part of `./build.sh test`, which leaves what's there alone.
+if(NOT WIN32 AND SOLYPENGINE_GRAPHICS AND NOT SOLYPENGINE_PACKAGE)
+    foreach(generation 1 2)
+        add_library(reload_fixture_${generation} MODULE tests/reload_fixture.cpp)
+        target_compile_definitions(reload_fixture_${generation} PRIVATE GENERATION=${generation})
+        target_link_libraries(reload_fixture_${generation} PRIVATE game_headers glm)
+        target_compile_features(reload_fixture_${generation} PRIVATE cxx_std_20)
+    endforeach()
+
+    # The whole engine but its main: what the libraries expect to find.
+    add_executable(reload_tests
+        tests/reload_tests.cpp
+        $<FILTER:$<TARGET_OBJECTS:engine>,EXCLUDE,main\\.cpp>)
+    target_include_directories(reload_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+    target_link_libraries(reload_tests PRIVATE glm)
+    target_compile_options(reload_tests PRIVATE ${SOLYPENGINE_ASAN})
+    target_link_options(reload_tests PRIVATE ${SOLYPENGINE_ASAN})
+    set_target_properties(reload_tests PROPERTIES ENABLE_EXPORTS ON)
+
+    set(reloaded_libraries)
+    foreach(library stats stats_report physics network editor bullethell)
+        if(TARGET ${library})
+            list(APPEND reloaded_libraries $<TARGET_FILE:${library}>)
+            add_dependencies(reload_tests ${library})
+        endif()
+    endforeach()
+    add_test(NAME reload
+        COMMAND reload_tests $<TARGET_FILE:reload_fixture_1> $<TARGET_FILE:reload_fixture_2> ${reloaded_libraries}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+    # The same for a game's systems, each a library: a tiny game and the
+    # versions of its systems, then the real ones if they are split.
+    if(SOLYPENGINE_EDITOR)
+        function(split_fixture name part version)
+            add_library(split_${name} SHARED tests/split_fixture.cpp)
+            target_compile_definitions(split_${name} PRIVATE PART=${part} VERSION=${version})
+            target_link_libraries(split_${name} PRIVATE game_headers glm)
+        endfunction()
+        split_fixture(game 0 1)
+        split_fixture(report_1 2 1)
+        target_link_libraries(split_report_1 PRIVATE split_game)
+        foreach(version 1 2 3 4 5)
+            split_fixture(count_${version} 1 ${version})
+            target_link_libraries(split_count_${version} PRIVATE split_game)
+        endforeach()
+
+        add_executable(split_systems_tests
+            tests/split_systems_tests.cpp
+            $<FILTER:$<TARGET_OBJECTS:engine>,EXCLUDE,main\\.cpp>)
+        target_include_directories(split_systems_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+        target_link_libraries(split_systems_tests PRIVATE glm)
+        target_compile_options(split_systems_tests PRIVATE ${SOLYPENGINE_ASAN})
+        target_link_options(split_systems_tests PRIVATE ${SOLYPENGINE_ASAN})
+        set_target_properties(split_systems_tests PROPERTIES ENABLE_EXPORTS ON)
+        set(system_libraries)
+        if(SOLYPENGINE_SPLIT_SYSTEMS)
+            get_target_property(system_libraries bullethell SYSTEM_LIBRARIES)
+        endif()
+        add_test(NAME split_systems
+            COMMAND split_systems_tests ${CMAKE_CURRENT_BINARY_DIR} ${system_libraries}
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    endif()
+endif()

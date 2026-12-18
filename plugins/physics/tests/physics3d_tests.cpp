@@ -66,6 +66,18 @@ Body3D sphere(std::uint64_t id, glm::vec3 position, float radius, float mass = 1
     return body;
 }
 
+Body3D capsule(std::uint64_t id, glm::vec3 position, float radius, float half_height, glm::quat rotation = {1, 0, 0, 0})
+{
+    Body3D body;
+    body.id = id;
+    body.shape = Body3D::Shape::Capsule;
+    body.radius = radius;
+    body.half_height = half_height;
+    body.position = position;
+    body.rotation = rotation;
+    return body;
+}
+
 Body3D &find(PhysicsWorld3D &world, std::uint64_t id)
 {
     for (auto &body : world.bodies)
@@ -153,6 +165,100 @@ void test_sphere_box_and_planes()
     CHECK(!np::sphere_half_space({ {0, 0, 6}, 5 }, floor, m), "sphere above floor touches");
     CHECK(np::sphere_half_space({ {0, 0, 4}, 5 }, floor, m) && near(m.points[0].depth, 1.0f, 1e-5f),
         "sphere in floor: depth %.3f", m.points[0].depth);
+}
+
+void test_capsule_contacts()
+{
+    np::Capsule const standing{ {0, 0, 0}, {0, 0, 1}, 10, 5 };
+    np::Manifold m;
+    CHECK(np::sphere_capsule({ {9, 0, 8}, 5 }, standing, m) && near(m.normal.x, -1.0f, 1e-4f) && near(m.points[0].depth, 1.0f, 1e-4f),
+        "sphere on its side: normal x %.3f depth %.3f", m.normal.x, m.points[0].depth);
+    CHECK(!np::sphere_capsule({ {0, 0, 21}, 5 }, standing, m), "sphere above its tip touches");
+
+    // Crossed, then side by side.
+    np::Capsule const across{ {0, 9, 0}, {1, 0, 0}, 10, 5 };
+    CHECK(np::capsule_capsule(standing, across, m) && m.count == 1 && near(m.normal.y, 1.0f, 1e-4f)
+        && near(m.points[0].depth, 1.0f, 1e-3f), "crossed: %d points depth %.3f", m.count, m.points[0].depth);
+    np::Capsule const beside{ {9, 0, 5}, {0, 0, -1}, 10, 5 };
+    CHECK(np::capsule_capsule(standing, beside, m) && m.count == 2 && near(m.normal.x, 1.0f, 1e-4f)
+        && near(m.points[0].depth, 1.0f, 1e-3f) && near(m.points[0].position.z, -5.0f, 1e-3f)
+        && near(m.points[1].position.z, 10.0f, 1e-3f), "side by side: %d points", m.count);
+    np::Capsule const through{ {0, 0, 0}, {1, 0, 0}, 10, 5 };
+    CHECK(np::capsule_capsule(standing, through, m) && near(std::abs(m.normal.y), 1.0f, 1e-4f)
+        && near(m.points[0].depth, 10.0f, 1e-3f), "through each other: depth %.3f", m.points[0].depth);
+
+    np::Box const block{ {0, 0, 0}, glm::mat3{1.0f}, {10, 10, 10} };
+    CHECK(np::capsule_box({ {0, 0, 24}, {0, 0, 1}, 10, 5 }, block, m) && m.count == 1 && near(m.normal.z, -1.0f, 1e-4f)
+        && near(m.points[0].depth, 1.0f, 1e-3f), "standing on a box: %d points depth %.3f", m.count, m.points[0].depth);
+    // Lying across it, longer than it: held at both sides.
+    CHECK(np::capsule_box({ {0, 0, 14}, {1, 0, 0}, 30, 5 }, block, m) && m.count == 2 && near(m.normal.z, -1.0f, 1e-4f)
+        && near(std::abs(m.points[0].position.x), 10.0f, 1e-3f) && near(m.points[1].depth, 1.0f, 1e-3f),
+        "lying on a box: %d points at x %.3f", m.count, m.points[0].position.x);
+    // Against the upright edge: pushed out diagonally.
+    CHECK(np::capsule_box({ {13, 13, 0}, {0, 0, 1}, 10, 5 }, block, m) && m.count == 1
+        && near(m.normal.x, m.normal.y, 1e-4f) && m.normal.x < 0.0f
+        && near(m.points[0].depth, 5.0f - 3.0f * std::sqrt(2.0f), 1e-3f), "on an edge: depth %.3f", m.points[0].depth);
+    CHECK(!np::capsule_box({ {14, 14, 0}, {0, 0, 1}, 10, 5 }, block, m), "touches past the edge");
+    // Its middle inside: out by the nearest face, all the way.
+    CHECK(np::capsule_box({ {0, 0, 8}, {1, 0, 0}, 5, 5 }, block, m) && near(m.normal.z, -1.0f, 1e-4f)
+        && near(m.points[0].depth, 7.0f, 1e-3f), "inside: normal z %.3f depth %.3f", m.normal.z, m.points[0].depth);
+    // Cutting an edge at 45 degrees: out across that edge.
+    float const half = std::sqrt(0.5f);
+    CHECK(np::capsule_box({ {9, 0, 9}, {half, 0, -half}, 10, 5 }, block, m) && m.count == 1
+        && near(m.normal.x, -half, 1e-3f) && near(m.normal.z, -half, 1e-3f)
+        && near(m.points[0].depth, 5.0f + std::sqrt(2.0f), 1e-3f),
+        "through an edge: normal (%.3f %.3f) depth %.3f", m.normal.x, m.normal.z, m.points[0].depth);
+
+    np::HalfSpace const floor{ {0, 0, 1}, 0.0f };
+    CHECK(np::capsule_half_space({ {0, 0, 14}, {0, 0, 1}, 10, 5 }, floor, m) && m.count == 1
+        && near(m.points[0].depth, 1.0f, 1e-4f), "standing on the floor: %d points", m.count);
+    CHECK(np::capsule_half_space({ {0, 0, 4}, {1, 0, 0}, 10, 5 }, floor, m) && m.count == 2, "lying: %d points", m.count);
+}
+
+// Whatever the pose: touching exactly when the closest of many points of
+// the segment is near enough, and parted by moving out by the depth.
+void test_capsule_box_everywhere()
+{
+    unsigned seed = 1;
+    auto random = [&seed](float from, float to) {
+        seed = seed * 1664525u + 1013904223u;
+        return from + (to - from) * static_cast<float>(seed >> 8) / 16777216.0f;
+    };
+    int touching = 0;
+    int wrong = 0;
+    int still_in = 0;
+    for (int i = 0; i < 20000; ++i) {
+        auto direction = [&] {
+            glm::vec3 v;
+            do {
+                v = { random(-1, 1), random(-1, 1), random(-1, 1) };
+            } while (glm::dot(v, v) < 0.01f);
+            return glm::normalize(v);
+        };
+        np::Box const b{ {0, 0, 0}, glm::mat3_cast(glm::angleAxis(random(0, 6), direction())),
+            { random(3, 15), random(3, 15), random(3, 15) } };
+        np::Capsule a{ direction() * random(0, 30), direction(), random(0, 15), random(1, 8) };
+        float closest = 1.0e9f;
+        for (int k = 0; k <= 200; ++k) {
+            glm::vec3 const p = glm::transpose(b.axes) * (a.center + a.axis * (a.half_segment * (k / 100.0f - 1.0f)));
+            closest = std::min(closest, glm::length(p - glm::clamp(p, -b.half_extents, b.half_extents)));
+        }
+        np::Manifold m;
+        bool const touch = np::capsule_box(a, b, m);
+        if (std::abs(closest - a.radius) > 0.02f && touch != (closest < a.radius))
+            ++wrong;
+        if (!touch)
+            continue;
+        ++touching;
+        float depth = 0.0f;
+        for (int k = 0; k < m.count; ++k)
+            depth = std::max(depth, m.points[k].depth);
+        a.center -= m.normal * (depth + 0.05f);
+        still_in += np::capsule_box(a, b, m);
+    }
+    CHECK(touching > 2000, "only %d touching", touching);
+    CHECK(wrong == 0, "%d wrong answers", wrong);
+    CHECK(still_in == 0, "%d of %d not parted by their depth", still_in, touching);
 }
 
 // --- dynamics --------------------------------------------------------------
@@ -402,6 +508,42 @@ void test_raycast_and_overlap()
     CHECK(found.size() == 1 && found[0] == 3, "overlap found %zu", found.size());
 }
 
+void test_capsule_rests()
+{
+    glm::quat const lying = glm::angleAxis(glm::radians(90.0f), glm::vec3{0, 1, 0});
+    PhysicsWorld3D world;
+    Body3D character = capsule(1, {0, 0, 100}, 10, 25);
+    character.lock_rotation = true;
+    Body3D platform = box(4, {600, 0, 20}, {50, 50, 20});
+    platform.type = Body3D::Type::Static;
+    world.bodies = { ground(), character, capsule(2, {200, 0, 100}, 10, 25, lying),
+        capsule(3, {400, 0, 100}, 10, 25, glm::angleAxis(0.3f, glm::vec3{1, 0, 0})), platform,
+        capsule(5, {600, 0, 100}, 10, 25, lying) };
+    run(world, 8.0f);
+    CHECK(near(find(world, 1).position.z, 25.0f, 0.6f) && find(world, 1).grounded, "character at %.2f", find(world, 1).position.z);
+    CHECK(near(find(world, 2).position.z, 10.0f, 0.6f), "lying at %.2f", find(world, 2).position.z);
+    CHECK(near(find(world, 3).position.z, 10.0f, 0.6f), "leaning, it didn't fall over: %.2f", find(world, 3).position.z);
+    CHECK(near(find(world, 5).position.z, 50.0f, 0.6f), "on the platform at %.2f", find(world, 5).position.z);
+    for (std::uint64_t id : { 1, 2, 5 })
+        CHECK(find(world, id).asleep, "%llu never rests", static_cast<unsigned long long>(id));
+}
+
+void test_capsule_raycast_and_overlap()
+{
+    PhysicsWorld3D world;
+    world.bodies = { capsule(1, {0, 0, 50}, 10, 25) };
+    auto hit = world.raycast({100, 0, 60}, {-1, 0, 0}, 1000.0f);
+    CHECK(hit && near(hit->distance, 90.0f, 1e-3f) && near(hit->normal.x, 1.0f, 1e-3f), "side at %.3f", hit ? hit->distance : -1.0f);
+    hit = world.raycast({0, 0, 200}, {0, 0, -1}, 1000.0f);
+    CHECK(hit && near(hit->distance, 125.0f, 1e-3f) && near(hit->normal.z, 1.0f, 1e-3f), "top at %.3f", hit ? hit->distance : -1.0f);
+    hit = world.raycast({6, 0, 200}, {0, 0, -1}, 1000.0f);
+    CHECK(hit && near(hit->point.z, 73.0f, 1e-2f), "round top at z %.3f", hit ? hit->point.z : -1.0f);
+    CHECK(!world.raycast({9, 9, 200}, {0, 0, -1}, 1000.0f), "hit beside it");
+    hit = world.raycast({0, 0, 50}, {1, 0, 0}, 1000.0f);
+    CHECK(hit && hit->distance == 0.0f, "missed from inside");
+    CHECK(world.overlap_sphere({14, 0, 60}, 5.0f).size() == 1 && world.overlap_sphere({16, 0, 60}, 5.0f).empty(), "overlap");
+}
+
 // --- broad phase: cached grid of resting bodies ----------------------------
 
 void test_moving_wakes_resting_pile()
@@ -480,7 +622,11 @@ int main()
         { "box/box face contact", test_box_box_face },
         { "box/box edge contact", test_box_box_edge },
         { "sphere/box and plane contacts", test_sphere_box_and_planes },
+        { "capsule contacts", test_capsule_contacts },
+        { "capsule/box, any pose", test_capsule_box_everywhere },
         { "drop and rest", test_drop_and_rest },
+        { "capsules rest", test_capsule_rests },
+        { "capsule raycast and overlap", test_capsule_raycast_and_overlap },
         { "frame rate independence", test_frame_rate_independence },
         { "bounce", test_bounce },
         { "stack of boxes", test_stack },

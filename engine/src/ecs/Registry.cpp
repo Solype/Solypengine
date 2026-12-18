@@ -115,6 +115,7 @@ void ecs::registry::run_input_systems(float delta_time)
 
 void ecs::registry::run_tick(float delta_time)
 {
+    run_phase(SystemCategory::PreTick, delta_time, SystemProfiler::Phase::PreTick, nullptr);
     run_phase(SystemCategory::Game, delta_time, SystemProfiler::Phase::Game, &_tick_event_resetters);
 }
 
@@ -199,6 +200,13 @@ bool ecs::registry::unload_system(SystemManager::SystemId const& id)
     auto const removed = _systems.remove_system(id);
     systems_removed(removed);
     return !removed.empty();
+}
+
+ecs::SystemManager::SystemId ecs::registry::replace_system(SystemManager::SystemId const& old,
+    std::unique_ptr<ISystem> sys)
+{
+    _profiler.forget(old.address());
+    return _systems.replace_system(old, std::move(sys));
 }
 
 std::vector<ecs::ISystem const*> ecs::registry::remove_component_type(std::type_index type, std::size_t slot)

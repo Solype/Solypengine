@@ -1,8 +1,8 @@
 #pragma once
 
 #include "GameFlow.hpp"
-#include "ecs/BaseSystem.hpp"
-#include "ecs/Entity.hpp"
+#include "World.hpp"
+#include "ecs/Declare.hpp"
 #include "components/Transform.hpp"
 #include "components/RigidBody3D.hpp"
 #include "input/PlayerInput.hpp"
@@ -17,16 +17,13 @@
 // one), jump works while standing on something, and holding fire shoots
 // PlayerBullet entities straight ahead at a fixed rate. Does nothing
 // outside GameFlow's Playing phase.
-class PlayerControlSystem : public ecs::BaseSystem<
+SYSTEM(PlayerControlSystem,
     ecs::Components<ecs::Transform, physics::RigidBody3D, input::PlayerInput>,
-    ecs::Resources<bullethell::GameFlow>
-> {
-public:
-    explicit PlayerControlSystem(ecs::entity player);
-
+    ecs::Resources<bullethell::World, bullethell::GameFlow>)
+{
+    static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
-    ecs::entity _player;
     float _shoot_cooldown = 0.0f;
 };

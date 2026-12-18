@@ -36,6 +36,15 @@ struct Sphere {
     float radius = 0.5f;
 };
 
+// Every point within `radius` of a segment: the one through `center`,
+// `half_segment` long on each side along `axis` (unit length).
+struct Capsule {
+    glm::vec3 center{0.0f};
+    glm::vec3 axis{0.0f, 0.0f, 1.0f};
+    float half_segment = 0.5f;
+    float radius = 0.5f;
+};
+
 // An infinite half-space: everything below the plane dot(normal, p) ==
 // offset is solid.
 struct HalfSpace {
@@ -51,5 +60,11 @@ bool sphere_box(Sphere const& a, Box const& b, Manifold &out);
 bool box_box(Box const& a, Box const& b, Manifold &out);
 bool sphere_half_space(Sphere const& a, HalfSpace const& b, Manifold &out);
 bool box_half_space(Box const& a, HalfSpace const& b, Manifold &out);
+bool sphere_capsule(Sphere const& a, Capsule const& b, Manifold &out);
+// Lying along each other, or along a face: 2 points, for it to rest there
+// without rocking. 1 otherwise.
+bool capsule_capsule(Capsule const& a, Capsule const& b, Manifold &out);
+bool capsule_box(Capsule const& a, Box const& b, Manifold &out);
+bool capsule_half_space(Capsule const& a, HalfSpace const& b, Manifold &out);
 
 }

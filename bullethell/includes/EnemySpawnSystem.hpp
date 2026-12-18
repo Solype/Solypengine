@@ -1,14 +1,14 @@
 #pragma once
 
 #include "ArenaControls.hpp"
+#include "Dungeon.hpp"
 #include "GameFlow.hpp"
 #include "Health.hpp"
 #include "NetPlayers.hpp"
+#include "World.hpp"
 #include "components/RigidBody3D.hpp"
-#include "ecs/BaseSystem.hpp"
-#include "ecs/Entity.hpp"
+#include "ecs/Declare.hpp"
 #include "components/Transform.hpp"
-#include "graphics/RenderId.hpp"
 #include <random>
 
 // Drops one enemy from the sky on a fixed interval, landing somewhere in
@@ -16,20 +16,16 @@
 // physics::RigidBody3D from the start), inactive until it touches down
 // (see EnemyLandingSystem). Only while the world runs, and while
 // ArenaControls::auto_spawn is on (the terminal's ROBOTS switch).
+// Never on the dungeon's walls.
 // Online it runs whatever the host's menu shows (see world_running).
-class EnemySpawnSystem : public ecs::BaseSystem<
+SYSTEM(EnemySpawnSystem,
     ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::PlayerAvatar, bullethell::Health>,
-    ecs::Resources<bullethell::GameFlow, bullethell::ArenaControls>
-> {
-public:
-    // `robot_model`: the enemy's assets::ModelAsset, registered up front
-    // (on_init) so it's already loaded by the time the first one drops.
-    explicit EnemySpawnSystem(renderer::AssetId robot_model);
-
+    ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::ArenaControls, bullethell::Dungeon>)
+{
+    static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
-    renderer::AssetId _robot_model;
     float _spawn_timer = 0.0f;
     // Only ever touched by this system's own execute() — see
     // SpawnOnClickSystem for the same reasoning.

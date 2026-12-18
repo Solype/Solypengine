@@ -12,6 +12,7 @@ physics::Body3D::Shape to_body_shape(physics::Collider3D::Shape shape)
     switch (shape) {
         case physics::Collider3D::Shape::Sphere: return physics::Body3D::Shape::Sphere;
         case physics::Collider3D::Shape::Plane: return physics::Body3D::Shape::Plane;
+        case physics::Collider3D::Shape::Capsule: return physics::Body3D::Shape::Capsule;
         case physics::Collider3D::Shape::Box: break;
     }
     return physics::Body3D::Shape::Box;
@@ -143,6 +144,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
         body.shape = to_body_shape(collider.shape);
         body.half_extents = collider.half_extents;
         body.radius = collider.radius;
+        body.half_height = collider.half_height;
         body.friction = collider.friction;
         body.restitution = collider.restitution;
         body.channels = collider.channels;

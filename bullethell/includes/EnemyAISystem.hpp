@@ -4,7 +4,7 @@
 #include "GameFlow.hpp"
 #include "Health.hpp"
 #include "NetPlayers.hpp"
-#include "ecs/BaseSystem.hpp"
+#include "ecs/Declare.hpp"
 #include "ecs/Entity.hpp"
 #include "components/RigidBody3D.hpp"
 #include "components/Transform.hpp"
@@ -21,11 +21,11 @@
 // falling in or already dying. Online, the players are everyone's (see
 // live_player_positions). Frozen entirely while the world isn't running
 // (see world_running).
-class EnemyAISystem : public ecs::BaseSystem<
+SYSTEM(EnemyAISystem,
     ecs::Components<ecs::Transform, bullethell::Enemy, bullethell::Dying, physics::RigidBody3D, components3d::SkeletalAnimation,
         bullethell::PlayerAvatar, bullethell::Health>,
-    ecs::Resources<bullethell::GameFlow>
-> {
-public:
+    ecs::Resources<bullethell::GameFlow>)
+{
+    static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 };

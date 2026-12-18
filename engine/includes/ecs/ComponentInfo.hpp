@@ -263,6 +263,7 @@ namespace detail {
 
 // A type's name as written in C++ (typeid's is mangled).
 std::string readable_type_name(std::type_index type);
+std::string readable_type_name(char const *mangled);
 
 }
 
