@@ -47,7 +47,7 @@ struct FakeAccessor {
     using Table = std::map<std::size_t, std::optional<T>>;
 
     std::tuple<Table<ecs::GlobalTransform>, Table<components2d::Visibility>, Table<components3d::NotOccluding>,
-        Table<components3d::Cuboid>, Table<components3d::Sphere3D>, Table<components3d::Plane>,
+        Table<components3d::Cuboid>, Table<components3d::CuboidChunk>, Table<components3d::Sphere3D>, Table<components3d::Plane>,
         Table<components3d::MeshRenderer>> tables;
 
     template <typename T>
@@ -241,6 +241,66 @@ renderer::CameraView looking_down_x()
     return view;
 }
 
+// A CuboidChunk: its boxes are occluders of its entity, kept in the cache
+// until the chunk moves or gets another box, and its render bounds hold
+// every box.
+void test_cuboid_chunk()
+{
+    FakeAccessor scene;
+    ecs::entity const id(3, 0);
+    components3d::CuboidChunk chunk;
+    chunk.add({ { 0.0f, 0.0f, 0.0f }, { 10.0f, 20.0f, 10.0f } });
+    chunk.add({ { 100.0f, 0.0f, 0.0f }, { 10.0f, 20.0f, 30.0f } });
+    scene.get<ecs::GlobalTransform>(id) = placed_at({ 0.0f, 0.0f, 0.0f });
+    scene.get<components3d::CuboidChunk>(id) = chunk;
+    auto no_models = [](renderer::AssetId, glm::vec3&, glm::vec3&) { return false; };
+    renderer::OccluderCache cache;
+
+    renderer::SceneOccluders first;
+    renderer::collect_occluders(scene, first, no_models, &cache);
+    CHECK(first.boxes.size() == 2 && cache.recomputed == 2, "%zu boxes, %zu computed", first.boxes.size(), cache.recomputed);
+    auto hit = first.raycast({ -50.0f, 0.0f, 10.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f);
+    CHECK(hit && hit->entity == 3 && std::abs(hit->distance - 45.0f) < 1e-3f, "hit %zu at %f",
+        hit ? hit->entity : 0, hit ? hit->distance : -1.0f);
+    CHECK(!first.raycast({ -50.0f, 0.0f, 25.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f), "hit over the boxes");
+
+    renderer::SceneOccluders second;
+    renderer::collect_occluders(scene, second, no_models, &cache);
+    CHECK(second.boxes.size() == 2 && cache.recomputed == 0, "still chunk: %zu computed", cache.recomputed);
+
+    scene.get<components3d::CuboidChunk>(id)->add({ { 200.0f, 0.0f, 0.0f }, { 10.0f, 20.0f, 10.0f } });
+    renderer::SceneOccluders third;
+    renderer::collect_occluders(scene, third, no_models, &cache);
+    CHECK(third.boxes.size() == 3 && cache.recomputed == 3, "new box: %zu boxes, %zu computed",
+        third.boxes.size(), cache.recomputed);
+
+    scene.get<ecs::GlobalTransform>(id) = placed_at({ 0.0f, 500.0f, 0.0f }, 30.0f);
+    renderer::SceneOccluders fourth;
+    renderer::collect_occluders(scene, fourth, no_models, &cache);
+    CHECK(cache.recomputed == 3, "moved chunk: %zu computed", cache.recomputed);
+    CHECK(!fourth.raycast({ -50.0f, 0.0f, 10.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f), "hit where the chunk was");
+
+    // The bounds hold the 8 corners of every box, moved and turned.
+    ecs::GlobalTransform const& global = *scene.get<ecs::GlobalTransform>(id);
+    components3d::CuboidChunk const& moved = *scene.get<components3d::CuboidChunk>(id);
+    renderer::RenderSphere const bounds = renderer::chunk_render_bounds(global, moved);
+    glm::mat4 const placement = renderer::entity_render_matrix(global);
+    float worst = 0.0f;
+    for (components3d::CuboidChunk::Box const& box : moved.boxes()) {
+        glm::mat4 const unit = renderer::chunk_box_render_matrix(placement, box);
+        for (float const x : { -0.5f, 0.5f })
+            for (float const y : { -0.5f, 0.5f })
+                for (float const z : { -0.5f, 0.5f })
+                    worst = std::max(worst, glm::length(glm::vec3(unit * glm::vec4(x, y, z, 1.0f)) - bounds.center) - bounds.radius);
+    }
+    CHECK(worst <= 1e-2f, "a corner %f past the bounds", worst);
+
+    scene.get<components2d::Visibility>(id) = components2d::Visibility{ false };
+    renderer::SceneOccluders hidden;
+    renderer::collect_occluders(scene, hidden, no_models, &cache);
+    CHECK(hidden.boxes.empty(), "a hidden chunk hides things");
+}
+
 void test_frustum()
 {
     renderer::Frustum const frustum(looking_down_x());
@@ -274,6 +334,7 @@ int main()
         { "grid raycast matches linear", test_grid_matches_linear },
         { "stale index falls back", test_stale_index_falls_back },
         { "collect with cache", test_collect_with_cache },
+        { "cuboid chunk", test_cuboid_chunk },
         { "frustum", test_frustum },
     };
     for (Test const& test : tests) {

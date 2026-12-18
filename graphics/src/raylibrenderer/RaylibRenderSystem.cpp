@@ -612,6 +612,27 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 if (!defer(entity, material, 1))
                     _cube_batches[batch_key(to_raylib_color(cuboid.color), cuboid.specular)].push_back(to_raylib_matrix(box));
             }
+            // Static chunks: their bounds tested once, against the view (or
+            // the shadow area), then every box into the cube batches.
+            for (auto [entity, chunk] : sys_con.query<components3d::CuboidChunk>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (chunk.boxes().empty() || !is_visible(entity) || !global)
+                    continue;
+                RenderSphere const bounds = chunk_render_bounds(*global, chunk);
+                if (shadow_pass) {
+                    float const dx = bounds.center.x - camera_look_at.x;
+                    float const dz = bounds.center.z - camera_look_at.z;
+                    float const reach = shadow_reach + bounds.radius;
+                    if (dx * dx + dz * dz > reach * reach)
+                        continue;
+                } else if (!frustum.sees_sphere(bounds.center, bounds.radius)) {
+                    continue;
+                }
+                glm::mat4 const placement = entity_render_matrix(*global);
+                for (components3d::CuboidChunk::Box const& box : chunk.boxes())
+                    _cube_batches[batch_key(to_raylib_color(box.color), box.specular)].push_back(
+                        to_raylib_matrix(chunk_box_render_matrix(placement, box)));
+            }
             for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
                 if (!is_visible(entity) || !global)
