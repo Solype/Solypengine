@@ -330,8 +330,16 @@ fast frame, several on a slow one, at most 5) and runs:
 
 Ticks keep running while paused (`time_scale` 0, so dt 0): menus are Game
 systems and still need their keys. `EngineState::tick` counts ticks,
-`EngineState::tick_alpha` is how far real time is into the next one (for
-render interpolation, not used yet: positions move at the tick rate).
+`EngineState::tick_alpha` is how far real time is into the next one.
+
+Rendering is interpolated with it: Core keeps every `GlobalTransform`'s
+matrix as a tick starts (`previous`), and while Graphics runs, `matrix`
+holds a placement `tick_alpha` of the way from that one to the last
+tick's (position and scale lerped, rotation slerped), put back right
+after. Motion is smooth at any frame rate, drawn one tick behind the
+simulation; Game and Update systems only ever see the ticks' own
+placements. Only what TransformSystem places, and what moved, is blended;
+a teleport is drawn crossing the gap for one frame.
 
 Each phase flushes its deferred `Command`s when it ends, so what a tick
 creates is there for the next tick. Events are cleared by scope
