@@ -79,7 +79,13 @@ class registry {
         entity create_entity(Components&&... comps);
 
         entity reserve_entity();
-        entity entity_from_index(std::size_t idx);
+        // The handle of index idx at its current generation (an index read
+        // from a component array, an id kept by physics or a scene).
+        entity entity_from_index(std::size_t idx) const;
+        // Generation of every id (see entity_at); for queries.
+        std::vector<std::uint32_t> const &generations() const { return _generations; }
+        // Alive, and the same generation: false for a handle kept past its
+        // entity's deletion, even once the index is reused.
         bool is_entity_valid(entity const &e) const;
 
         // Currently-alive entities: every id ever handed out, minus the
@@ -92,6 +98,7 @@ class registry {
         // walks every alive entity.
         std::size_t entity_id_limit() const;
 
+        // No-op on a handle that is no longer valid (deleted, or stale).
         void delete_entity(entity const &e);
 
         template<typename Component, typename ...Params>
@@ -259,6 +266,9 @@ class registry {
         // are flipped through std::atomic_ref, since a reserve mid-frame
         // can recycle an id another thread is checking.
         std::vector<std::uint8_t> _is_free;
+        // Generation of each id up to its size(), bumped by delete_entity;
+        // resized only there, like _is_free (ids past its end: 0).
+        std::vector<std::uint32_t> _generations;
 
         std::unordered_map<std::type_index, std::any> _resources;
 

@@ -80,7 +80,7 @@ std::int64_t value(ecs::registry& reg, std::size_t field)
 {
     ecs::ComponentInfo const *info = counter_info(reg);
     for (std::size_t id = 0; id < reg.entity_id_limit(); ++id)
-        if (void *counter = info->find(reg, ecs::entity(id)))
+        if (void *counter = info->find(reg, reg.entity_from_index(id)))
             return std::get<std::int64_t>(info->fields.at(field).get(counter));
     return -1;
 }

@@ -34,6 +34,9 @@ public:
     sparse_array<T> &components();
 
     bool is_entity_valid(ecs::entity e);
+    // A bare index (a physics body id, a component array index) at its
+    // current generation.
+    ecs::entity entity_from_index(std::size_t index);
     std::size_t entity_count();
 
     template <typename T>
