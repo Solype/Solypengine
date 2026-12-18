@@ -2,6 +2,7 @@
 // entity ids and their recycling, resources, events. No window, no plugin.
 // Run with `./build.sh test`, `ctest --test-dir build` or
 // ./build/engine/ecs_tests.
+#include "components/GlobalTransform.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
 #include "ecs/Declare.hpp"
@@ -240,6 +241,69 @@ void test_entity_generations()
     // A fabricated handle of an index never freed, at another generation.
     ecs::entity const fresh = reg.create_entity();
     CHECK(!reg.is_entity_valid(ecs::entity(std::size_t(fresh), 3)), "wrong generation valid on a fresh id");
+}
+
+// Render interpolation: placements blended (position and scale lerped,
+// rotation slerped), only for what moved since a computed placement, and
+// put back after Graphics.
+void test_render_interpolation()
+{
+    auto placement = [](glm::vec3 position, float yaw_degrees, float scale) {
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), position);
+        m = glm::rotate(m, glm::radians(yaw_degrees), glm::vec3(0.0f, 0.0f, 1.0f));
+        return glm::scale(m, glm::vec3(scale));
+    };
+    auto near = [](glm::mat4 const& a, glm::mat4 const& b) {
+        for (int c = 0; c < 4; ++c)
+            if (glm::length(a[c] - b[c]) > 1e-4f)
+                return false;
+        return true;
+    };
+    glm::mat4 const from = placement({ 0.0f, 0.0f, 0.0f }, 0.0f, 2.0f);
+    glm::mat4 const to = placement({ 10.0f, 0.0f, 4.0f }, 90.0f, 4.0f);
+    CHECK(near(ecs::interpolate_placement(from, to, 0.0f), from), "t 0 isn't the start");
+    CHECK(near(ecs::interpolate_placement(from, to, 1.0f), to), "t 1 isn't the end");
+    CHECK(near(ecs::interpolate_placement(from, to, 0.5f), placement({ 5.0f, 0.0f, 2.0f }, 45.0f, 3.0f)),
+        "halfway isn't halfway (45 degrees, scale 3)");
+    glm::mat4 const mirror = glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f));
+    CHECK(near(ecs::interpolate_placement(mirror, to, 0.5f), to), "a mirror got blended");
+
+    sparse_array<ecs::GlobalTransform> globals;
+    ecs::GlobalTransform moving;
+    moving.matrix = from;
+    moving.placed = true;
+    globals.insert_at(1, moving);
+    ecs::GlobalTransform still = moving;
+    globals.insert_at(2, still);
+    ecs::GlobalTransform unplaced; // not computed by TransformSystem yet
+    unplaced.matrix = from;
+    globals.insert_at(3, unplaced);
+
+    ecs::capture_previous_placements(globals);
+    globals[1]->matrix = to;                  // the tick moves it...
+    globals[3]->matrix = to;                  // ...and places this one
+    globals[3]->placed = true;
+    ecs::apply_interpolated_placements(globals, 0.5f);
+    CHECK(near(globals[1]->matrix, placement({ 5.0f, 0.0f, 2.0f }, 45.0f, 3.0f)), "moving one not blended");
+    CHECK(!globals[2]->interpolated && near(globals[2]->matrix, from), "still one touched");
+    CHECK(!globals[3]->interpolated && near(globals[3]->matrix, to), "blended from a placement never computed");
+
+    // Made during Graphics: not overwritten by the restore.
+    ecs::GlobalTransform made;
+    made.matrix = to;
+    globals.insert_at(4, made);
+    ecs::restore_tick_placements(globals);
+    CHECK(near(globals[1]->matrix, to) && !globals[1]->interpolated, "tick placement not put back");
+    CHECK(near(globals[4]->matrix, to), "restore touched an entity made during Graphics");
+
+    // A frame without a tick: the same two placements, further along.
+    ecs::apply_interpolated_placements(globals, 0.75f);
+    CHECK(near(globals[1]->matrix, ecs::interpolate_placement(from, to, 0.75f)), "second frame lost the start");
+    ecs::restore_tick_placements(globals);
+    // Next tick: what it starts from is the last tick's.
+    ecs::capture_previous_placements(globals);
+    ecs::apply_interpolated_placements(globals, 0.5f);
+    CHECK(!globals[1]->interpolated && near(globals[1]->matrix, to), "blended once it stopped");
 }
 
 // Command::create_entity reserves ids from Game systems running in
@@ -723,6 +787,7 @@ int main()
         { "sparse array indices", test_sparse_array_indices },
         { "entity recycling", test_entity_recycling },
         { "entity generations", test_entity_generations },
+        { "render interpolation", test_render_interpolation },
         { "concurrent reserve", test_concurrent_reserve },
         { "resources", test_resources },
         { "events", test_events },
