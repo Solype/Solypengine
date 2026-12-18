@@ -10,7 +10,7 @@
 template<typename... Components>
 ecs::Query<Components...> ecs::SystemContext::query()
 {
-    return Query<Components...>(_registry.template get_components<Components>()...);
+    return Query<Components...>(_registry.generations(), _registry.template get_components<Components>()...);
 }
 
 template<typename T>

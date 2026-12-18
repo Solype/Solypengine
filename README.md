@@ -403,6 +403,14 @@ Rules worth remembering:
 - Mid-frame entity creation, deletion and component add/remove go through
   `Command` (deferred). `registry::create_entity(comps...)` is for setup code
   only (`on_init`, Startup).
+- An `ecs::entity` is an index plus a **generation**, bumped when the
+  entity is deleted: a handle kept past its entity's deletion
+  (`GlobalTransform::_parent`, a target) stays invalid
+  (`is_entity_valid`) even once the index is reused, and deleting it is a
+  no-op. It still converts to its index for the component arrays. Turn a
+  bare index (from `used_indices()`, a physics body id, a scene) into a
+  handle with `entity_from_index` (registry, `SystemContext` or a system's
+  accessor), never `ecs::entity(index, 0)`.
 - Use `dt` for simulation (it is 0 while paused) and
   `EngineState::unscaled_delta_time` (per frame) for UI and FPS counters,
   ideally from an `Update` system: a Game system runs once per tick, not

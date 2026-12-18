@@ -123,7 +123,7 @@ struct Fixture {
         for (auto const *info : reg.component_infos())
             if (info->name == "split::Counter")
                 for (std::size_t id = 0; id < reg.entity_id_limit(); ++id)
-                    if (void *found = info->find(reg, ecs::entity(id)))
+                    if (void *found = info->find(reg, reg.entity_from_index(id)))
                         return *static_cast<CounterView const *>(found);
         return none;
     }

@@ -6,6 +6,7 @@
 #include "ecs/Command.hpp"
 #include "ecs/Declare.hpp"
 #include "ecs/Registry.hpp"
+#include "ecs/SystemContext.hpp"
 #include "ecs/TypeId.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "systems/TickBehaviorSystem.hpp"
@@ -178,7 +179,7 @@ void test_entity_recycling()
     for (int i = 0; i < 10; ++i)
         entities.push_back(reg.create_entity(Position{ float(i) }));
     CHECK(reg.alive_entity_count() == 10, "alive %zu", reg.alive_entity_count());
-    CHECK(!reg.is_entity_valid(ecs::entity(10)), "never created id is valid");
+    CHECK(!reg.is_entity_valid(reg.entity_from_index(10)), "never created id is valid");
 
     reg.delete_entity(entities[7]);
     reg.delete_entity(entities[2]);
@@ -191,7 +192,9 @@ void test_entity_recycling()
     ecs::entity const a = reg.create_entity();
     ecs::entity const b = reg.reserve_entity();
     ecs::entity const c = reg.create_entity();
-    CHECK(a == entities[2] && b == entities[7], "recycled %zu, %zu", std::size_t(a), std::size_t(b));
+    CHECK(std::size_t(a) == std::size_t(entities[2]) && std::size_t(b) == std::size_t(entities[7]),
+        "recycled %zu, %zu", std::size_t(a), std::size_t(b));
+    CHECK(a != entities[2] && b != entities[7], "a recycled handle equals the deleted one");
     CHECK(std::size_t(c) == 10, "fresh id %zu", std::size_t(c));
     CHECK(reg.is_entity_valid(a) && reg.is_entity_valid(b) && reg.is_entity_valid(c), "recycled/fresh id invalid");
 
@@ -202,6 +205,43 @@ void test_entity_recycling()
     CHECK(reg.alive_entity_count() == 10, "alive %zu", reg.alive_entity_count());
 }
 
+// A handle kept past its entity's deletion stays invalid once the index
+// is reused, can't delete the new entity, and queries and
+// entity_from_index hand out the current generation.
+void test_entity_generations()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    ecs::entity const old = reg.create_entity(Position{ 1.0f });
+    CHECK(old.generation() == 0, "fresh generation %u", old.generation());
+    reg.delete_entity(old);
+
+    ecs::entity const reused = reg.create_entity(Position{ 2.0f });
+    CHECK(std::size_t(reused) == std::size_t(old), "index not reused: the checks below prove nothing");
+    CHECK(reused.generation() == 1, "recycled generation %u", reused.generation());
+    CHECK(!reg.is_entity_valid(old), "stale handle valid");
+    CHECK(reg.is_entity_valid(reused), "new handle invalid");
+    CHECK(old != reused, "stale handle equals the new one");
+    CHECK(std::hash<ecs::entity>{}(old) != std::hash<ecs::entity>{}(reused), "same hash for both generations");
+    CHECK(reg.entity_from_index(std::size_t(old)) == reused, "entity_from_index lost the generation");
+
+    reg.delete_entity(old);
+    CHECK(reg.is_entity_valid(reused), "a stale handle deleted the new entity");
+    CHECK(reg.get_components<Position>()[reused]->x == 2.0f, "a stale delete touched the new components");
+
+    ecs::SystemContext context(reg);
+    std::size_t seen = 0;
+    for (auto [e, position] : context.query<Position>()) {
+        ++seen;
+        CHECK(e == reused && reg.is_entity_valid(e), "query handed out a stale handle");
+    }
+    CHECK(seen == 1, "query saw %zu", seen);
+
+    // A fabricated handle of an index never freed, at another generation.
+    ecs::entity const fresh = reg.create_entity();
+    CHECK(!reg.is_entity_valid(ecs::entity(std::size_t(fresh), 3)), "wrong generation valid on a fresh id");
+}
+
 // Command::create_entity reserves ids from Game systems running in
 // parallel while others check validity: mostly an ASan smoke test.
 void test_concurrent_reserve()
@@ -210,7 +250,7 @@ void test_concurrent_reserve()
     for (int i = 0; i < 2000; ++i)
         reg.create_entity();
     for (int i = 0; i < 2000; i += 2)
-        reg.delete_entity(ecs::entity(i));
+        reg.delete_entity(reg.entity_from_index(i));
 
     std::vector<std::thread> threads;
     std::vector<std::vector<std::size_t>> reserved(4);
@@ -222,7 +262,7 @@ void test_concurrent_reserve()
     std::size_t valid = 0;
     for (int round = 0; round < 50; ++round)
         for (std::size_t i = 0; i < 3000; ++i)
-            valid += reg.is_entity_valid(ecs::entity(i));
+            valid += reg.is_entity_valid(reg.entity_from_index(i));
     for (auto &thread : threads)
         thread.join();
 
@@ -233,7 +273,7 @@ void test_concurrent_reserve()
     CHECK(std::adjacent_find(all.begin(), all.end()) == all.end(), "an id was handed out twice");
     std::size_t invalid = 0;
     for (auto id : all)
-        invalid += !reg.is_entity_valid(ecs::entity(id));
+        invalid += !reg.is_entity_valid(reg.entity_from_index(id));
     CHECK(invalid == 0, "%zu reserved ids invalid", invalid);
     CHECK(reg.alive_entity_count() == 3000, "alive %zu", reg.alive_entity_count());
     (void)valid;
@@ -682,6 +722,7 @@ int main()
         { "components", test_components },
         { "sparse array indices", test_sparse_array_indices },
         { "entity recycling", test_entity_recycling },
+        { "entity generations", test_entity_generations },
         { "concurrent reserve", test_concurrent_reserve },
         { "resources", test_resources },
         { "events", test_events },
