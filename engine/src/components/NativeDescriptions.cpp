@@ -93,6 +93,9 @@ void describe_2d(ecs::registry& reg)
     reg.describe_component<Visibility>()
         .field("visible", &Visibility::visible);
 
+    reg.describe_component<Layer>()
+        .field("order", &Layer::order);
+
     reg.describe_component<WorldAnchor>()
         .field("world_offset", &WorldAnchor::world_offset)
         .field("screen_offset", &WorldAnchor::screen_offset)

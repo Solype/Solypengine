@@ -11,15 +11,16 @@
 #include "input/InputBindings.hpp"
 #include "net/Network.hpp"
 #include "scenes/Scenes.hpp"
+#include "ui/Values.hpp"
 #include <string>
 
 // The game's state machine: main menu -> playing <-> paused, playing ->
 // game over (PlayerHitSystem triggers that one) -> replay / main menu;
 // main menu -> join (typing the server's address) -> back.
 //
-// Handles menu navigation (Z/S or arrows, Enter, and what
-// MenuPointerSystem clicked) and Escape (pause / resume, back), starts
-// runs, counts survived time, and applies what each phase
+// Handles what the screens' buttons ask for (ui::Clicks: the actions in
+// scenes/ui_*.json) and Escape (pause / resume, back), adds the phase's
+// screen over the level (scenes::Scenes), starts runs, counts survived time, and applies what each phase
 // means to the engine every frame: solo, the simulation only runs while
 // Playing and behind the main menu, a scene of its own (EngineState::
 // time_scale 0 otherwise — everything dt-driven
@@ -47,7 +48,9 @@ SYSTEM(GameFlowSystem,
         scenes::Scenes,
         renderer::WindowInfo,
         input::ButtonInput<input::KeyCode>,
-        net::Network
+        net::Network,
+        ui::Clicks,
+        ui::Values
     >,
     ecs::Events<net::PeerEvent>)
 {
@@ -58,7 +61,9 @@ private:
     // Opens `scene`, over again if it's the one that is open: that's what
     // starts a run afresh (BulletHellGame.cpp). `phase` from then on.
     void go(Accessor &sys_con, std::string const& scene, bullethell::Phase phase);
-    void activate(Accessor &sys_con, bullethell::MenuAction action);
+    void activate(Accessor &sys_con, std::string const& action);
+    // Those of the phase, and no other.
+    void show_screens(Accessor &sys_con);
     // Restarts the network as `mode` (to `address` for a client) and asks
     // for the game's reload; false, with the reason in Network::status,
     // if the network couldn't start.

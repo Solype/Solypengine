@@ -63,7 +63,7 @@ case "$mode" in
         ;;
     test)
         cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit 1
-        cmake --build build-tests -j "$jobs" --target physics3d_tests ecs_tests network_tests render_tests scene_tests scenes_tests dungeon_tests || exit 1
+        cmake --build build-tests -j "$jobs" --target physics3d_tests ecs_tests network_tests render_tests scene_tests scenes_tests ui_tests dungeon_tests || exit 1
         exec ctest --test-dir build-tests --output-on-failure
         ;;
     *)

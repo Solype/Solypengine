@@ -68,7 +68,6 @@ void PlayerHitSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
                     // Solo: the run is over.
                     health->current = 0;
                     flow->phase = bullethell::Phase::GameOver;
-                    flow->selected = 0;
                     continue;
                 }
                 // Online, the others play on: back at the start, healed.

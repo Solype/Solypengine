@@ -59,6 +59,10 @@ struct EngineState {
     // straight into it, past its menus. Set by the tool, put back to false
     // by the game once done; one without menus can ignore it.
     bool start_level = false;
+
+    // The scenes open are being edited, not played: a game adds nothing to
+    // them (its menus, its HUD). Set by the tool.
+    bool editing = false;
 #endif
 
     // The time scale that applies now, `frozen` included (frozen_steps

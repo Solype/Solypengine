@@ -200,7 +200,7 @@
       "name": "Crate 2",
       "components": {
         "ecs::Transform": {
-          "position": [-166.0, -90.0, 0.0],
+          "position": [-174.10417, -90.0, 0.0],
           "rotation": [1.0, 0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },

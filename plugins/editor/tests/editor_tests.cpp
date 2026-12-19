@@ -17,6 +17,10 @@
 #include "physics/Descriptions.hpp"
 #include "scenes/Scenes.hpp"
 #include "systems/TransformSystem.hpp"
+#include "ui/Components.hpp"
+#include "ui/Descriptions.hpp"
+#include "ui/Interface.hpp"
+#include "ui/Values.hpp"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -57,6 +61,9 @@ struct World {
         std::filesystem::remove("editor.ini");
         describe_native_components(reg);
         physics::describe_components(reg);
+        ui::describe_components(reg);
+        reg.emplace_resource<ui::Values>();
+        reg.emplace_resource<ui::Clicks>();
         reg.register_component<ecs::SceneObject>();
         reg.emplace_resource<assets::AssetStore>();
         reg.emplace_resource<renderer::SceneOccluders>();
@@ -196,6 +203,7 @@ void test_modes()
     w.tap(input::KeyCode::F1);
     CHECK(w.state->frozen && w.overlay->capture_mouse && w.overlay->capture_keyboard, "not editing");
     CHECK(w.overlay->hide_2d, "the HUD is in the way");
+    CHECK(w.state->editing == false, "the game is running, only paused");
     CHECK(!w.overlay->draws.empty(), "nothing drawn");
     CHECK(w.overlay->camera && near(w.overlay->camera->eye, w.game_view.eye)
         && near(w.overlay->camera->forward, w.game_view.forward), "doesn't start where the game's camera is");
@@ -335,6 +343,61 @@ void test_move()
     w.drag(w.pixel(moved) - glm::vec2{ 0.0f, 45.0f }, { 0.0f, -60.0f });
     // (That drag began on nothing, or on the crate itself: a selection.)
     CHECK(near(w.transform(crate).get_local_position(), moved), "moved while not selected");
+}
+
+// A screen's elements: shown by themselves, selected, pulled.
+void test_flat()
+{
+    World w;
+    ecs::Scene& scene = w.scenes();
+    auto const box = [&](ui::Box const& made, std::optional<ecs::entity> parent) {
+        ecs::entity const e = w.place({ 0.0f, 0.0f, 0.0f }, parent);
+        w.reg.emplace_component<ui::Box>(e, made);
+        w.reg.emplace_component<components2d::Rect>(e);
+        scene.add(w.reg, e);
+        return e;
+    };
+    using Size = ui::Box::Size;
+    ecs::entity const screen = box({ .width = Size::Percent, .height = Size::Percent }, std::nullopt);
+    ecs::entity const panel = box({ .anchor = { 0.5f, 0.5f }, .pivot = { 0.5f, 0.5f }, .width = Size::Pixels, .height = Size::Pixels,
+        .size = { 400.0f, 300.0f } }, screen);
+    ecs::entity const button = box({ .offset = { 50.0f, 50.0f }, .width = Size::Pixels, .height = Size::Pixels,
+        .size = { 200.0f, 100.0f } }, panel);
+    ui::Interface interface;
+    auto const frame = [&](int count = 2) {
+        for (int i = 0; i < count; ++i) {
+            interface.layout(w.reg, { kWidth, kHeight });
+            w.frame();
+        }
+    };
+    frame();
+    w.tap(input::KeyCode::F1);
+    frame();
+    CHECK(!w.overlay->hide_2d && w.overlay->frame_2d, "a screen to edit, hidden");
+    glm::vec4 const shown = w.overlay->frame_2d.value_or(glm::vec4(1.0f));
+    CHECK(shown.z < kWidth && std::abs(shown.z / shown.w - kWidth / kHeight) < 0.01f, "not the whole screen, smaller");
+    auto const on_screen = [&](ecs::entity e) {
+        ui::Box const& at = *w.reg.get_components<ui::Box>()[e];
+        return glm::vec2(shown) + (at.rect_position + at.rect_size * 0.5f) * (shown.z / kWidth);
+    };
+    auto const offset = [&](ecs::entity e) { return w.reg.get_components<ui::Box>()[e]->offset; };
+
+    // The one in front; twice as far in the game's pixels if it's half as big.
+    w.drag(on_screen(button), glm::vec2(60.0f, -30.0f) * (shown.z / kWidth));
+    CHECK(glm::length(offset(button) - glm::vec2(110.0f, 20.0f)) < 1.5f && offset(panel) == glm::vec2(0.0f), "moved to %g, %g",
+        static_cast<double>(offset(button).x), static_cast<double>(offset(button).y));
+    CHECK(scene.modified(), "not recorded");
+    frame();
+
+    // Clicked again without moving: the one below, then pulled from there.
+    glm::vec2 const at = on_screen(button);
+    glm::vec2 const before = offset(button);
+    w.click(at);
+    CHECK(offset(button) == before && offset(panel) == glm::vec2(0.0f), "a click moved something");
+    w.drag(at, { 20.0f, 0.0f });
+    CHECK(offset(button) == before && offset(panel).x > 20.0f, "not the panel: %g, %g", static_cast<double>(offset(button).x),
+        static_cast<double>(offset(panel).x));
+    std::filesystem::remove_all("editor_tests_files");
 }
 
 // From one scene to another and back, the game played in between.
@@ -565,6 +628,7 @@ int main()
     test_play();
     std::printf("move\n");
     test_move();
+    test_flat();
     test_scenes();
     std::printf("turn and scale\n");
     test_turn_and_scale();

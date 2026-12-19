@@ -36,7 +36,7 @@ solypengine_claim_output(bullethell)
 # (components, systems, resources) and code. Also listed in
 # BulletHellGame's GameInterface::plugins, so the engine refuses to start
 # the game without them. A package has them in it.
-set(BULLETHELL_PLUGINS physics network scenes)
+set(BULLETHELL_PLUGINS physics network scenes ui)
 set(BULLETHELL_PLUGINS ${BULLETHELL_PLUGINS} PARENT_SCOPE)
 target_link_libraries(bullethell
     PRIVATE
@@ -55,6 +55,7 @@ if(SOLYPENGINE_SPLIT_SYSTEMS)
             ${CMAKE_SOURCE_DIR}/plugins/physics/includes
             ${CMAKE_SOURCE_DIR}/plugins/network/includes
             ${CMAKE_SOURCE_DIR}/plugins/scenes/includes
+            ${CMAKE_SOURCE_DIR}/plugins/ui/includes
     )
 endif()
 
@@ -121,12 +122,14 @@ add_executable(scene_tests
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/systems/PhysicsSystem3D.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ui/src/Descriptions.cpp
 )
 target_include_directories(scene_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/includes
     ${CMAKE_SOURCE_DIR}/engine/includes
     ${CMAKE_SOURCE_DIR}/plugins/physics/includes
-    ${CMAKE_SOURCE_DIR}/plugins/network/includes)
+    ${CMAKE_SOURCE_DIR}/plugins/network/includes
+    ${CMAKE_SOURCE_DIR}/plugins/ui/includes)
 target_link_libraries(scene_tests PRIVATE glm nlohmann_json::nlohmann_json)
 target_compile_features(scene_tests PRIVATE cxx_std_20)
 target_compile_options(scene_tests PRIVATE ${SOLYPENGINE_ASAN})
@@ -150,13 +153,16 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS AND NOT SOLYPENGINE_PACKAGE)
     add_executable(game_tests
         tests/game_tests.cpp
         ${CMAKE_SOURCE_DIR}/plugins/scenes/src/Scenes.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/src/Interface.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/src/Values.cpp
         $<FILTER:$<TARGET_OBJECTS:engine>,EXCLUDE,main\\.cpp>)
     target_include_directories(game_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/includes
         ${CMAKE_SOURCE_DIR}/engine/includes
         ${CMAKE_SOURCE_DIR}/plugins/physics/includes
         ${CMAKE_SOURCE_DIR}/plugins/network/includes
-        ${CMAKE_SOURCE_DIR}/plugins/scenes/includes)
+        ${CMAKE_SOURCE_DIR}/plugins/scenes/includes
+        ${CMAKE_SOURCE_DIR}/plugins/ui/includes)
     target_link_libraries(game_tests PRIVATE glm nlohmann_json::nlohmann_json)
     target_compile_features(game_tests PRIVATE cxx_std_20)
     target_compile_options(game_tests PRIVATE ${SOLYPENGINE_ASAN})

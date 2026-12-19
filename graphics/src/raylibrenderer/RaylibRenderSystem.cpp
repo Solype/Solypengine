@@ -210,9 +210,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // What a tool changes of the screen's picture (the editor).
     std::optional<CameraView> tool_camera;
     bool hide_2d = false;
+    std::optional<glm::vec4> frame_2d;
     if (auto overlay = sys_con.resource<UiOverlay>(); overlay.is_valid()) {
         tool_camera = overlay->camera;
         hide_2d = overlay->hide_2d;
+        frame_2d = overlay->frame_2d;
         environment.fog = environment.fog && !overlay->hide_fog;
     }
 #endif
@@ -845,10 +847,18 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         _renderer.set_current_target(AssetId(0));
     };
 
-    // The 2D components drawn into `target_id` (0: the screen), in order:
-    // Sprites, Rects, Circles, Text. `view`: the 3D view WorldAnchors
-    // project through (none: they're placed as usual). `camera2d`: the 2D
-    // world camera, when there is one (screen only).
+    // Once for the screen and the render targets. By layer, and in one by
+    // kind: a background sprite ends up behind the shapes.
+    _drawn_2d.clear();
+    collect_2d<components2d::Sprite>(sys_con, Drawn2D::Kind::Sprite, _drawn_2d);
+    collect_2d<components2d::Rect>(sys_con, Drawn2D::Kind::Rect, _drawn_2d);
+    collect_2d<components2d::Circle>(sys_con, Drawn2D::Kind::Circle, _drawn_2d);
+    collect_2d<components2d::Text>(sys_con, Drawn2D::Kind::Text, _drawn_2d);
+    sort_2d(_drawn_2d);
+
+    // The 2D components drawn into `target_id` (0: the screen). `view`: the
+    // 3D view WorldAnchors project through (none: they're placed as usual).
+    // `camera2d`: the 2D world camera, when there is one (screen only).
     auto draw_2d = [&](std::size_t target_id, CameraView const* view, ::Camera2D const* camera2d) {
         bool const world_2d = camera2d != nullptr;
         Vector2 const camera_target = world_2d ? camera2d->target : Vector2{ 0.0f, 0.0f };
@@ -862,6 +872,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
             Vector2 const scale = to_raylib_scale2d(global);
             auto &anchor = sys_con.get<components2d::WorldAnchor>(entity);
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+            if (anchor && target_id == 0 && frame_2d)
+                return std::nullopt;
+#endif
             if (anchor && view != nullptr && view->active) {
                 glm::vec3 const world_point = global.get_position() + anchor->world_offset;
                 std::optional<ScreenPoint> const point = view->world_to_screen(world_point);
@@ -893,26 +907,14 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // --- Sprites --- (2D world pass with a Camera2D, screen-space
         // overlay on top of the 3D world with a 3D camera, plain screen
         // space otherwise — world_2d is only true in the first case)
-        // Drawn first (before Rects/Circles/Text) so a background sprite —
-        // typically a high-z, slow-parallax entity created before anything
-        // else — naturally ends up behind gameplay shapes, without needing
-        // real depth-sorted rendering. Entities within this same loop still
-        // draw in creation order, so later (foreground) sprites layer over
-        // earlier ones as usual.
-        for (auto [entity, sprite] : sys_con.query<components2d::Sprite>())
-        {
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
-            std::optional<Placement2D> const at = place(entity, *global);
+        auto draw_sprite = [&](ecs::entity entity, Placement2D const& at) {
+            components2d::Sprite const& sprite = *sys_con.get<components2d::Sprite>(entity);
             // Not the target being drawn into: it can't be read meanwhile.
-            if (!at || sprite.texture.value() == target_id) {
-                continue;
-            }
+            if (sprite.texture.value() == target_id)
+                return;
 
             const Texture2D* tex = _renderer.get_texture(sprite.texture);
-            if (!tex) continue;
+            if (!tex) return;
 
             ::Color tint = to_raylib_color(sprite.tint);
 
@@ -927,80 +929,65 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             // DrawTextureEx has no origin param (it always pivots on pos), so
             // go through DrawTexturePro to honor sprite.origin as the
             // rotation/position pivot, scaled the same as the sprite itself.
-            Rectangle dest = { at->position.x, at->position.y, source.width * at->scale.x, source.height * at->scale.y };
-            Vector2 origin = { sprite.origin.x * at->scale.x, sprite.origin.y * at->scale.y };
+            Rectangle dest = { at.position.x, at.position.y, source.width * at.scale.x, source.height * at.scale.y };
+            Vector2 origin = { sprite.origin.x * at.scale.x, sprite.origin.y * at.scale.y };
 
-            DrawTexturePro(*tex, source, dest, origin, at->rotation, tint);
-        }
+            DrawTexturePro(*tex, source, dest, origin, at.rotation, tint);
+        };
 
         // --- Rects ---
-        for (auto [entity, rect] : sys_con.query<components2d::Rect>())
-        {
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
-            std::optional<Placement2D> const at = place(entity, *global);
-            if (!at) {
-                continue;
-            }
-
+        auto draw_rect = [&](ecs::entity entity, Placement2D const& at) {
+            components2d::Rect const& rect = *sys_con.get<components2d::Rect>(entity);
             // pos is the rect's center (like Circle, below) so rotation has a
             // sensible pivot — origin is the offset from rec.x/y to that pivot.
-            Rectangle rec = { at->position.x, at->position.y, rect.size.x * at->scale.x, rect.size.y * at->scale.y };
+            Rectangle rec = { at.position.x, at.position.y, rect.size.x * at.scale.x, rect.size.y * at.scale.y };
             Vector2 origin = { rec.width / 2.0f, rec.height / 2.0f };
 
-            DrawRectanglePro(rec, origin, at->rotation, to_raylib_color(rect.color));
-        }
+            DrawRectanglePro(rec, origin, at.rotation, to_raylib_color(rect.color));
+        };
 
         // --- Circles ---
-        for (auto [entity, circle] : sys_con.query<components2d::Circle>())
-        {
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
-            std::optional<Placement2D> const at = place(entity, *global);
-            if (!at) {
-                continue;
-            }
-
+        auto draw_circle = [&](ecs::entity entity, Placement2D const& at) {
+            components2d::Circle const& circle = *sys_con.get<components2d::Circle>(entity);
             // A circle stays a circle under non-uniform scale only by
             // averaging the two axes — no rotation either, it'd be invisible
             // on a plain fill.
-            DrawCircleV(at->position, circle.radius * (at->scale.x + at->scale.y) * 0.5f, to_raylib_color(circle.color));
-        }
+            DrawCircleV(at.position, circle.radius * (at.scale.x + at.scale.y) * 0.5f, to_raylib_color(circle.color));
+        };
 
         // --- Text --- (same placement rules as the Sprites/Rects/Circles
         // above: in the 2D world with a Camera2D, screen-space otherwise)
-        for (auto [entity, text] : sys_con.query<components2d::Text>())
-        {
-            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            if (!global) {
-                continue;
-            }
-            std::optional<Placement2D> const at = place(entity, *global);
-            if (!at) {
-                continue;
-            }
-
+        auto draw_text = [&](ecs::entity entity, Placement2D const& at) {
+            components2d::Text const& text = *sys_con.get<components2d::Text>(entity);
             // A handle struct (texture id + glyph table pointers) — cheap to copy.
             Font const* custom_font = _renderer.get_font(text.font);
             Font const font = custom_font ? *custom_font : GetFontDefault();
-            float const font_size = text.size * at->scale.y;
-            constexpr float kSpacing = 1.0f;
+            float const font_size = text.size * at.scale.y;
 
             // Alignment as DrawTextPro's origin (the point of the text that
             // lands on pos), so rotation pivots around that same point.
             Vector2 origin{ 0.0f, 0.0f };
             if (text.align != components2d::Text::Align::Left) {
-                float const width = MeasureTextEx(font, text.content.c_str(), font_size, kSpacing).x;
+                float const width = MeasureTextEx(font, text.content.c_str(), font_size, RaylibRenderer::kTextSpacing).x;
                 origin.x = text.align == components2d::Text::Align::Center ? width * 0.5f : width;
             }
 
             // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation.
-            DrawTextPro(font, text.content.c_str(), at->position, origin, at->rotation, font_size, kSpacing,
+            DrawTextPro(font, text.content.c_str(), at.position, origin, at.rotation, font_size, RaylibRenderer::kTextSpacing,
                 to_raylib_color(text.color));
+        };
+
+        for (Drawn2D const& drawn : _drawn_2d) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(drawn.entity);
+            std::optional<Placement2D> const at = global ? place(drawn.entity, *global) : std::nullopt;
+            if (!at)
+                continue;
+            switch (drawn.kind) {
+                case Drawn2D::Kind::Sprite: draw_sprite(drawn.entity, *at); break;
+                case Drawn2D::Kind::Rect: draw_rect(drawn.entity, *at); break;
+                case Drawn2D::Kind::Circle: draw_circle(drawn.entity, *at); break;
+                case Drawn2D::Kind::Text: draw_text(drawn.entity, *at); break;
+            }
         }
 
         // After Text too: with a Camera2D, text lives in that same 2D world.
@@ -1113,7 +1100,12 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // A Camera2D only drives a 2D world when no 3D camera took over.
     bool const world_2d = has_active_camera && !screen_view.active;
 #ifdef SOLYPENGINE_EDITOR_TOOLS
-    if (!hide_2d)
+    if (frame_2d && !hide_2d) {
+        BeginMode2D(::Camera2D{ .offset = { frame_2d->x, frame_2d->y }, .target = { 0.0f, 0.0f }, .rotation = 0.0f,
+            .zoom = frame_2d->z / static_cast<float>(std::max(GetScreenWidth(), 1)) });
+        draw_2d(0, nullptr, nullptr);
+        EndMode2D();
+    } else if (!hide_2d)
 #endif
         draw_2d(0, screen_view.active ? &screen_view : nullptr, world_2d ? &camera : nullptr);
 

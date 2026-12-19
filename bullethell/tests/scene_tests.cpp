@@ -6,6 +6,7 @@
 #include "Collision.hpp"
 #include "Enemy.hpp"
 #include "Health.hpp"
+#include "GameFlow.hpp"
 #include "LevelRules.hpp"
 #include "Prop.hpp"
 #include "Stats.hpp"
@@ -18,6 +19,8 @@
 #include "graphics/AssetStore.hpp"
 #include "graphics/components3d.hpp"
 #include "physics/Descriptions.hpp"
+#include "ui/Components.hpp"
+#include "ui/Descriptions.hpp"
 #include "scene/Scene.hpp"
 #include "systems/PhysicsSystem3D.hpp"
 #include <algorithm>
@@ -27,6 +30,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -50,6 +54,7 @@ void register_everything(ecs::registry& reg)
 {
     describe_native_components(reg);
     physics::describe_components(reg);
+    ui::describe_components(reg);
     // bullethell's, those of the headers above.
     ecs::detail::declarations().register_components(reg);
     reg.register_component<ecs::SceneObject>();
@@ -101,6 +106,23 @@ std::vector<std::string> scene_files()
     return files;
 }
 
+// A screen: one box the size of the window, everything else in it.
+void test_screen(ecs::registry& reg, std::string const& file)
+{
+    auto& boxes = reg.get_components<ui::Box>();
+    std::size_t roots = 0;
+    for (std::size_t const index : reg.get_components<ecs::SceneObject>().used_indices()) {
+        CHECK(boxes.contains(index), "%s: an object without a Box", file.c_str());
+        roots += !reg.get_components<ecs::GlobalTransform>()[index]->_parent;
+    }
+    CHECK(roots == 1, "%s: %zu outermost boxes", file.c_str(), roots);
+    // All those GameFlowSystem knows.
+    std::set<std::string> const actions{ "play", "restart", "level", "resume", "main_menu", "quit", "host", "join", "connect",
+        "back", "leave" };
+    for (auto const& button : reg.get_components<ui::Button>())
+        CHECK(!button || actions.contains(button->action), "%s: no action %s", file.c_str(), button->action.c_str());
+}
+
 void test_loads(std::string const& file)
 {
     ecs::registry reg;
@@ -114,6 +136,11 @@ void test_loads(std::string const& file)
     for (auto const& problem : scene.instantiate(reg))
         CHECK(false, "%s: %s", file.c_str(), problem.c_str());
     CHECK(reg.alive_entity_count() == scene.object_count(), "%zu entities", reg.alive_entity_count());
+
+    if (bullethell::is_screen(std::filesystem::path(file).stem().string())) {
+        test_screen(reg, file);
+        return;
+    }
 
     // What the game's code looks for.
     CHECK(reg.get_components<bullethell::LevelRules>().used_indices().size() == 1, "not one LevelRules in %s", file.c_str());
@@ -156,7 +183,7 @@ void test_writes_back_the_same(std::string const& file)
 
 void test_scenes_load()
 {
-    CHECK(scene_files().size() >= 3, "%zu scenes", scene_files().size());
+    CHECK(scene_files().size() >= 11, "%zu scenes", scene_files().size());
     for (std::string const& file : scene_files())
         test_loads(file);
 }

@@ -9,6 +9,7 @@
 #include "graphics/CameraView.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
+#include "graphics/DrawOrder.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include <chrono>
@@ -35,6 +36,7 @@ class AsciiRenderSystem : public ecs::BaseSystem<
         components2d::Circle,
         components2d::Text,
         components2d::Visibility,
+        components2d::Layer,
         components2d::Camera2D,
         components2d::WorldAnchor,
         components2d::CanvasTarget,
@@ -86,6 +88,8 @@ private:
     std::vector<Sample> _samples;
     std::vector<glm::vec3> _colors;
     std::vector<Cell> _cells;
+    // This frame's 2D, in the order it is drawn.
+    std::vector<Drawn2D> _drawn_2d;
     // A model's posed vertices, reused from one entity to the next.
     std::vector<glm::vec3> _positions;
     std::vector<glm::vec3> _normals;

@@ -24,6 +24,7 @@
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/UiOverlay.hpp"
+#include "graphics/TextMetrics.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
@@ -218,6 +219,7 @@ void Core::register_native_components()
     _reg.register_component<components2d::SpriteAnimation>();
     _reg.register_component<components2d::Text>();
     _reg.register_component<components2d::Visibility>();
+    _reg.register_component<components2d::Layer>();
     _reg.register_component<components2d::Circle>();
     _reg.register_component<components2d::Rect>();
     _reg.register_component<components2d::Camera2D>();
@@ -249,6 +251,7 @@ void Core::register_native_resources()
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
     _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<renderer::CameraView>();
+    _reg.emplace_resource<renderer::TextMetrics>();
     _reg.emplace_resource<renderer::SceneOccluders>();
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     _reg.emplace_resource<renderer::UiOverlay>();
