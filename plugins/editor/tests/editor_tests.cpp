@@ -412,7 +412,7 @@ void test_scenes()
 
     // Open over again: other entities, the same object selected.
     auto& scenes = *w.reg.resource<scenes::Scenes>().operator->().operator->();
-    auto const only_crate = [&] { return ecs::entity(w.reg.get_components<components3d::Cuboid>().used_indices().at(0)); };
+    auto const only_crate = [&] { return w.reg.entity_from_index(w.reg.get_components<components3d::Cuboid>().used_indices().at(0)); };
     w.place({ 900.0f, 0.0f, 0.0f });
     scenes.open("level");
     scenes.apply(w.reg);

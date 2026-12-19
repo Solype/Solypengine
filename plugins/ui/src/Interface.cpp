@@ -26,12 +26,6 @@ T *find(ecs::registry& reg, ecs::entity entity)
     return all.contains(entity) ? &*all[entity] : nullptr;
 }
 
-std::uint32_t scene_of(ecs::registry& reg, ecs::entity entity)
-{
-    auto const *object = find<ecs::SceneObject>(reg, entity);
-    return object ? object->scene : 0;
-}
-
 // In UTF-8.
 void append(std::string& text, char32_t c)
 {
@@ -110,7 +104,7 @@ private:
     void complete()
     {
         for (std::size_t const id : std::vector(_reg.get_components<Box>().used_indices())) {
-            ecs::entity const entity(id);
+            ecs::entity const entity = _reg.entity_from_index(id);
             if (!find<ecs::Transform>(_reg, entity))
                 _reg.emplace_component<ecs::Transform>(entity);
             if (!find<ecs::GlobalTransform>(_reg, entity))
@@ -127,7 +121,7 @@ private:
         auto const values = _reg.resource<Values>();
         auto const metrics = _reg.resource<renderer::TextMetrics>();
         for (std::size_t const id : _reg.get_components<Box>().used_indices()) {
-            ecs::entity const entity(id);
+            ecs::entity const entity = _reg.entity_from_index(id);
             Node node{ entity, find<Box>(_reg, entity), find<Stack>(_reg, entity), find<components2d::Text>(_reg, entity) };
             if (auto const *bar = find<Bar>(_reg, entity); bar && values->has(bar->value))
                 node.ratio = static_cast<float>(std::clamp(values->number(bar->value), 0.0, 1.0));
@@ -274,6 +268,8 @@ private:
             transform.set_local_position(local);
         global.matrix = glm::mat4(1.0f);
         global.matrix[3] = glm::vec4(node.point, 0.0f, 1.0f);
+        // There at once: no blend from where it was (render interpolation).
+        global.previous = global.matrix;
     }
 
     ecs::registry& _reg;
@@ -295,7 +291,7 @@ void Interface::layout(ecs::registry& reg, glm::vec2 window)
     for (std::size_t const id : reg.get_components<Field>().used_indices())
         if (texts.contains(id)) {
             Field const& field = *reg.get_components<Field>()[id];
-            texts[id]->content = field.prefix + values->text(field.value) + (typed == ecs::entity(id) ? "_" : "");
+            texts[id]->content = field.prefix + values->text(field.value) + (typed == reg.entity_from_index(id) ? "_" : "");
         }
 
     Layout const layout(reg, window);
@@ -315,12 +311,12 @@ void Interface::layout(ecs::registry& reg, glm::vec2 window)
             front = node.root_layer;
         }
         if (node.root_layer == front)
-            _targets.push_back({ node.entity, scene_of(reg, node.entity), is_field, node.box->rect_position,
+            _targets.push_back({ node.entity, is_field, node.box->rect_position,
                 node.box->rect_size, node.layer });
     }
     std::ranges::stable_sort(_targets, {}, [](Target const& target) { return std::tuple(target.position.y, target.position.x); });
     for (std::size_t i = 0; before && i < _targets.size(); ++i)
-        if (_targets[i].entity == before->entity && _targets[i].scene == before->scene)
+        if (_targets[i].entity == before->entity)
             _selected = i;
     if (!_selected && !_targets.empty())
         _selected = 0;
@@ -328,8 +324,8 @@ void Interface::layout(ecs::registry& reg, glm::vec2 window)
     auto const current = selected();
     for (std::size_t const id : reg.get_components<Button>().used_indices()) {
         Button const& button = *reg.get_components<Button>()[id];
-        renderer::Color const color = current == ecs::entity(id) ? button.selected_color : button.color;
-        if (auto *rect = find<components2d::Rect>(reg, ecs::entity(id)))
+        renderer::Color const color = current == reg.entity_from_index(id) ? button.selected_color : button.color;
+        if (auto *rect = find<components2d::Rect>(reg, reg.entity_from_index(id)))
             rect->color = color;
         else if (texts.contains(id))
             texts[id]->color = color;
@@ -338,7 +334,7 @@ void Interface::layout(ecs::registry& reg, glm::vec2 window)
         Bar const& bar = *reg.get_components<Bar>()[id];
         float const ratio = values->has(bar.value) ? static_cast<float>(std::clamp(values->number(bar.value), 0.0, 1.0)) : 1.0f;
         glm::vec4 const color = glm::mix(bar.empty_color.value(), bar.full_color.value(), ratio);
-        if (auto *rect = find<components2d::Rect>(reg, ecs::entity(id)))
+        if (auto *rect = find<components2d::Rect>(reg, reg.entity_from_index(id)))
             rect->color = renderer::Color(color.r, color.g, color.b, color.a);
     }
 }
@@ -368,7 +364,7 @@ void Interface::input(ecs::registry& reg)
     // Scenes may have come and gone since layout().
     std::size_t const before = _targets.size();
     std::erase_if(_targets, [&](Target const& target) {
-        return !reg.is_entity_valid(target.entity) || scene_of(reg, target.entity) != target.scene
+        return !reg.is_entity_valid(target.entity)
             || !(target.is_field ? find<Field>(reg, target.entity) != nullptr : find<Button>(reg, target.entity) != nullptr);
     });
     if (_targets.size() != before)

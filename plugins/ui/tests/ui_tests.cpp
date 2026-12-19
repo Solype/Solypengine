@@ -298,7 +298,7 @@ void test_scene_change()
     ecs::entity const other = w.button("other");
     w.get<ui::Box>(other).offset.y = 100.0f;
     w.reg.emplace_component<ecs::SceneObject>(other, 2u, 1u);
-    CHECK(other == b, "the number isn't reused: this proves nothing");
+    CHECK(static_cast<std::size_t>(other) == static_cast<std::size_t>(b), "the number isn't reused: this proves nothing");
     w.press(KeyCode::Enter);
     CHECK(w.taken() != "other ", "taken for the one before");
     CHECK(w.interface.selected() != other, "selected from the start");

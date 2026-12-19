@@ -164,7 +164,7 @@ void Scenes::delete_entities(ecs::registry& reg, std::function<bool(ecs::entity)
     std::vector<bool> gone(limit, false);
     std::vector<ecs::entity> staying;
     for (std::size_t id = 0; id < limit; ++id) {
-        ecs::entity const entity(id);
+        ecs::entity const entity = reg.entity_from_index(id);
         if (!reg.is_entity_valid(entity))
             continue;
         // Itself, then its parents: no more than there are entities, they may
@@ -183,7 +183,7 @@ void Scenes::delete_entities(ecs::registry& reg, std::function<bool(ecs::entity)
     }
     for (std::size_t id = 0; id < limit; ++id)
         if (gone[id])
-            reg.delete_entity(ecs::entity(id));
+            reg.delete_entity(reg.entity_from_index(id));
     ++_changes;
 
     // Numbers are given again: nobody may point to one that is gone.

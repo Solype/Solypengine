@@ -92,6 +92,20 @@ void check_layout(std::uint32_t seed)
             CHECK(blocked_by_dungeon(layout, middle, 10.0f) == !layout.is_floor(x, y), seed);
         }
     CHECK(!blocked_by_dungeon(layout, { 0.0f, 0.0f }, 10.0f), seed);
+
+    // Drawn by chunks: every wall once, each inside its chunk's bounds.
+    std::size_t boxes = 0;
+    for (components3d::CuboidChunk const& chunk : dungeon_wall_chunks(layout, 40.0f, renderer::Color::White)) {
+        CHECK(!chunk.boxes().empty(), seed);
+        boxes += chunk.boxes().size();
+        for (components3d::CuboidChunk::Box const& box : chunk.boxes()) {
+            glm::vec3 const half { box.size.x * 0.5f, box.size.z * 0.5f, 0.0f };
+            CHECK(glm::all(glm::greaterThanEqual(box.position - half, chunk.low() - 1e-3f)), seed);
+            CHECK(glm::all(glm::lessThanEqual(box.position + half + glm::vec3(0.0f, 0.0f, box.size.y),
+                chunk.high() + 1e-3f)), seed);
+        }
+    }
+    CHECK(boxes == layout.walls.size(), seed);
 }
 
 }
@@ -113,6 +127,9 @@ int main(int argc, char** argv)
     std::uint32_t const sum = checksum(generate_dungeon(1));
     std::printf("seed 1: %zu walls, checksum 0x%08X\n", generate_dungeon(1).walls.size(), sum);
     CHECK(sum == 0xE0EB1DCEu, 1u);
+    std::size_t const chunks = dungeon_wall_chunks(generate_dungeon(1), 40.0f, renderer::Color::White).size();
+    std::printf("seed 1: %zu wall chunks\n", chunks);
+    CHECK(chunks > 1, 1u);
 
     std::printf("%d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;

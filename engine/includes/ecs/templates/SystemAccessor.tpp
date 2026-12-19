@@ -38,6 +38,12 @@ bool ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resource
 }
 
 template <typename... Components, typename... Resources, typename... Events>
+ecs::entity ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>>::entity_from_index(std::size_t index)
+{
+    return _context.entity_from_index(index);
+}
+
+template <typename... Components, typename... Resources, typename... Events>
 std::size_t ecs::SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>>::entity_count()
 {
     return _context.entity_count();

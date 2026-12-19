@@ -77,7 +77,7 @@ void EntityList::read_tree(ecs::registry& reg)
 
     auto& globals = reg.get_components<ecs::GlobalTransform>();
     for (std::size_t id = 0; id < limit; ++id) {
-        ecs::entity const entity(id);
+        ecs::entity const entity = reg.entity_from_index(id);
         if (!reg.is_entity_valid(entity))
             continue;
         auto const parent = globals.contains(id) ? globals[id]->_parent : std::nullopt;
@@ -100,7 +100,7 @@ void EntityList::push_rows(ecs::entity entity, int depth)
 void EntityList::push_filtered_rows(ecs::registry& reg)
 {
     for (std::size_t id = 0; id < reg.entity_id_limit(); ++id) {
-        ecs::entity const entity(id);
+        ecs::entity const entity = reg.entity_from_index(id);
         if (!reg.is_entity_valid(entity))
             continue;
         // Any of its components, not only the ones its label shows.
@@ -154,7 +154,7 @@ void EntityList::drag_and_drop(ecs::registry& reg, std::optional<ecs::entity> ro
     if (!ImGui::BeginDragDropTarget())
         return;
     if (ImGuiPayload const *dragged = ImGui::GetDragDropPayload(); dragged && dragged->IsDataType(kPayload)) {
-        ecs::entity const entity(*static_cast<std::size_t const *>(dragged->Data));
+        ecs::entity const entity = reg.entity_from_index(*static_cast<std::size_t const *>(dragged->Data));
         auto const [info, parent] = parent_field(reg);
         if (char const *problem = info && row ? target_problem(reg, entity, *info, *parent, *row) : nullptr)
             ImGui::SetTooltip("%s", problem);

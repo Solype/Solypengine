@@ -72,7 +72,7 @@ std::optional<ecs::entity> named(ecs::registry& reg, std::string const& name)
     auto& names = reg.get_components<ecs::Name>();
     for (std::size_t const index : names.used_indices())
         if (names[index]->value == name)
-            return ecs::entity(index);
+            return reg.entity_from_index(index);
     return std::nullopt;
 }
 
@@ -174,10 +174,10 @@ void test_writes_back_the_same(std::string const& file)
     scene.instantiate(reg);
     for (std::size_t id = 0; id < reg.entity_id_limit(); ++id)
         for (auto const *info : reg.component_infos())
-            if (info->find(reg, ecs::entity(id)))
+            if (info->find(reg, reg.entity_from_index(id)))
                 for (auto const& field : info->fields)
                     if (field.set)
-                        scene.record_field(reg, ecs::entity(id), *info, field);
+                        scene.record_field(reg, reg.entity_from_index(id), *info, field);
     CHECK(scene.to_json() == text, "values change on their way through the components: %s", file.c_str());
 }
 
@@ -210,12 +210,12 @@ void test_two_scenes()
     auto& objects = reg.get_components<ecs::SceneObject>();
     std::size_t const in_second = objects.used_indices().back();
     CHECK(first.contains(reg, in_first) && !second.contains(reg, in_first), "in the wrong one");
-    CHECK(second.contains(reg, ecs::entity(in_second)) && !second.start_transform(*objects[in_first]), "taken for one another");
+    CHECK(second.contains(reg, reg.entity_from_index(in_second)) && !second.start_transform(*objects[in_first]), "taken for one another");
 
     set_position(reg, in_first, { 9.0f, 0.0f, 0.0f });
     first.record_component(reg, in_first, info_of(reg, "ecs::Transform"));
     CHECK(first.modified() && !second.modified(), "both changed");
-    second.remove(reg, ecs::entity(in_second));
+    second.remove(reg, reg.entity_from_index(in_second));
     CHECK(first.contains(reg, in_first) && objects.contains(in_first), "taken out of both");
 }
 
@@ -260,7 +260,8 @@ void test_simulation_stays_out()
     // Another entity taking its id isn't part of the scene.
     reg.delete_entity(*box);
     ecs::entity const other = reg.create_entity(ecs::Transform{});
-    CHECK(other == *box, "id not reused: the check below proves nothing");
+    CHECK(std::size_t(other) == std::size_t(*box), "id not reused: the check below proves nothing");
+    CHECK(other != *box, "the new entity's handle equals the deleted one's");
     CHECK(!scene.contains(reg, other), "an entity got into the scene by its id");
     CHECK(scene.object_count() == 1, "deleting the entity changed the scene");
 }
@@ -423,7 +424,7 @@ void test_bodies_settle()
     for (std::size_t const index : bodies.used_indices()) {
         CHECK(!bodies[index]->asleep, "entity %zu starts asleep: it would hang in the air", index);
         if (!lifted && reg.get_components<bullethell::Prop>().contains(index))
-            lifted = ecs::entity(index);
+            lifted = reg.entity_from_index(index);
     }
     CHECK(lifted.has_value(), "nothing to lift");
     if (!lifted)

@@ -105,6 +105,7 @@ struct Game {
         reg.register_component<input::PlayerInput>();
         reg.register_component<input::InputBindings>();
         reg.register_component<components3d::NotOccluding>();
+        reg.register_component<components3d::CuboidChunk>();
         reg.register_component<ecs::SceneObject>();
         reg.emplace_resource<renderer::WindowInfo>(1280, 720, "test");
         reg.emplace_resource<renderer::Environment>();

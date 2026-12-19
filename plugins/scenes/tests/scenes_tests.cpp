@@ -94,7 +94,7 @@ struct World {
         auto& names = reg.get_components<ecs::Name>();
         for (std::size_t const index : names.used_indices())
             if (names[index]->value == name)
-                return ecs::entity(index);
+                return reg.entity_from_index(index);
         return std::nullopt;
     }
 

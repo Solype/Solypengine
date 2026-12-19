@@ -22,7 +22,7 @@ namespace bullethell {
 // up on them.
 SYSTEM(DungeonSystem,
     ecs::Components<DungeonPiece, PlayerAvatar, Enemy, net::Owner, ecs::Transform, ecs::GlobalTransform,
-        physics::RigidBody3D, physics::Collider3D, components3d::Cuboid, components3d::Text3D>,
+        physics::RigidBody3D, physics::Collider3D, components3d::CuboidChunk, components3d::Text3D>,
     ecs::Resources<ArenaControls, Dungeon>)
 {
     void execute(float dt, Accessor sys, ecs::Command& command) override;

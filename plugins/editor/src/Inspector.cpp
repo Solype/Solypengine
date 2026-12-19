@@ -128,7 +128,7 @@ void Inspector::select_entity(ecs::registry& reg, ecs::entity entity, ecs::Compo
         if (ImGui::Selectable("(none)", !current))
             chosen.emplace(std::nullopt);
         for (std::size_t id = 0; id < reg.entity_id_limit(); ++id) {
-            ecs::entity const candidate(id);
+            ecs::entity const candidate = reg.entity_from_index(id);
             if (target_problem(reg, entity, info, field, candidate))
                 continue;
             std::string const text = label(candidate);

@@ -226,6 +226,7 @@ void Core::register_native_components()
     _reg.register_component<components2d::WorldAnchor>();
     _reg.register_component<components2d::CanvasTarget>();
     _reg.register_component<components3d::Cuboid>();
+    _reg.register_component<components3d::CuboidChunk>();
     _reg.register_component<components3d::Sphere3D>();
     _reg.register_component<components3d::Camera>();
     _reg.register_component<components3d::MeshRenderer>();
@@ -651,6 +652,7 @@ void Core::run()
                 if (fixed_dt > 0.0f)
                     tick_dt = fixed_dt;
             }
+            ecs::capture_previous_placements(_reg.get_components<ecs::GlobalTransform>());
             _reg.run_tick(tick_dt * time_scale);
             end_tick(i == 0);
         }
@@ -660,7 +662,13 @@ void Core::run()
             time_scale = state->effective_time_scale();
         }
         _reg.run_update_systems(dt * time_scale);
+        // Drawn between the last two ticks (no fixed step: the last one).
+        if (!_headless)
+            ecs::apply_interpolated_placements(_reg.get_components<ecs::GlobalTransform>(),
+                fixed_dt > 0.0f ? accumulator / fixed_dt : 1.0f);
         _reg.run_graphics_systems(dt * time_scale);
+        if (!_headless)
+            ecs::restore_tick_placements(_reg.get_components<ecs::GlobalTransform>());
         run_between_frames();
         // No system running: plugins and the game can come and go.
         process_library_requests();

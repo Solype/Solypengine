@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ecs/Registry.hpp"
-#include <cstdint>
 #include <glm/glm.hpp>
 #include <optional>
 #include <vector>
@@ -24,9 +23,6 @@ private:
     // A Button or a Field of the screen in front.
     struct Target {
         ecs::entity entity;
-        // Entities' numbers are given again when a scene closes: with its
-        // scene's, it's the same one or it's gone.
-        std::uint32_t scene;
         bool is_field;
         glm::vec2 position;
         glm::vec2 size;

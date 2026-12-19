@@ -35,6 +35,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::WorldAnchor,
         components2d::CanvasTarget,
         components3d::Cuboid,
+        components3d::CuboidChunk,
         components3d::Sphere3D,
         components3d::Camera,
         components3d::MeshRenderer,
