@@ -76,7 +76,7 @@ private:
     bool any_modified() const;
     void draw_dock_space();
     // The top left corner of what the panels leave free.
-    glm::vec2 viewport_corner() const;
+    glm::vec4 viewport_room() const;
 
     ecs::registry& _reg;
     bool const _standalone;

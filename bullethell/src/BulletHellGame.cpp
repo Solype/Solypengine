@@ -24,6 +24,7 @@
 #include "net/Network.hpp"
 #include "net/Replication.hpp"
 #include "scenes/Scenes.hpp"
+#include "ui/Values.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
 #include <algorithm>
@@ -80,6 +81,9 @@ void reset_player(ecs::registry &reg, bullethell::World const& world)
 // its LevelRules say, and a run starts.
 void scene_opened(ecs::registry &reg, std::string const& name)
 {
+    // A screen over the one that is open.
+    if (name != reg.resource<scenes::Scenes>()->current())
+        return;
     auto &world = *reg.resource<bullethell::World>().operator->().operator->();
     bullethell::LevelRules rules;
     auto &all_rules = reg.get_components<bullethell::LevelRules>();
@@ -112,10 +116,10 @@ void scene_opened(ecs::registry &reg, std::string const& name)
     if (!world.client)
         *reg.resource<bullethell::Stats>().operator->().operator->() = {};
     auto flow = reg.resource<bullethell::GameFlow>();
+    flow->screens.clear();
     if (flow->next_phase) {
         flow->phase = *flow->next_phase;
         flow->next_phase.reset();
-        flow->selected = 0;
     }
 }
 }
@@ -151,15 +155,11 @@ void BulletHellGame::on_init(ecs::registry& reg)
     // a dedicated server's would be an invisible obstacle for the others.
     bool const local_body = mode == net::Mode::Offline || (mode == net::Mode::Server && !headless);
 
-    float screen_width = 1280.0f;
-    float screen_height = 720.0f;
     if (auto window_info = reg.resource<renderer::WindowInfo>(); window_info.is_valid()) {
         // Escape is the pause key here, not "close the window".
         window_info->close_on_escape = false;
         // Night sky, so the lit floor reads against it.
         window_info->clear_color = kSky;
-        screen_width = static_cast<float>(window_info->width);
-        screen_height = static_cast<float>(window_info->height);
     }
 
     ecs::entity player = reg.create_entity();
@@ -283,6 +283,10 @@ void BulletHellGame::on_init(ecs::registry& reg)
         environment->shininess = 24.f;
     }
 
+    // Typed on the Join screen, and kept when the game is reloaded.
+    if (auto values = reg.resource<ui::Values>(); values.is_valid() && !values->has("address"))
+        values->set("address", "127.0.0.1");
+
     reg.emplace_resource<bullethell::ArenaControls>();
     reg.emplace_resource<bullethell::DayLight>();
     reg.emplace_resource<bullethell::Dungeon>();
@@ -294,8 +298,6 @@ void BulletHellGame::on_init(ecs::registry& reg)
         .client = client,
         .robot_model = robot_model,
         .dissolve_shader = dissolve_shader,
-        .hud = bullethell::create_hud(reg, screen_width, screen_height),
-        .debug_text = bullethell::create_debug_text(reg, screen_width),
         .scene = {},
         .diegetic = std::nullopt,
         .terminal = std::nullopt,

@@ -10,6 +10,8 @@ namespace renderer {
 // Emplaced by Core before Startup systems run; RaylibInitWindowSystem
 // reads it to know what to pass to the backend's window creation call.
 struct WindowInfo {
+    // The size to open it with; then the one it has, kept up to date by the
+    // renderer when the window is resized.
     int width;
     int height;
     std::string title;
@@ -43,6 +45,10 @@ struct WindowInfo {
     // use Escape themselves (pause menu) turn it off. Applied once, at
     // window creation.
     bool close_on_escape = true;
+
+    // Whether the player can change the window's size. Applied once, at
+    // window creation.
+    bool resizable = true;
 
     // What each frame is cleared to before anything is drawn — the sky,
     // in a 3D scene.

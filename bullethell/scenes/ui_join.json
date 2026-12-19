@@ -1,0 +1,349 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Screen",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Percent",
+          "height": "Percent",
+          "size": [100.0, 100.0],
+          "layer": 100,
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0
+        },
+        "components2d::Rect": {
+          "color": [0.0, 0.0, 0.0, 0.65],
+          "size": [32.0, 32.0]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Title",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.14],
+          "pivot": [0.5, 0.0],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "REJOINDRE",
+          "size": 72.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Subtitle",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.14],
+          "pivot": [0.5, 0.0],
+          "offset": [0.0, 88.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Adresse du serveur",
+          "size": 26.0,
+          "color": [0.667, 0.667, 0.667, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 4,
+      "name": "Address field",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.45],
+          "pivot": [0.5, 1.0],
+          "offset": [0.0, -14.0],
+          "width": "Pixels",
+          "height": "Pixels",
+          "size": [620.0, 48.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "color": [0.1, 0.12, 0.18, 0.9],
+          "size": [32.0, 32.0]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "name": "Address",
+      "parent": 4,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.5],
+          "pivot": [0.5, 0.5],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "",
+          "size": 28.0,
+          "color": [1.0, 0.82, 0.24, 1.0],
+          "align": "Center",
+          "font": null
+        },
+        "ui::Field": {
+          "value": "address",
+          "action": "connect",
+          "max_length": 64,
+          "prefix": ""
+        }
+      }
+    },
+    {
+      "id": 6,
+      "name": "Buttons",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.45],
+          "pivot": [0.5, 0.0],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "ui::Stack": {
+          "direction": "Column",
+          "align": "Center",
+          "spacing": 10.0
+        }
+      }
+    },
+    {
+      "id": 7,
+      "name": "Button connect",
+      "parent": 6,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Pixels",
+          "height": "Pixels",
+          "size": [420.0, 48.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "size": [32.0, 32.0],
+          "color": [1.0, 1.0, 1.0, 1.0]
+        },
+        "ui::Button": {
+          "action": "connect",
+          "color": [0.1, 0.12, 0.18, 0.85],
+          "selected_color": [0.85, 0.6, 0.1, 0.95],
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": 8,
+      "name": "Se connecter",
+      "parent": 7,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.5],
+          "pivot": [0.5, 0.5],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Se connecter",
+          "size": 28.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 9,
+      "name": "Button back",
+      "parent": 6,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Pixels",
+          "height": "Pixels",
+          "size": [420.0, 48.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "size": [32.0, 32.0],
+          "color": [1.0, 1.0, 1.0, 1.0]
+        },
+        "ui::Button": {
+          "action": "back",
+          "color": [0.1, 0.12, 0.18, 0.85],
+          "selected_color": [0.85, 0.6, 0.1, 0.95],
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": 10,
+      "name": "Retour",
+      "parent": 9,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.5],
+          "pivot": [0.5, 0.5],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Retour",
+          "size": 28.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 11,
+      "name": "Keys",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 1.0],
+          "pivot": [0.5, 1.0],
+          "offset": [0.0, -36.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Tapez l'adresse (ex. 192.168.1.20 ou 192.168.1.20:27015)    Entrée : valider    Échap : retour",
+          "size": 20.0,
+          "color": [0.667, 0.667, 0.667, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    }
+  ]
+}

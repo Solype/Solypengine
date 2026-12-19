@@ -151,6 +151,7 @@ void EditorSystem::apply_mode()
         // Set again by the viewport, every frame while out of the game.
         overlay->camera.reset();
         overlay->hide_2d = false;
+        overlay->frame_2d.reset();
         overlay->hide_fog = false;
     }
     if (auto window = _reg.resource<renderer::WindowInfo>(); window.is_valid()) {
@@ -162,6 +163,7 @@ void EditorSystem::apply_mode()
     if (auto state = _reg.resource<ecs::EngineState>(); state.is_valid()) {
         state->frozen = _open && (_session == Session::None || _paused);
         state->frozen_steps = 0;
+        state->editing = _open && _session == Session::None;
     }
     if (_imgui)
         _imgui->release_input();
@@ -526,11 +528,12 @@ void EditorSystem::draw_dock_space()
     ImGui::DockSpaceOverViewport(dock_space, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
 }
 
-glm::vec2 EditorSystem::viewport_corner() const
+glm::vec4 EditorSystem::viewport_room() const
 {
     ImGuiDockNode const *center = ImGui::DockBuilderGetCentralNode(ImGui::GetID(kDockSpace));
     ImVec2 const corner = center ? center->Pos : ImGui::GetMainViewport()->WorkPos;
-    return { corner.x, corner.y };
+    ImVec2 const size = center ? center->Size : ImGui::GetMainViewport()->WorkSize;
+    return { corner.x, corner.y, size.x, size.y };
 }
 
 void EditorSystem::execute(float, Accessor, ecs::Command& command)
@@ -588,7 +591,7 @@ void EditorSystem::execute(float, Accessor, ecs::Command& command)
         _inspector.draw(_reg, _selected);
     }
     if (!_possessed) {
-        _viewport.draw(_reg, overlay, _selected, viewport_corner(), dt);
+        _viewport.draw(_reg, overlay, _selected, viewport_room(), dt);
         // Flying, the mouse turns the camera past the screen's edges.
         if (window.is_valid())
             window->cursor_override = _viewport.looking() ? CursorMode::Locked : CursorMode::Visible;

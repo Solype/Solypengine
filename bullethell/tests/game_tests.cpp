@@ -28,6 +28,7 @@
 #include "graphics/CameraView.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/Picking.hpp"
+#include "graphics/TextMetrics.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputBindings.hpp"
@@ -35,6 +36,10 @@
 #include "input/PlayerInput.hpp"
 #include "scenes/Scenes.hpp"
 #include "systems/TransformSystem.hpp"
+#include "ui/Components.hpp"
+#include "ui/Interface.hpp"
+#include "ui/Values.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -105,6 +110,7 @@ struct Game {
         reg.emplace_resource<renderer::Environment>();
         reg.emplace_resource<renderer::CameraView>();
         reg.emplace_resource<renderer::SceneOccluders>();
+        reg.emplace_resource<renderer::TextMetrics>();
         reg.emplace_resource<input::ButtonInput<KeyCode>>();
         reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
         reg.emplace_resource<assets::AssetStore>();
@@ -150,6 +156,7 @@ struct Game {
     {
         constexpr float kTick = 1.0f / 60.0f;
         for (int i = 0; i < count; ++i) {
+            reg.run_input_systems(kTick);
             reg.run_tick(kTick * state->effective_time_scale());
             keys().clear();
             reg.run_update_systems(kTick);
@@ -168,21 +175,41 @@ struct Game {
     void tap(KeyCode key)
     {
         keys().press(key);
+        reg.event<input::KeyEvent>()->send({ key, true });
         frame();
         keys().release(key);
         frame(2);
     }
-    // Down to an entry of the menu shown, the first one selected.
-    void choose(bullethell::MenuAction action)
+    // Down to the button of the screen shown that does `action`, and Enter.
+    void choose(std::string const& action)
     {
-        for (auto const& entry : bullethell::menu_entries(flow().phase, false)) {
-            if (entry.action == action) {
+        auto& buttons = reg.get_components<ui::Button>();
+        for (std::size_t i = 0; i <= buttons.used_indices().size(); ++i) {
+            auto const selected = resource<ui::Interface>().selected();
+            if (selected && buttons.contains(*selected) && buttons[*selected]->action == action) {
                 tap(KeyCode::Enter);
                 return;
             }
             tap(KeyCode::Down);
         }
-        CHECK(false, "no such entry in this menu");
+        CHECK(false, "no button for %s", action.c_str());
+    }
+    // The only screens there are.
+    bool shows(std::vector<std::string> const& screens)
+    {
+        auto& scenes = resource<scenes::Scenes>();
+        return std::ranges::all_of(scenes.names(), [&](std::string const& name) {
+            return !bullethell::is_screen(name) || scenes.is_open(name) == (std::ranges::find(screens, name) != screens.end());
+        });
+    }
+    // Whether a text shown is exactly that.
+    bool reads(std::string const& content)
+    {
+        auto& texts = reg.get_components<components2d::Text>();
+        auto& visible = reg.get_components<components2d::Visibility>();
+        return std::ranges::any_of(texts.used_indices(), [&](std::size_t id) {
+            return texts[id]->content == content && visible.contains(id) && visible[id]->visible;
+        });
     }
 
     template<typename T>
@@ -215,13 +242,31 @@ void test_play(Paths const& paths)
     CHECK(!g.world().terminal && !g.world().diegetic && g.count<bullethell::DungeonPiece>() == 0, "the arena's things in the menu");
     CHECK(std::abs(g.player<ecs::Transform>().get_local_position().z) < 1.0f, "the player falls");
     std::size_t const in_menu = g.reg.alive_entity_count();
+    CHECK(g.shows({ "ui_menu" }) && g.reads("Niveau : arena") && g.reads("Une démo Solypengine"), "not the main menu");
 
-    g.choose(bullethell::MenuAction::Play);
+    // Typing an address, and back.
+    g.choose("join");
+    CHECK(g.flow().phase == Phase::Join && g.shows({ "ui_join" }), "not the join screen");
+    g.reg.event<input::TextEvent>()->send({ U'7' });
+    g.tap(KeyCode::S);
+    CHECK(g.reads("127.0.0.17_"), "not typed");
+    g.tap(KeyCode::Escape);
+    CHECK(g.flow().phase == Phase::Menu && g.shows({ "ui_menu" }), "not back");
+
+    g.choose("play");
     CHECK(g.scene() == bullethell::kFirstLevel && g.flow().phase == Phase::Playing, "on %s", g.scene().c_str());
     g.frame(2);
     CHECK(g.world().terminal && g.world().diegetic && g.count<bullethell::DungeonPiece>() > 10, "not the whole arena");
     glm::vec3 const crate = g.place_of("Crate 5");
     std::size_t const in_arena = g.reg.alive_entity_count();
+
+    CHECK(g.shows({ "ui_hud" }) && g.reads("PV"), "no HUD");
+    g.tap(KeyCode::F3);
+    g.frame(2);
+    CHECK(g.shows({ "ui_hud", "ui_debug" }), "no debug overlay");
+    g.tap(KeyCode::F3);
+    g.frame(2);
+    CHECK(g.shows({ "ui_hud" }), "the debug overlay stays");
 
     // A run goes on: robots, a hit taken, a crate shoved, elsewhere.
     g.resource<bullethell::ArenaControls>().auto_spawn = true;
@@ -239,8 +284,12 @@ void test_play(Paths const& paths)
 
     g.tap(KeyCode::Escape);
     CHECK(g.flow().phase == Phase::Paused && g.state->effective_time_scale() == 0.0f, "not paused");
+    CHECK(g.shows({ "ui_pause" }), "not the pause screen");
+    g.choose("resume");
+    CHECK(g.flow().phase == Phase::Playing && g.shows({ "ui_hud" }) && !g.resource<ui::Interface>().selected(), "not resumed");
+    g.tap(KeyCode::Escape);
     g.resource<bullethell::ArenaControls>().auto_spawn = false;
-    g.choose(bullethell::MenuAction::Restart);
+    g.choose("restart");
     g.frame();
     CHECK(g.scene() == bullethell::kFirstLevel && g.flow().phase == Phase::Playing, "not started again");
     CHECK(g.count<bullethell::Enemy>() == 0 && g.count<bullethell::EnemyBullet>() == 0, "the last run's robots");
@@ -252,24 +301,25 @@ void test_play(Paths const& paths)
     CHECK(g.reg.alive_entity_count() == in_arena, "%zu entities, %zu at first", g.reg.alive_entity_count(), in_arena);
 
     g.tap(KeyCode::Escape);
-    g.choose(bullethell::MenuAction::MainMenu);
+    g.choose("main_menu");
     CHECK(g.scene() == bullethell::kMenuScene && g.flow().phase == Phase::Menu, "not back to the menu");
     CHECK(g.reg.alive_entity_count() == in_menu, "%zu entities, %zu at first", g.reg.alive_entity_count(), in_menu);
 
     // Every level, whatever scenes there are.
     for (std::string const& name : g.resource<scenes::Scenes>().names()) {
-        if (name == bullethell::kMenuScene)
+        if (!bullethell::is_level(name))
             continue;
-        g.choose(bullethell::MenuAction::Level);
+        g.choose("level");
         std::string const level = g.flow().level;
-        g.flow().selected = 0;
-        g.choose(bullethell::MenuAction::Play);
+        g.choose("play");
         CHECK(g.scene() == level && g.flow().phase == Phase::Playing, "%s instead of %s", g.scene().c_str(), level.c_str());
         g.frame(300);
         CHECK(g.player<ecs::Transform>().get_local_position().z > -1.0f, "the player falls through %s", level.c_str());
         if (g.flow().phase == Phase::Playing)
             g.tap(KeyCode::Escape);
-        g.choose(bullethell::MenuAction::MainMenu);
+        else
+            CHECK(g.shows({ "ui_game_over" }), "no game over screen");
+        g.choose("main_menu");
         CHECK(g.scene() == bullethell::kMenuScene, "stuck in %s", level.c_str());
     }
     CHECK(g.flow().level == bullethell::kFirstLevel, "didn't go round: on %s", g.flow().level.c_str());
@@ -280,13 +330,26 @@ void test_play(Paths const& paths)
 void test_play_from_the_editor(Paths const& paths)
 {
     Game g(paths);
+    g.state->editing = true;
     g.resource<scenes::Scenes>().open("entrepot");
     g.frame(2);
+    CHECK(g.shows({}), "the game adds its screens to what is edited");
+    g.state->editing = false;
     g.state->start_level = true;
-    g.frame(2);
+    g.frame(3);
+    CHECK(g.shows({ "ui_hud" }), "no HUD");
     CHECK(g.scene() == "entrepot" && g.flow().phase == Phase::Playing && !g.state->start_level, "on %s", g.scene().c_str());
     g.frame(180);
     CHECK(g.count<bullethell::Enemy>() > 0, "its robots don't come by themselves");
+
+    // A screen edited: played from the main menu.
+    g.state->editing = true;
+    g.resource<scenes::Scenes>().open("ui_pause");
+    g.frame(2);
+    g.state->editing = false;
+    g.state->start_level = true;
+    g.frame(3);
+    CHECK(g.scene() == bullethell::kMenuScene && g.shows({ "ui_menu" }), "on %s", g.scene().c_str());
 }
 #endif
 

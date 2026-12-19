@@ -30,6 +30,8 @@ struct EditorPlugin : PluginInterface {
         // The game comes after: straight to its level.
         if (auto scenes = reg.resource<scenes::Scenes>(); standalone && scenes.is_valid())
             scenes->edit("");
+        if (standalone)
+            state->editing = true;
         reg.systems().add_system(std::make_unique<editor::EditorSystem>(reg, standalone));
     }
 };

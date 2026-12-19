@@ -247,6 +247,17 @@ void AsciiInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     float const pixels_per_col = width / static_cast<float>(std::max(_terminal.cols(), 1));
     float const pixels_per_row = height / static_cast<float>(std::max(_terminal.rows(), 1));
 
+    // One row per line whatever the font's size, as AsciiRenderSystem draws
+    // them, and the terminal may have been resized.
+    if (auto metrics = sys_con.resource<TextMetrics>(); metrics.is_valid())
+        metrics->measure = [pixels_per_col, pixels_per_row](components2d::Text const& text) {
+            components2d::Text unit = text;
+            unit.size = 1.0f;
+            glm::vec2 const characters = estimate_text(unit) * glm::vec2(2.0f, 1.0f);
+            return glm::vec2(characters.x * pixels_per_col,
+                std::max(text.size, pixels_per_row) + (characters.y - 1.0f) * pixels_per_row);
+        };
+
     Clock::time_point const now = Clock::now();
     float dx = 0.0f;
     float dy = 0.0f;

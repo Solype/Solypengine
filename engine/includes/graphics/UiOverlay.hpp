@@ -50,6 +50,10 @@ struct UiOverlay {
     std::optional<CameraView> camera;
     // Without the 2D drawn on the screen (HUD, menus, WorldAnchors).
     bool hide_2d = false;
+    // The screen's 2D drawn smaller, in this rectangle (x, y, width,
+    // height), while set: what is around it stays visible. Without the
+    // WorldAnchors, which belong to the full picture.
+    std::optional<glm::vec4> frame_2d;
     // Without the distance fog.
     bool hide_fog = false;
 

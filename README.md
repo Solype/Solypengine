@@ -41,7 +41,10 @@ rigid-body physics.
   sent per entity.
 - **2D rendering**: sprites, sprite animations, text, rects, circles. With a
   3D camera active, every 2D component becomes a screen-space overlay
-  (HUD and menus).
+  (HUD and menus). `components2d::Layer` says what is over what.
+- **Menus and HUD as scenes** (`plugins/ui`): boxes, stacks, buttons, texts
+  showing the game's values, put together in the editor. See "Screens"
+  below.
 - **Diegetic UI**: 2D pinned to 3D points, billboards and 3D text,
   render targets (cameras and 2D canvases drawn into textures shown on
   in-world screens), and mouse picking on those screens. See "Diegetic UI"
@@ -190,7 +193,8 @@ The suites run with no window and no plugin loading:
   Built with the ECS core sources.
 - `engine/tests/render_tests.cpp` covers the renderers' shared parts: the
   occluders' grid raycast against a plain walk on random scenes, the
-  cache that skips boxes that didn't move, and the camera frustum.
+  cache that skips boxes that didn't move, the camera frustum, and the order
+  the 2D is drawn in.
 
 - `bullethell/tests/scene_tests.cpp` covers the real scene files: each
   loads without a problem and writes back byte for byte, the simulation
@@ -201,6 +205,8 @@ The suites run with no window and no plugin loading:
   `build-release/`, not `./build.sh test`.
 - `plugins/scenes/tests` covers going from one scene to another: what is
   kept, what is deleted, errors, saving.
+- `plugins/ui/tests` covers the screens: where boxes go, the mouse, the
+  keyboard, typing, the values shown.
 - `bullethell/tests/dungeon_tests.cpp` covers the dungeon generator on
   2000 seeds: everything can be reached, the walls have no hole, and one
   seed's checksum is fixed, so that a compiler giving another dungeon is
@@ -266,6 +272,7 @@ plugins/      Plugins loaded before the game, one per subdirectory; their .so/.d
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
   scenes/       Opening, adding and leaving scenes, scenes::Persistent, tests/
+  ui/           Screens: ui::Box, Stack, Button, Label, Bar, Field, ui::Values, ui::Clicks, tests/
   network/      UDP transport, acks, channels, sessions, net::Network resource, replication, tests/
   editor/       The in-game editor (Dear ImGui)
   stats/, stats_report/  examples (one plugin depending on another)
@@ -348,6 +355,8 @@ Input for the simulation:
   `PlayerInputSystem` (Input category, after the renderer's) does the rest
   once per frame. Without bindings, something else fills `PlayerInput` —
   the network on a server, or a bot.
+- `WindowInfo::width` and `height` follow the window, which the player can
+  resize (`resizable`, on by default).
 - When `WindowInfo::cursor_mode` changes, the renderer drops mouse motion
   for two frames: locking the cursor recenters it, which would otherwise
   read as a big mouse movement.
@@ -480,6 +489,38 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 - Game shaders: `components3d::Material{shader, params}` with an
   `assets::ShaderAsset`. They can `#include "lighting.glsl"` (`solyShade`,
   `solyFog`, `solyShadow`) and engine uniforms are bound automatically.
+
+### Screens (`plugins/ui`)
+
+Menus and HUD, made of components: edited in the editor, saved as scenes,
+added over a level with `scenes->add("ui_pause")`.
+
+| Component | |
+|---|---|
+| `ui::Box` | A place: anchored in its parent's box or the window, sized in pixels, in % or as its content |
+| `ui::Stack` | Lines its children up, in a column or a row |
+| `ui::Button` | Clicked or chosen with the keyboard, sends its `action` |
+| `ui::Label` | Its `Text`, with values in it: `"Kills : {kills}"`, `{time:1}` for one decimal |
+| `ui::Bar` | As wide as a value says, from 0 to 1 |
+| `ui::Field` | A line typed by the player, into a value |
+
+What the game does, whatever the screens look like:
+
+```cpp
+values->set("kills", stats->kills);        // ui::Values
+for (auto const& click : clicks->take())   // ui::Clicks
+    if (click.action == "play")
+        scenes->open("arena");
+```
+
+- What is drawn is the usual `Rect`, `Text` or `Circle` on the same entity:
+  one thing per box. A button with a title is two entities, the text in the
+  rectangle. Their `Transform`, `Visibility`, `Layer` and size are the
+  plugin's to write, every frame, so a resized window is followed.
+- Only the screen in front (the outermost box's `layer`) gets the mouse and
+  the keyboard: arrows, W / S by position (Z / S on AZERTY), Enter.
+- The size of a text comes from `renderer::TextMetrics`, which each renderer
+  fills in.
 
 ### Diegetic UI
 
@@ -820,6 +861,11 @@ In the world, as in Unreal (keys by position: WASD is ZQSD on AZERTY):
   its size in Details. Moving something wakes the
   bodies up: what nothing holds falls once the simulation runs.
 - The free camera needs a game in 3D; a 2D one is shown as it is.
+- **The 2D** (menus, HUD) is shown whole, smaller, between the panels, when
+  the scene has some or with the toolbar's `HUD` button. Click an element to
+  select it, again for the one below; pull it to move it (its `ui::Box`
+  `offset`), Ctrl held: by steps of 10. What fills the screen is selected in
+  the Outliner.
 
 The panels:
 
@@ -852,7 +898,8 @@ How it fits:
   own `time_scale`. Ticks keep running with dt 0, so an edited `Transform`
   still shows.
 - Play sets `EngineState::start_level`, for the game to skip its menus
-  (bullethell: `GameFlowSystem`). Stop asks for a `ReloadGame`, after
+  (bullethell: `GameFlowSystem`). `EngineState::editing` is set while
+  editing: the game adds no screen of its own then. Stop asks for a `ReloadGame`, after
   `Scene::keep`; the `scenes` plugin takes them back with `Scene::resume`.
 - `registry::describe_component<T>()` lists a component's fields (see
   `ecs/ComponentInfo.hpp`); the engine's are in `NativeDescriptions.cpp`, a
@@ -867,7 +914,7 @@ How it fits:
   and captures one way, triangles and one texture the other. ImGui stays
   in the plugin, raylib in the renderer.
 - `UiOverlay::camera` replaces the game's camera on the screen while set;
-  `hide_2d` and `hide_fog` clear the view. The handles are ImGuizmo.
+  `hide_2d` and `hide_fog` clear the view, `frame_2d` is where the 2D goes. The handles are ImGuizmo.
 - `WindowInfo::cursor_override` frees the cursor whatever the game asks.
   Backends apply `effective_cursor_mode()`.
 
@@ -904,9 +951,10 @@ scenes->remove("pause_menu");
 - `ecs::SceneObject` marks the entities made from one: which scene, which
   object.
 - bullethell's are in `bullethell/scenes/`: `main_menu` (behind the menu),
-  `arena` and `entrepot`, the levels. Any other file there is one more level,
-  in the menu's "Niveau" entry. The player and the HUD are still made in
-  C++, and kept. What a level has besides its objects (the terminal, the
+  `arena` and `entrepot`, the levels, and the screens, `ui_*`. Any other file
+  there is one more level, in the menu's "Niveau" entry. A button's actions
+  are those of `GameFlowSystem::activate`, the values those `HudSystem` sets.
+  The player is still made in C++, and kept. What a level has besides its objects (the terminal, the
   dungeon, robots from the start) is its object with a `LevelRules`.
 - **Debug** and **editor** builds read and save these files themselves.
   **Release** reads the copies in `./games/scenes`, a **package** those built

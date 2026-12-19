@@ -762,9 +762,18 @@ void RaylibRenderer::unload_all()
     _models.clear();
 }
 
-void RaylibRenderer::init_window(int width, int height, const std::string& title) const
+glm::vec2 RaylibRenderer::measure_text(components2d::Text const& text) const
+{
+    Font const* custom_font = get_font(text.font);
+    Vector2 const size = MeasureTextEx(custom_font ? *custom_font : GetFontDefault(), text.content.c_str(), text.size, kTextSpacing);
+    return { size.x, size.y };
+}
+
+void RaylibRenderer::init_window(int width, int height, const std::string& title, bool resizable) const
 {
     read_embedded_assets();
+    if (resizable)
+        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(width, height, title.c_str());
     InitAudioDevice();
 

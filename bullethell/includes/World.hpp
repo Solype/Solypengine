@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Diegetic.hpp"
-#include "Hud.hpp"
 #include "Terminal.hpp"
 #include "ecs/Entity.hpp"
 #include "graphics/RenderId.hpp"
@@ -23,8 +22,6 @@ struct World {
     // drops: Robot.glb, and shaders/dissolve.fs.
     renderer::AssetId robot_model{ 0 };
     renderer::AssetId dissolve_shader{ 0 };
-    HudEntities hud;
-    ecs::entity debug_text;
     // The scene that is open, and what it has (LevelRules).
     std::string scene;
     std::optional<DiegeticEntities> diegetic;
