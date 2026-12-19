@@ -39,6 +39,10 @@ rigid-body physics.
   pose of their clips is uploaded once, at load, into a float texture the
   vertex shader reads each instance's bones from, so no bone matrices are
   sent per entity.
+- **Skeletons in the engine**: glTF models read without a renderer, poses
+  evaluated at every tick, on a dedicated server too: animation layers,
+  fades, bones turned by the game, weapons in hands, hitboxes on limbs. See
+  "Skeletons" below.
 - **2D rendering**: sprites, sprite animations, text, rects, circles. With a
   3D camera active, every 2D component becomes a screen-space overlay
   (HUD and menus). `components2d::Layer` says what is over what.
@@ -107,7 +111,7 @@ downloaded automatically by `FetchContent`, like nlohmann/json 3.11.3
 (scene files). The
 ASCII renderer also needs the wide ncurses headers (Fedora:
 `ncurses-devel`, Debian/Ubuntu: `libncurses-dev`); without them it is
-skipped with a message. It downloads cgltf 1.14 (glTF loading).
+skipped with a message.
 
 ```bash
 ./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
@@ -216,6 +220,11 @@ The suites run with no window and no plugin loading:
   cache that skips boxes that didn't move, the camera frustum, and the order
   the 2D is drawn in.
 
+- `engine/tests/audio_tests.cpp` covers what is heard, without a sound card:
+  distance, left and right, loops, entities that go, too many sounds.
+- `engine/tests/animation_tests.cpp` covers models and skeletons on the
+  robot: clips, fades, layers, turned bones, a weapon in a hand, damaged
+  files.
 - `bullethell/tests/scene_tests.cpp` covers the real scene files: each
   loads without a problem and writes back byte for byte, the simulation
   stays out of it, editing, two at once, filters, bad files.
@@ -278,7 +287,9 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
   includes/
     ecs/          registry, SparseArray, BaseSystem, SystemAccessor, Command, Event, Resource, scheduler
     components/   Transform, GlobalTransform, Audio...
-    systems/      Transform, PlayerInput, Sprite/SkeletalAnimation
+    systems/      Transform, PlayerInput, Sprite/SkeletalAnimation, Pose
+    audio/        SoundQueue, Mixer (what is heard, from where)
+    animation/    Model (glTF files), Pose (skeletons)
     graphics/     IRenderer, AssetStore, components3d, Color, WindowInfo, Environment
     input/        KeyCode, MouseButton, ButtonInput, InputEvents
     scene/        Scene (levels as JSON)
@@ -352,8 +363,18 @@ holds a placement `tick_alpha` of the way from that one to the last
 tick's (position and scale lerped, rotation slerped), put back right
 after. Motion is smooth at any frame rate, drawn one tick behind the
 simulation; Game and Update systems only ever see the ticks' own
-placements. Only what TransformSystem places, and what moved, is blended;
-a teleport is drawn crossing the gap for one frame.
+placements. Only what TransformSystem places, and what moved, is blended.
+Use `Transform::teleport` for a respawn: it is drawn there at once, with its
+children, instead of crossing what is in between, on network clients too.
+
+A player's view can't wait for the tick: `ecs::DrawnRotation`, set every
+frame by an `Update` system, is the rotation its entity is drawn with, and
+its children (camera, weapon) turn with it. bullethell's
+`CameraFollowSystem` sets it from the mouse: at 120 fps the aim follows
+every frame, the position stays blended between ticks. On a network client
+the two blends don't add up to a wrong place: the playback gives each tick
+its position (`net-interp`, about a tick and a quarter late), rendering
+blends between those ticks, one more tick late.
 
 Each phase flushes its deferred `Command`s when it ends, so what a tick
 creates is there for the next tick. Events are cleared by scope
@@ -481,6 +502,60 @@ To make something follow an entity, parent it rather than copying its
 `Transform` in a system: `TransformSystem` runs right after the physics, so
 a copy made later in the tick is only drawn one tick late — a visible jolt
 whenever the followed entity starts or stops.
+
+### Skeletons
+
+`SkeletalAnimation` alone is played by the renderer, from poses computed at
+load: the cheapest, right for crowds. Add `components3d::Pose`
+(`animation/Pose.hpp`) and the engine evaluates the skeleton itself, at
+every tick, renderer or not (`PoseSystem`, then drawn blended between
+ticks like everything else):
+
+```cpp
+reg.emplace_component<components3d::Pose>(soldier);
+reg.emplace_component<components3d::SkeletalAnimation>(soldier) = { .clip = run, .fade = 0.2f };
+// The arms reload while the legs run.
+reg.emplace_component<components3d::AnimationLayers>(soldier).layers = { { .clip = reload, .from_bone = "Torso" } };
+// Aiming up: the back bends, in the entity's axes.
+reg.emplace_component<components3d::BoneRotations>(soldier).turns = { { "Torso", pitch } };
+// The weapon is the soldier's child, in its hand.
+reg.emplace_component<ecs::GlobalTransform>(weapon)._parent = soldier;
+reg.emplace_component<components3d::AttachToBone>(weapon).bone = "Palm1.R";
+```
+
+- A clip changes over `SkeletalAnimation::fade` seconds (0: at once).
+- A child with a `Collider3D` and an `AttachToBone` is a hitbox that follows
+  its limb. `anim::bone_placement` gives a bone's place in the world.
+- Bones have the names of the file's nodes, empties included. A name that
+  doesn't exist is said once on stderr, and changes nothing.
+- The files are read by the engine (`animation/Model.hpp`, no library but
+  the JSON one): `.glb` and `.gltf`, the first skin; no Draco nor meshopt
+  compression, no sparse data, no morph targets; cubic keys are played as
+  straight lines. They are read at the first tick that needs them.
+- With raylib, an entity with a `Pose` is drawn on its own rather than
+  instanced.
+
+### Sound
+
+```cpp
+// From an entity, following it. Looping: an engine, a lamp humming.
+reg.emplace_component<audio::AudioSource>(drone) = { .sound = hum, .play_requested = true, .looping = true,
+    .playback = { .spatial = true, .min_distance = 30.0f, .max_distance = 400.0f } };
+// Once, from a place, as many as needed in a tick, from any system.
+sys.resource<audio::SoundQueue>()->play(shot, position, { .volume = 0.8f });
+// The ears.
+reg.emplace_component<audio::AudioListener>(player);
+```
+
+- Spatial sounds get quieter with distance and come from the left or the
+  right. Without an `AudioListener`, the camera on screen listens.
+- `Playback::occlusion` (0 to 1) muffles a sound behind a wall: the game
+  sets it, from a raycast for example.
+- Stereo only: ahead and behind sound the same. Use mono files.
+- At most 48 sounds at once, the faintest gives way; a loop out of reach
+  costs nothing.
+- `audio::Mixer` decides all that in the engine; a renderer only implements
+  `audio::Speaker`. The ASCII renderer and servers stay silent.
 
 ### Physics 3D
 
@@ -639,8 +714,8 @@ The keyboard and mouse are better there, see below.
 
 - **Image**: each cell is 2 x 4 samples (cells are about twice as tall as
   wide, so samples are square). Planes, Cuboids and Sphere3Ds are ray
-  cast, MeshRenderer models rasterized (CPU skinning, the clip and time of
-  their `SkeletalAnimation`, material base colors), then every sample is
+  cast, MeshRenderer models rasterized (CPU skinning, their `Pose` or the clip
+  and time of their `SkeletalAnimation`, material base colors), then every sample is
   lit like the raylib renderer (minus shadows).
 - **Characters**: for each cell, the character, text color and background
   color that reproduce its 8 samples best (least squares over each

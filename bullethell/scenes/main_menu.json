@@ -95,7 +95,8 @@
           "time": 0.0,
           "speed": 1.0,
           "looping": true,
-          "playing": true
+          "playing": true,
+          "fade": 0.0
         }
       }
     },
@@ -121,7 +122,8 @@
           "time": 0.0,
           "speed": 1.0,
           "looping": true,
-          "playing": true
+          "playing": true,
+          "fade": 0.0
         }
       }
     },
@@ -147,7 +149,8 @@
           "time": 0.0,
           "speed": 1.0,
           "looping": true,
-          "playing": true
+          "playing": true,
+          "fade": 0.0
         }
       }
     },

@@ -51,6 +51,7 @@ std::optional<PhysicsSystem3D::Attachment> PhysicsSystem3D::attachment_of(ecs::e
     auto &globals = sys_con.components<ecs::GlobalTransform>();
     auto &rigid_bodies = sys_con.components<physics::RigidBody3D>();
     auto &colliders = sys_con.components<physics::Collider3D>();
+    auto &attached = sys_con.components<components3d::AttachToBone>();
 
     // From the Transforms: this tick's GlobalTransforms aren't computed yet.
     Attachment attachment;
@@ -58,9 +59,11 @@ std::optional<PhysicsSystem3D::Attachment> PhysicsSystem3D::attachment_of(ecs::e
     while (attachment.depth <= static_cast<int>(globals.size())) {
         if (!globals.contains(entity) || !globals[entity]->_parent)
             break;
+        glm::mat4 const socket = attached.contains(entity) ? attached[entity]->socket : glm::mat4(1.0f);
         entity = *globals[entity]->_parent;
         if (!sys_con.is_entity_valid(entity) || !transforms.contains(entity))
             break;
+        attachment.parent = socket * attachment.parent;
         attachment.parent = transforms[entity]->get_local_matrix() * attachment.parent;
         ++attachment.depth;
         if (!attachment.carrier && rigid_bodies.contains(entity) && colliders.contains(entity)
