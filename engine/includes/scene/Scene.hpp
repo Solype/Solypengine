@@ -6,6 +6,7 @@
 #include "ecs/Registry.hpp"
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -14,28 +15,31 @@
 
 namespace ecs {
 
-// On the entities that are part of the Scene: which of its objects they
-// are. Put there by Scene, never by hand.
+// On the entities that are part of a Scene: which one (Scene::number), and
+// which of its objects they are. Put there by Scene, never by hand.
 struct SceneObject {
-    explicit SceneObject(std::uint32_t object) : id(object) {}
+    SceneObject(std::uint32_t scene_number, std::uint32_t object) : scene(scene_number), id(object) {}
+    std::uint32_t scene;
     std::uint32_t id;
 };
 
 #ifdef SOLYPENGINE_EDITOR_TOOLS
-// Resource: a scene left by a game being reloaded, for the new one to carry
-// on with (Scene::keep, Scene::resume). Apart from the Scene itself, which
-// goes with the game.
+// Resource: the unsaved scenes that were closed, by their path, for the
+// next ones to carry on with (Scene::keep, Scene::resume). Apart from the
+// scenes themselves: a game being reloaded may take them along.
 struct SceneDraft {
-    std::string path;
-    std::string text;
-    bool modified = false;
+    struct Draft {
+        std::string text;
+        bool modified = false;
+    };
+    std::map<std::string, Draft> drafts;
 };
 #endif
 
 // A level as data: objects, their components and fields, read from and
-// written to JSON through registry::describe_component's descriptions. A
-// game emplaces it as a resource, reads its file into it, then
-// instantiate()s it; the editor edits and saves whatever Scene it finds.
+// written to JSON through registry::describe_component's descriptions. Read
+// from its file, then instantiate()d: the scenes plugin (plugins/scenes) does
+// that, goes from one to the next, and is where the editor finds them.
 //
 // It holds how things *start*, apart from the entities made from it: what
 // the simulation does to them (a crate shoved away) never comes back
@@ -69,15 +73,13 @@ public:
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     // Where save() writes; empty: nowhere. The game's to set.
     std::string path;
-    // For the editor to show after a save, if there is more to know. The
-    // game's to set too.
-    std::string saved_note;
 #endif
 
     // Replaces everything with `text`'s objects (no entity is made). On
     // failure, says why in `error` and leaves the scene as it was.
     bool parse(std::string_view text, std::string& error);
-    // The same from a file.
+    // The same from a file, one built into the executable first
+    // (graphics/EmbeddedFiles.hpp).
     bool load(std::string const& file, std::string& error);
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     std::string to_json() const;
@@ -103,6 +105,9 @@ public:
     bool resume(registry& reg);
 #endif
 
+    // Tells this Scene's entities from another's (SceneObject::scene): never
+    // the same twice while the engine runs.
+    std::uint32_t number() const;
     std::size_t object_count() const;
 
     // Where `object` starts, for a game putting things back in place.

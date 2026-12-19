@@ -4,7 +4,8 @@
 #include "ecs/Registry.hpp"
 #include <array>
 
-// What TerminalSystem draws and is clicked on, created once by on_init.
+// What TerminalSystem draws and is clicked on, created when a scene that has
+// it opens.
 namespace bullethell {
 
 inline constexpr int kTerminalEntries = 5;

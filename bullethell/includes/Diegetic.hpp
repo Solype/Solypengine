@@ -7,7 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-// What DiegeticSystem animates, created once by on_init.
+// What DiegeticSystem animates, created when a scene that has it opens.
 namespace bullethell {
 
 struct DiegeticEntities {

@@ -5,11 +5,14 @@
 #include "Terminal.hpp"
 #include "ecs/Entity.hpp"
 #include "graphics/RenderId.hpp"
+#include <optional>
+#include <string>
 
 namespace bullethell {
 
-// Resource: what on_init made that systems need to find again. Never
-// changed after it.
+// Resource: what the game's code made that systems need to find again.
+// Never changed by them: on_init fills it, and `scene` and what comes after
+// is changed between frames, when a scene opens.
 struct World {
     // This machine's own.
     ecs::entity player;
@@ -22,8 +25,10 @@ struct World {
     renderer::AssetId dissolve_shader{ 0 };
     HudEntities hud;
     ecs::entity debug_text;
-    DiegeticEntities diegetic;
-    TerminalEntities terminal;
+    // The scene that is open, and what it has (LevelRules).
+    std::string scene;
+    std::optional<DiegeticEntities> diegetic;
+    std::optional<TerminalEntities> terminal;
 };
 
 }

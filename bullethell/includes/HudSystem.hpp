@@ -8,6 +8,7 @@
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
 #include "net/Network.hpp"
+#include "scenes/Scenes.hpp"
 
 // Everything drawn on screen that isn't the 3D world: the in-game HUD
 // (scores, health bar, controls reminder) and the menu/pause/game-over
@@ -20,7 +21,7 @@
 // for the current GameFlow phase.
 SYSTEM(HudSystem,
     ecs::Components<ecs::Transform, components2d::Text, components2d::Rect, components2d::Visibility, bullethell::Health>,
-    ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::Stats, net::Network>)
+    ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::Stats, net::Network, scenes::Scenes>)
 {
     static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;

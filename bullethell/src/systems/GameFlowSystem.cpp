@@ -1,80 +1,25 @@
 #include "GameFlowSystem.hpp"
 #include "CameraFollowSystem.hpp"
-#include "Controls.hpp"
 #include "ecs/Command.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <exception>
-#include <optional>
 #include <string>
+#include <vector>
 
 void GameFlowSystem::setup(ecs::SystemSetup& setup)
 {
     setup.after<CameraFollowSystem>();
 }
 
-void GameFlowSystem::reset_run(Accessor &sys_con, ecs::Command &command)
+void GameFlowSystem::go(Accessor &sys_con, std::string const& scene, bullethell::Phase phase)
 {
-    auto world = sys_con.resource<bullethell::World>();
-    if (!world.is_valid())
+    auto scenes = sys_con.resource<scenes::Scenes>();
+    auto flow = sys_con.resource<bullethell::GameFlow>();
+    if (!scenes.is_valid() || !flow.is_valid())
         return;
-    ecs::entity const player = world->player;
-
-    if (world->client) {
-        if (auto &player_input = sys_con.get<input::PlayerInput>(player)) {
-            player_input->axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
-            player_input->axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
-        }
-        return;
-    }
-
-    for (auto [entity, enemy] : sys_con.query<bullethell::Enemy>())
-        command.delete_entity(entity);
-    for (auto [entity, bullet] : sys_con.query<bullethell::PlayerBullet>())
-        command.delete_entity(entity);
-    for (auto [entity, bullet] : sys_con.query<bullethell::EnemyBullet>())
-        command.delete_entity(entity);
-
-    // Facing the start yaw: no rotation (see PlayerControlSystem's
-    // yaw-to-rotation mapping).
-    if (auto &transform = sys_con.get<ecs::Transform>(player)) {
-        transform->set_local_position({ 0.0f, 0.0f, 0.0f });
-        transform->set_local_rotation(Quat{ 1.0f, 0.0f, 0.0f, 0.0f });
-    }
-    if (auto &player_input = sys_con.get<input::PlayerInput>(player)) {
-        player_input->axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
-        player_input->axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
-    }
-    if (auto &body = sys_con.get<physics::RigidBody3D>(player))
-        body->linear_velocity = glm::vec3{0.0f};
-
-    auto scene = sys_con.resource<ecs::Scene>();
-    for (auto [entity, prop, object] : sys_con.query<bullethell::Prop, ecs::SceneObject>()) {
-        auto &transform = sys_con.get<ecs::Transform>(entity);
-        auto &body = sys_con.get<physics::RigidBody3D>(entity);
-        if (!transform || !body)
-            continue;
-        auto const start = scene.is_valid() ? scene->start_transform(object) : std::nullopt;
-        if (!start)
-            continue;
-        *transform = *start;
-        body->linear_velocity = glm::vec3{0.0f};
-        body->angular_velocity = glm::vec3{0.0f};
-        // Awake: what was placed in the air falls, the rest settles and
-        // goes to sleep by itself.
-        body->wake_up();
-    }
-
-    if (auto &health = sys_con.get<bullethell::Health>(player)) {
-        health->current = health->max;
-        health->invulnerable_timer = 0.0f;
-    }
-
-    auto stats = sys_con.resource<bullethell::Stats>();
-    if (stats.is_valid()) {
-        stats->survived_time = 0.0f;
-        stats->kills = 0;
-    }
+    scenes->open(scene);
+    flow->next_phase = phase;
 }
 
 bool GameFlowSystem::restart_network(Accessor &sys_con, net::Mode mode, std::string const& address)
@@ -102,24 +47,29 @@ bool GameFlowSystem::restart_network(Accessor &sys_con, net::Mode mode, std::str
     return true;
 }
 
-void GameFlowSystem::activate(Accessor &sys_con, ecs::Command &command, bullethell::MenuAction action)
+void GameFlowSystem::activate(Accessor &sys_con, bullethell::MenuAction action)
 {
     auto flow = sys_con.resource<bullethell::GameFlow>();
     switch (action) {
         case bullethell::MenuAction::Play:
         case bullethell::MenuAction::Restart:
-            reset_run(sys_con, command);
-            flow->phase = bullethell::Phase::Playing;
+            go(sys_con, flow->level, bullethell::Phase::Playing);
+            break;
+        case bullethell::MenuAction::Level:
+            // The next one.
+            if (auto scenes = sys_con.resource<scenes::Scenes>(); scenes.is_valid()) {
+                std::vector<std::string> levels = scenes->names();
+                std::erase(levels, bullethell::kMenuScene);
+                auto const next = std::ranges::upper_bound(levels, flow->level);
+                if (!levels.empty())
+                    flow->level = next == levels.end() ? levels.front() : *next;
+            }
             break;
         case bullethell::MenuAction::Resume:
             flow->phase = bullethell::Phase::Playing;
             break;
         case bullethell::MenuAction::MainMenu:
-            // Cleared so the menu's backdrop is an empty arena, not a
-            // frozen swarm.
-            reset_run(sys_con, command);
-            flow->phase = bullethell::Phase::Menu;
-            flow->selected = 0;
+            go(sys_con, bullethell::kMenuScene, bullethell::Phase::Menu);
             break;
         case bullethell::MenuAction::Quit:
             if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid())
@@ -144,7 +94,7 @@ void GameFlowSystem::activate(Accessor &sys_con, ecs::Command &command, bullethe
         }
         case bullethell::MenuAction::Back:
             flow->phase = bullethell::Phase::Menu;
-            flow->selected = 2;
+            flow->selected = 3;
             break;
         case bullethell::MenuAction::Leave:
             if (auto network = sys_con.resource<net::Network>(); network.is_valid())
@@ -154,7 +104,7 @@ void GameFlowSystem::activate(Accessor &sys_con, ecs::Command &command, bullethe
     }
 }
 
-void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
+void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &)
 {
     auto world = sys_con.resource<bullethell::World>();
     if (!world.is_valid())
@@ -187,11 +137,14 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
         return;
 
 #ifdef SOLYPENGINE_EDITOR_TOOLS
-    // Play, in the editor: the arena at once, not the main menu.
+    // Play, in the editor: the level being edited at once, not the main
+    // menu, unless that's what is being edited.
     if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid() && state->start_level) {
         state->start_level = false;
-        if (flow->phase == bullethell::Phase::Menu)
-            activate(sys_con, command, bullethell::MenuAction::Play);
+        if (flow->phase == bullethell::Phase::Menu && world->scene != bullethell::kMenuScene && !world->scene.empty()) {
+            flow->level = world->scene;
+            activate(sys_con, bullethell::MenuAction::Play);
+        }
     }
 #endif
 
@@ -212,7 +165,7 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
     } else if (phase == bullethell::Phase::Paused && keys->just_pressed(input::KeyCode::Escape)) {
         flow->phase = bullethell::Phase::Playing;
     } else if (phase == bullethell::Phase::Join && keys->just_pressed(input::KeyCode::Escape)) {
-        activate(sys_con, command, bullethell::MenuAction::Back);
+        activate(sys_con, bullethell::MenuAction::Back);
     } else {
         auto const entries = bullethell::menu_entries(phase, online);
         int const count = static_cast<int>(entries.size());
@@ -229,16 +182,16 @@ void GameFlowSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
             flow->selected = selected;
 
             if (clicked >= 0 && clicked < count)
-                activate(sys_con, command, entries[clicked].action);
+                activate(sys_con, entries[clicked].action);
             else if (keys->just_pressed(input::KeyCode::Enter) || keys->just_pressed(input::KeyCode::KpEnter))
-                activate(sys_con, command, entries[selected].action);
+                activate(sys_con, entries[selected].action);
         }
     }
 
     bool const playing = flow->phase == bullethell::Phase::Playing;
 
     if (auto state = sys_con.resource<ecs::EngineState>(); state.is_valid())
-        state->time_scale = playing || flow->online ? 1.0f : 0.0f;
+        state->time_scale = playing || flow->online || world->scene == bullethell::kMenuScene ? 1.0f : 0.0f;
 
     if (auto &bindings = sys_con.get<input::InputBindings>(world->player))
         bindings->enabled = playing;

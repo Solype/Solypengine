@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -13,14 +14,14 @@ namespace bullethell {
 // screen where the server's address is typed.
 enum class Phase { Menu, Playing, Paused, GameOver, Join };
 
-enum class MenuAction { Play, Resume, Restart, MainMenu, Quit, Host, Join, Connect, Back, Leave };
+enum class MenuAction { Play, Level, Resume, Restart, MainMenu, Quit, Host, Join, Connect, Back, Leave };
 
 struct MenuEntry {
     char const *label;
     MenuAction action;
 };
 
-inline constexpr std::size_t kMaxMenuEntries = 4;
+inline constexpr std::size_t kMaxMenuEntries = 5;
 
 // The entries of each phase's menu, top to bottom — empty while Playing.
 // `online`: in a network session (pausing offers to leave it instead of
@@ -28,8 +29,10 @@ inline constexpr std::size_t kMaxMenuEntries = 4;
 // HudSystem (what's drawn), so the two can't drift apart.
 inline std::span<MenuEntry const> menu_entries(Phase phase, bool online)
 {
-    static constexpr std::array<MenuEntry, 4> kMenu{{
+    static constexpr std::array<MenuEntry, 5> kMenu{{
         { "Jouer", MenuAction::Play },
+        // HudSystem adds its name.
+        { "Niveau : ", MenuAction::Level },
         { "Héberger une partie", MenuAction::Host },
         { "Rejoindre une partie", MenuAction::Join },
         { "Quitter", MenuAction::Quit },
@@ -71,8 +74,14 @@ inline constexpr float kMenuEntryHeight = 36.0f;
 inline constexpr float kMenuEntrySpacing = 56.0f;
 inline float menu_entry_top(std::size_t index, float screen_height)
 {
-    return screen_height * 0.58f + static_cast<float>(index) * kMenuEntrySpacing;
+    return screen_height * 0.5f + static_cast<float>(index) * kMenuEntrySpacing;
 }
+
+// The scenes (bullethell/scenes/, one file each) with a part in the code:
+// the menu's backdrop, and the level to begin with, the only one online.
+// Any other one is a level the main menu offers.
+inline constexpr char const *kMenuScene = "main_menu";
+inline constexpr char const *kFirstLevel = "arena";
 
 // Resource. `selected` indexes menu_entries(phase, online).
 struct GameFlow {
@@ -81,6 +90,11 @@ struct GameFlow {
     // An entry clicked with the mouse (MenuPointerSystem), carried out by
     // GameFlowSystem on its next tick as Enter would be; -1: none.
     int clicked = -1;
+    // The level "Jouer" opens.
+    std::string level = kFirstLevel;
+    // The phase that starts once the scene asked for is open, between two
+    // frames: never over the one before.
+    std::optional<Phase> next_phase;
     // Online (--server / --connect, or from the menu): the world goes on
     // whatever this machine's menu shows, others are playing in it.
     bool online = false;

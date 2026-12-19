@@ -15,10 +15,11 @@
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include "physics/Descriptions.hpp"
-#include "scene/Scene.hpp"
+#include "scenes/Scenes.hpp"
 #include "systems/TransformSystem.hpp"
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 
 namespace {
@@ -96,6 +97,17 @@ struct World {
         ecs::entity const e = place(position, parent);
         reg.emplace_component<components3d::Cuboid>(e).size = { 20.0f, 20.0f, 20.0f };
         return e;
+    }
+
+    // A game with two scenes, the first one open, both empty.
+    ecs::Scene& scenes()
+    {
+        std::filesystem::create_directories("editor_tests_files");
+        for (char const *name : { "level", "other" })
+            std::ofstream(std::string("editor_tests_files/") + name + ".json") << R"({ "version": 1, "entities": [] })";
+        reg.emplace_resource<scenes::Settings>().directory = "editor_tests_files";
+        reg.emplace_resource<scenes::Scenes>().begin(reg, "level", "level");
+        return *reg.resource<scenes::Scenes>()->active();
     }
 
     ecs::Transform& transform(ecs::entity e) { return *reg.get_components<ecs::Transform>()[e]; }
@@ -223,8 +235,7 @@ void test_modes()
 void test_play()
 {
     World w(true);
-    auto& scene = w.reg.emplace_resource<ecs::Scene>();
-    scene.path = "level.json";
+    ecs::Scene& scene = w.scenes();
     ecs::entity const crate = w.crate({ 0.0f, 0.0f, 0.0f });
     scene.add(w.reg, crate);
     w.window->cursor_mode = CursorMode::Locked; // the game's wish while playing
@@ -269,7 +280,7 @@ void test_play()
     CHECK(w.state->frozen && w.overlay->camera && w.state->library_requests.size() == 1
         && w.state->library_requests[0].action == ecs::LibraryRequest::Action::ReloadGame, "not stopped");
     ecs::Scene next;
-    next.path = "level.json";
+    next.path = scene.path;
     CHECK(next.resume(w.reg) && next.modified() && next.to_json() == scene.to_json(), "the edits are lost");
     w.state->library_requests.clear();
 
@@ -292,14 +303,14 @@ void test_play()
 void test_move()
 {
     World w;
+    ecs::Scene& scene = w.scenes();
     ecs::entity const crate = w.crate({ 0.0f, 0.0f, 0.0f });
     w.reg.emplace_component<physics::Collider3D>(crate);
     w.reg.emplace_component<physics::RigidBody3D>(crate).asleep = true;
     // What might have rested on it.
     ecs::entity const other = w.crate({ 90.0f, 0.0f, 0.0f });
     w.reg.emplace_component<physics::RigidBody3D>(other).asleep = true;
-    w.reg.emplace_resource<ecs::Scene>();
-    w.reg.resource<ecs::Scene>()->add(w.reg, crate);
+    scene.add(w.reg, crate);
     w.frame(2);
     w.tap(input::KeyCode::F1);
 
@@ -316,7 +327,7 @@ void test_move()
     CHECK(!w.reg.get_components<physics::RigidBody3D>()[crate]->asleep
         && !w.reg.get_components<physics::RigidBody3D>()[other]->asleep, "asleep in the air");
 
-    auto const start = w.reg.resource<ecs::Scene>()->start_transform(*w.reg.get_components<ecs::SceneObject>()[crate]);
+    auto const start = scene.start_transform(*w.reg.get_components<ecs::SceneObject>()[crate]);
     CHECK(start && near(start->get_local_position(), moved), "not kept in the scene");
 
     // A click next to it lets go of it.
@@ -324,6 +335,55 @@ void test_move()
     w.drag(w.pixel(moved) - glm::vec2{ 0.0f, 45.0f }, { 0.0f, -60.0f });
     // (That drag began on nothing, or on the crate itself: a selection.)
     CHECK(near(w.transform(crate).get_local_position(), moved), "moved while not selected");
+}
+
+// From one scene to another and back, the game played in between.
+void test_scenes()
+{
+    World w(true);
+    ecs::Scene& scene = w.scenes();
+    ecs::entity const crate = w.crate({ 0.0f, 0.0f, 0.0f });
+    scene.add(w.reg, crate);
+    w.frame(3);
+    w.click(w.pixel({ 0.0f, 0.0f, 5.0f }));
+
+    // Open over again: other entities, the same object selected.
+    auto& scenes = *w.reg.resource<scenes::Scenes>().operator->().operator->();
+    auto const only_crate = [&] { return ecs::entity(w.reg.get_components<components3d::Cuboid>().used_indices().at(0)); };
+    w.place({ 900.0f, 0.0f, 0.0f });
+    scenes.open("level");
+    scenes.apply(w.reg);
+    w.frame(3);
+    w.pull({ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f });
+    float const height = w.transform(only_crate()).get_local_position().z;
+    CHECK(height > 5.0f, "not selected anymore");
+    CHECK(scenes.modified(w.reg, "level"), "not in the scene");
+
+    // Played, the game goes to another one: Stop comes back to this one.
+    w.tap(input::KeyCode::F2);
+    scenes.open("other");
+    scenes.apply(w.reg);
+    w.frame(2);
+    CHECK(w.reg.get_components<components3d::Cuboid>().used_indices().empty(), "the crate came along");
+    // One frame: Core reloads the game at its end.
+    w.key(input::KeyCode::Escape, true);
+    w.frame();
+    CHECK(w.state->library_requests.size() == 1, "not stopped");
+    w.state->library_requests.clear();
+    w.reg.delete_all_entities();
+    scenes.begin(w.reg, "other", "other");
+    CHECK(scenes.current() == "level", "back to %s", scenes.current().c_str());
+    CHECK(w.transform(only_crate()).get_local_position().z == height, "the edits are lost");
+    w.frame(3);
+
+    // Ctrl S.
+    w.key(input::KeyCode::LeftControl, true);
+    w.frame();
+    w.tap(input::KeyCode::S);
+    w.key(input::KeyCode::LeftControl, false);
+    w.frame();
+    CHECK(!scenes.modified(w.reg, "level"), "not saved");
+    std::filesystem::remove_all("editor_tests_files");
 }
 
 void test_turn_and_scale()
@@ -403,7 +463,7 @@ void test_child()
 void test_attach()
 {
     World w;
-    auto& scene = w.reg.emplace_resource<ecs::Scene>();
+    ecs::Scene& scene = w.scenes();
     ecs::entity const parent = w.crate({ 30.0f, 10.0f, 5.0f });
     w.transform(parent).set_local_rotation(glm::angleAxis(glm::radians(90.0f), glm::vec3{ 0.0f, 0.0f, 1.0f }));
     w.transform(parent).set_local_scale({ 2.0f, 2.0f, 2.0f });
@@ -505,6 +565,7 @@ int main()
     test_play();
     std::printf("move\n");
     test_move();
+    test_scenes();
     std::printf("turn and scale\n");
     test_turn_and_scale();
     std::printf("own axes\n");

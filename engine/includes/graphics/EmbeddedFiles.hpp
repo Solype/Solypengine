@@ -4,6 +4,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 // Files built into the executable, by the path the code asks for
 // ("./games/Robot.glb"): what a packaged game ships instead of a directory
@@ -17,5 +18,7 @@ bool embed_file(std::string path, unsigned char const *begin, unsigned char cons
 
 bool has_embedded_files();
 std::optional<std::span<unsigned char const>> find_embedded_file(std::string const& path);
+// The names of those right in `directory`.
+std::vector<std::string> embedded_files_in(std::string const& directory);
 
 }

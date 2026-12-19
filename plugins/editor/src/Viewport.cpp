@@ -9,7 +9,7 @@
 #include "graphics/Picking.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/components3d.hpp"
-#include "scene/Scene.hpp"
+#include "editor/OpenScenes.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -597,7 +597,7 @@ bool Viewport::draw_gizmo(ecs::registry& reg, ImDrawList& list, ecs::entity sele
         }
         if (valid)
             wake_bodies(reg);
-        if (auto scene = reg.resource<ecs::Scene>(); valid && scene.is_valid())
+        if (ecs::Scene *scene = scene_of(reg, selected); valid && scene)
             if (auto const *info = find_info(reg, "ecs::Transform"))
                 for (auto const& described : info->fields)
                     if (described.name == field)

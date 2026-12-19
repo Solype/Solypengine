@@ -2,12 +2,15 @@
 #include "editor/EditorSystem.hpp"
 #include "game/PluginInterface.hpp"
 #include "graphics/WindowInfo.hpp"
+#include "scenes/Scenes.hpp"
 #include <algorithm>
 #include <memory>
 
 namespace {
 
 struct EditorPlugin : PluginInterface {
+    EditorPlugin() { dependencies = { "scenes" }; }
+
     void on_init(ecs::registry& reg) override
     {
         auto state = reg.resource<ecs::EngineState>();
@@ -24,6 +27,9 @@ struct EditorPlugin : PluginInterface {
             window->height = 900;
             window->title = "Solypengine Editor";
         }
+        // The game comes after: straight to its level.
+        if (auto scenes = reg.resource<scenes::Scenes>(); standalone && scenes.is_valid())
+            scenes->edit("");
         reg.systems().add_system(std::make_unique<editor::EditorSystem>(reg, standalone));
     }
 };

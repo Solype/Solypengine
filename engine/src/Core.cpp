@@ -509,6 +509,14 @@ bool Core::unload_plugin(std::string name, GameUnload game)
     return true;
 }
 
+void Core::run_between_frames()
+{
+    std::vector<std::function<void(ecs::registry&)>> functions;
+    functions.swap(_reg.resource<ecs::EngineState>()->between_frames);
+    for (auto const& function : functions)
+        function(_reg);
+}
+
 void Core::process_library_requests()
 {
     std::vector<ecs::LibraryRequest> requests;
@@ -650,6 +658,7 @@ void Core::run()
         }
         _reg.run_update_systems(dt * time_scale);
         _reg.run_graphics_systems(dt * time_scale);
+        run_between_frames();
         // No system running: plugins and the game can come and go.
         process_library_requests();
 #ifdef SOLYPENGINE_EDITOR_TOOLS
