@@ -34,6 +34,12 @@ rem Files compiled at once. Never a bare -j: make then starts them all
 rem together, which fills the RAM.
 if "%JOBS%"=="" set JOBS=4
 
+rem WinLibs' cmake has no root certificates: its https downloads (json) fail.
+rem Lend it those of Git for Windows, unless SSL_CERT_FILE is already set.
+if "%SSL_CERT_FILE%"=="" for /f "delims=" %%G in ('where git 2^>nul') do (
+    if exist "%%~dpG..\mingw64\etc\ssl\certs\ca-bundle.crt" set "SSL_CERT_FILE=%%~dpG..\mingw64\etc\ssl\certs\ca-bundle.crt"
+)
+
 set options=
 if "%mode%"=="debug" (
     set build_dir=build
