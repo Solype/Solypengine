@@ -28,7 +28,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(imguizmo)
 
-solypengine_add_plugin(editor)
+solypengine_add_plugin(editor DEPENDS scenes)
 
 set(IMGUI_SOURCES
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -68,12 +68,14 @@ add_executable(editor_tests
     ${EDITOR_TESTS_ENGINE_SOURCES}
     ${CMAKE_SOURCE_DIR}/engine/src/systems/TransformSystem.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/Descriptions.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/scenes/src/Scenes.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/components/Velocity.cpp
 )
 target_include_directories(editor_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/includes
     ${CMAKE_SOURCE_DIR}/engine/includes
-    ${CMAKE_SOURCE_DIR}/plugins/physics/includes)
+    ${CMAKE_SOURCE_DIR}/plugins/physics/includes
+    ${CMAKE_SOURCE_DIR}/plugins/scenes/includes)
 target_include_directories(editor_tests SYSTEM PRIVATE ${IMGUI_INCLUDES})
 target_compile_definitions(editor_tests PRIVATE "ImDrawIdx=unsigned int")
 target_link_libraries(editor_tests PRIVATE glm nlohmann_json::nlohmann_json)

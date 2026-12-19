@@ -87,6 +87,9 @@ void HudSystem::execute(float, Accessor sys_con, ecs::Command&)
     switch (phase) {
         case bullethell::Phase::Menu:
             set_text(sys_con, hud.title, "BULLET HELL 3D");
+            // A level that couldn't be opened, above all.
+            if (auto scenes = sys_con.resource<scenes::Scenes>(); scenes.is_valid() && !scenes->error().empty())
+                status = "Impossible d'ouvrir " + scenes->error();
             set_text(sys_con, hud.subtitle, status.empty() ? "Une démo Solypengine" : status.c_str());
             break;
         case bullethell::Phase::Join: {
@@ -132,8 +135,12 @@ void HudSystem::execute(float, Accessor sys_con, ecs::Command&)
             continue;
 
         bool const is_selected = static_cast<int>(i) == selected;
-        std::snprintf(buffer, sizeof(buffer), is_selected ? ">  %s  <" : "%s", entries[i].label);
-        set_text(sys_con, e, buffer);
+        std::string label = entries[i].label;
+        if (entries[i].action == bullethell::MenuAction::Level)
+            label += flow->level;
+        if (is_selected)
+            label = ">  " + label + "  <";
+        set_text(sys_con, e, label.c_str());
         if (auto &text = sys_con.get<components2d::Text>(e))
             text->color = is_selected ? kHighlight : kDim;
     }

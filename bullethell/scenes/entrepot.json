@@ -1,0 +1,925 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Level rules",
+      "components": {
+        "bullethell::LevelRules": {
+          "terminal": true,
+          "robots": true,
+          "security_camera": false,
+          "dungeon": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Floor",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Plane": {
+          "size": [4000.0, 4000.0],
+          "color": [0.22745098, 0.24313726, 0.2901961, 1.0],
+          "checker_color": [0.28235295, 0.3019608, 0.36078432, 1.0],
+          "tile_size": 40.0,
+          "infinite": true,
+          "specular": 0.0
+        },
+        "physics::Collider3D": {
+          "shape": "Plane",
+          "half_extents": [16.0, 16.0, 16.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 0.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 9,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Ambient light",
+      "components": {
+        "components3d::Light": {
+          "type": "Ambient",
+          "color": [0.54901963, 0.60784316, 0.78431374, 1.0],
+          "intensity": 0.35,
+          "direction": [0.0, 0.0, -1.0],
+          "range": 300.0,
+          "inner_angle": 20.0,
+          "outer_angle": 30.0
+        }
+      }
+    },
+    {
+      "id": 4,
+      "name": "Sun",
+      "components": {
+        "components3d::Light": {
+          "type": "Directional",
+          "color": [1.0, 0.72, 0.45, 1.0],
+          "intensity": 0.7,
+          "direction": [0.8, 0.2, -0.6],
+          "range": 300.0,
+          "inner_angle": 20.0,
+          "outer_angle": 30.0
+        }
+      }
+    },
+    {
+      "id": 5,
+      "name": "Container 1",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, -190.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [110.0, 44.0, 44.0],
+          "color": [0.65, 0.22, 0.18, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [55.0, 22.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "name": "Container 2",
+      "components": {
+        "ecs::Transform": {
+          "position": [130.0, -190.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [110.0, 44.0, 44.0],
+          "color": [0.18, 0.34, 0.6, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [55.0, 22.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 7,
+      "name": "Container 3",
+      "components": {
+        "ecs::Transform": {
+          "position": [60.0, -190.0, 44.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [110.0, 44.0, 44.0],
+          "color": [0.2, 0.46, 0.3, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [55.0, 22.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "name": "Container 4",
+      "components": {
+        "ecs::Transform": {
+          "position": [-200.0, -170.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [44.0, 44.0, 110.0],
+          "color": [0.5, 0.52, 0.55, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [22.0, 55.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 9,
+      "name": "Container 5",
+      "components": {
+        "ecs::Transform": {
+          "position": [-200.0, -30.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [44.0, 44.0, 110.0],
+          "color": [0.18, 0.34, 0.6, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [22.0, 55.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 10,
+      "name": "Container 6",
+      "components": {
+        "ecs::Transform": {
+          "position": [210.0, -20.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [44.0, 44.0, 110.0],
+          "color": [0.65, 0.22, 0.18, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [22.0, 55.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 11,
+      "name": "Container 7",
+      "components": {
+        "ecs::Transform": {
+          "position": [210.0, 100.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [44.0, 44.0, 110.0],
+          "color": [0.2, 0.46, 0.3, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [22.0, 55.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 12,
+      "name": "Container 8",
+      "components": {
+        "ecs::Transform": {
+          "position": [210.0, 40.0, 44.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [44.0, 44.0, 110.0],
+          "color": [0.5, 0.52, 0.55, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [22.0, 55.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 13,
+      "name": "Container 9",
+      "components": {
+        "ecs::Transform": {
+          "position": [-80.0, 190.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [110.0, 44.0, 44.0],
+          "color": [0.2, 0.46, 0.3, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [55.0, 22.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 14,
+      "name": "Container 10",
+      "components": {
+        "ecs::Transform": {
+          "position": [60.0, 210.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [110.0, 44.0, 44.0],
+          "color": [0.5, 0.52, 0.55, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [55.0, 22.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 15,
+      "name": "Container 11",
+      "components": {
+        "ecs::Transform": {
+          "position": [-300.0, 200.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [110.0, 44.0, 44.0],
+          "color": [0.65, 0.22, 0.18, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [55.0, 22.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 16,
+      "name": "Container 12",
+      "components": {
+        "ecs::Transform": {
+          "position": [330.0, -230.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [110.0, 44.0, 44.0],
+          "color": [0.18, 0.34, 0.6, 1.0],
+          "specular": 0.3
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [55.0, 22.0, 22.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 22.0],
+          "friction": 0.5,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        }
+      }
+    },
+    {
+      "id": 17,
+      "name": "Crate 1",
+      "components": {
+        "ecs::Transform": {
+          "position": [-110.0, 40.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 18,
+      "name": "Crate 2",
+      "components": {
+        "ecs::Transform": {
+          "position": [-84.0, 40.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 19,
+      "name": "Crate 3",
+      "components": {
+        "ecs::Transform": {
+          "position": [-97.0, 40.0, 24.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 20,
+      "name": "Crate 4",
+      "components": {
+        "ecs::Transform": {
+          "position": [120.0, -80.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 21,
+      "name": "Crate 5",
+      "components": {
+        "ecs::Transform": {
+          "position": [120.0, -54.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 22,
+      "name": "Crate 6",
+      "components": {
+        "ecs::Transform": {
+          "position": [120.0, -67.0, 24.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 23,
+      "name": "Crate 7",
+      "components": {
+        "ecs::Transform": {
+          "position": [-120.0, -190.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 24,
+      "name": "Crate 8",
+      "components": {
+        "ecs::Transform": {
+          "position": [100.0, 120.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 25,
+      "name": "Crate 9",
+      "components": {
+        "ecs::Transform": {
+          "position": [126.0, 120.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Cuboid": {
+          "size": [24.0, 24.0, 24.0],
+          "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
+          "specular": 0.2
+        },
+        "physics::Collider3D": {
+          "shape": "Box",
+          "half_extents": [12.0, 12.0, 12.0],
+          "radius": 16.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 12.0],
+          "friction": 0.6,
+          "restitution": 0.0,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 2.0,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Crate",
+          "size": 24.0
+        }
+      }
+    },
+    {
+      "id": 26,
+      "name": "Barrel ball 1",
+      "components": {
+        "ecs::Transform": {
+          "position": [20.0, 110.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Sphere3D": {
+          "radius": 10.0,
+          "color": [0.92156863, 0.47058824, 0.15686275, 1.0],
+          "specular": 1.5
+        },
+        "physics::Collider3D": {
+          "shape": "Sphere",
+          "half_extents": [16.0, 16.0, 16.0],
+          "radius": 10.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 10.0],
+          "friction": 0.7,
+          "restitution": 0.45,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 1.5,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Ball",
+          "size": 10.0
+        }
+      }
+    },
+    {
+      "id": 27,
+      "name": "Barrel ball 2",
+      "components": {
+        "ecs::Transform": {
+          "position": [-30.0, -120.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Sphere3D": {
+          "radius": 14.0,
+          "color": [0.92156863, 0.47058824, 0.15686275, 1.0],
+          "specular": 1.5
+        },
+        "physics::Collider3D": {
+          "shape": "Sphere",
+          "half_extents": [16.0, 16.0, 16.0],
+          "radius": 14.0,
+          "half_height": 32.0,
+          "offset": [0.0, 0.0, 14.0],
+          "friction": 0.7,
+          "restitution": 0.45,
+          "channels": 15,
+          "is_trigger": false
+        },
+        "physics::RigidBody3D": {
+          "type": "Dynamic",
+          "mass": 1.5,
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "linear_damping": 0.05,
+          "angular_damping": 0.1,
+          "gravity_scale": 1.0,
+          "lock_rotation": false,
+          "can_sleep": true,
+          "asleep": false
+        },
+        "bullethell::Prop": {},
+        "bullethell::PropLook": {
+          "kind": "Ball",
+          "size": 14.0
+        }
+      }
+    },
+    {
+      "id": 28,
+      "name": "Work light 1",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, -120.0, 90.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Light": {
+          "type": "Point",
+          "color": [1.0, 0.85, 0.6, 1.0],
+          "intensity": 1.6,
+          "direction": [0.5, 0.3, -1.0],
+          "range": 260.0,
+          "inner_angle": 20.0,
+          "outer_angle": 30.0
+        }
+      }
+    },
+    {
+      "id": 29,
+      "name": "Work light 2",
+      "components": {
+        "ecs::Transform": {
+          "position": [-140.0, 110.0, 90.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components3d::Light": {
+          "type": "Point",
+          "color": [0.6, 0.8, 1.0, 1.0],
+          "intensity": 1.4,
+          "direction": [0.5, 0.3, -1.0],
+          "range": 260.0,
+          "inner_angle": 20.0,
+          "outer_angle": 30.0
+        }
+      }
+    }
+  ]
+}

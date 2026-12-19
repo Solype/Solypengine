@@ -192,9 +192,15 @@ The suites run with no window and no plugin loading:
   occluders' grid raycast against a plain walk on random scenes, the
   cache that skips boxes that didn't move, and the camera frustum.
 
-- `bullethell/tests/scene_tests.cpp` covers the scene files on the real
-  `arena.json`: it loads without a problem and writes back byte for byte,
-  the simulation stays out of it, editing, filters, bad files.
+- `bullethell/tests/scene_tests.cpp` covers the real scene files: each
+  loads without a problem and writes back byte for byte, the simulation
+  stays out of it, editing, two at once, filters, bad files.
+- `bullethell/tests/game_tests.cpp` opens the real game and its plugins,
+  without a window, and goes from its menu through every level and back.
+  It needs them built: `ctest` in `build/`, `build-editor/` or
+  `build-release/`, not `./build.sh test`.
+- `plugins/scenes/tests` covers going from one scene to another: what is
+  kept, what is deleted, errors, saving.
 - `bullethell/tests/dungeon_tests.cpp` covers the dungeon generator on
   2000 seeds: everything can be reached, the walls have no hole, and one
   seed's checksum is fixed, so that a compiler giving another dungeon is
@@ -255,10 +261,11 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
-bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/arena.json, tests/
+bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
+  scenes/       Opening, adding and leaving scenes, scenes::Persistent, tests/
   network/      UDP transport, acks, channels, sessions, net::Network resource, replication, tests/
   editor/       The in-game editor (Dear ImGui)
   stats/, stats_report/  examples (one plugin depending on another)
@@ -777,8 +784,9 @@ and mouse are the editor's, and the toolbar plays it:
 | Stop | Esc | Back to the level as it was edited, whatever happened in it |
 | | Shift F1 | Frees the mouse from the game; a click in the game gives it back |
 
-Stop reloads the game and hands it the scene as it was in the editor, saved
-or not. Changes made to the scene's objects while playing are edits like the
+Play starts the scene being edited. Stop reloads the game and comes back to
+that scene, whichever the game went to, as it was in the editor, saved or
+not. Changes made to the scene's objects while playing are edits like the
 others: they are kept. The game's own "Quit" stops too.
 
 **Release has no editor at all**: neither the plugin, nor what is there for
@@ -819,14 +827,18 @@ The panels:
   `GlobalTransform::_parent`. The filter takes a name, any component or
   `#id`. Right click or Del deletes, children included. Drop a row on
   another to attach it, below the rows to detach it: it stays where it is in
-  the world. In a scene, the parent must be in the scene too.
+  the world. In a scene, the parent must be in the same one.
 - **Details**: the selected entity's components, edited in place, added
   and removed. Naming an entity gives it an `ecs::Name`. A field
   pointing to another entity (a parent, a target) is a list, "Go" selects
   what it points to.
 - They are hidden while the game has the mouse.
 
-- **Save** (Ctrl S): writes the scene file, see "Scenes" below. Entities
+- **The scene** to edit is picked in the list next to Save, `*` on those
+  changed; going to another one loses nothing. "New scene..." makes one,
+  empty or a copy. The `Scenes` menu shows several at once, and says which
+  one new objects go to. Not while the game is played.
+- **Save** (Ctrl S): writes every scene changed, see "Scenes" below. Entities
   that aren't part of the scene are dimmed, and edits to them last until
   the game reloads; right click adds one to the scene or takes it out.
   "New" creates in the scene. `Save*` means there is something to save.
@@ -841,7 +853,7 @@ How it fits:
   still shows.
 - Play sets `EngineState::start_level`, for the game to skip its menus
   (bullethell: `GameFlowSystem`). Stop asks for a `ReloadGame`, after
-  `Scene::keep`; the game takes the scene back with `Scene::resume`.
+  `Scene::keep`; the `scenes` plugin takes them back with `Scene::resume`.
 - `registry::describe_component<T>()` lists a component's fields (see
   `ecs/ComponentInfo.hpp`); the engine's are in `NativeDescriptions.cpp`, a
   plugin or a game describes its own in `on_init`. A component nobody
@@ -869,20 +881,37 @@ run `ctest` in `build/` or `build-editor/`.
 
 A level as data: `ecs::Scene` reads objects, their components and fields
 from JSON (the format is in the header), and `instantiate()` makes the
-entities, through the same descriptions as the inspector. The game
-emplaces it as a resource; the editor saves whichever it finds.
+entities, through the same descriptions as the inspector. Which ones are
+open, and going from one to another, is the `scenes` plugin's.
 
+```cpp
+auto scenes = sys.resource<scenes::Scenes>();
+scenes->open("arena");       // replaces everything
+scenes->add("pause_menu");   // over it
+scenes->remove("pause_menu");
+```
+
+- A name is a file of the game's scenes directory (`scenes::Settings`, set
+  in `on_init`). The change happens between two frames
+  (`EngineState::between_frames`), never while a system runs.
+- Opening one deletes every entity but the `scenes::Persistent` ones and
+  their children. `Settings::opened` is called once the new ones are there:
+  for the game to start over what isn't an entity. A scene that can't be
+  read changes nothing: `error()` says why.
 - A scene holds how things **start**. Only editor edits change it, never
   the simulation: saving mid-game doesn't save the crates where they were
-  shoved. `Scene::start_transform` gives a game that start back.
-- `ecs::SceneObject` marks the entities made from it.
-- bullethell's is `bullethell/scenes/arena.json`: floor, sun and fill
-  light, crates, balls, pillars. The player, the HUD and the diegetic
-  screens are still made in C++.
-- The file is built into `libbullethell`. **Debug** and **editor** builds read
-  the file itself instead: save, then relaunch. **Release** builds only have
-  the built-in copy: rebuild after saving. If the file can't be read, Debug says why,
-  uses the built-in copy and turns saving off.
+  shoved. Opening it again gives that start back.
+- `ecs::SceneObject` marks the entities made from one: which scene, which
+  object.
+- bullethell's are in `bullethell/scenes/`: `main_menu` (behind the menu),
+  `arena` and `entrepot`, the levels. Any other file there is one more level,
+  in the menu's "Niveau" entry. The player and the HUD are still made in
+  C++, and kept. What a level has besides its objects (the terminal, the
+  dungeon, robots from the start) is its object with a `LevelRules`.
+- **Debug** and **editor** builds read and save these files themselves.
+  **Release** reads the copies in `./games/scenes`, a **package** those built
+  in: rebuild after saving.
+- Online, the arena only: the server doesn't tell which scene it is in.
 - The sun and the fill light are found by name (`Sun`, `Ambient light`) to
   dim them at night.
 

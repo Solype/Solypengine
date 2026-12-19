@@ -7,6 +7,9 @@ Principe : le moteur ne reçoit que ce que deux `.so` doivent partager, ou ce
 qui doit se faire entre deux images. Le reste va dans deux nouveaux plugins,
 `scenes` et `ui`.
 
+**État au 19/12/2026 : les étapes 1 et 2 sont faites** (l'étape 1 par Claude, à
+ta demande). Restent 3 et 4.
+
 ## Ce qui bloque aujourd'hui
 
 Scènes :
@@ -33,7 +36,7 @@ UI :
 - Les textes passent toujours par-dessus les rectangles : impossible de
   poser une fenêtre sur un texte.
 
-## Étape 1 : scènes, côté moteur [Toi]
+## Étape 1 : scènes, côté moteur (faite)
 
 1. **`SceneObject` dit de quelle scène il vient** (`scene/Scene.hpp`).
 
@@ -67,7 +70,7 @@ UI :
 Tests, dans `bullethell/tests/scene_tests.cpp` : deux scènes avec les mêmes
 ids, chacune enregistrée sans toucher à l'autre ; deux brouillons.
 
-## Étape 2 : scènes, côté plugins [Claude]
+## Étape 2 : scènes, côté plugins (faite)
 
 1. **Plugin `scenes`** (`plugins/scenes`).
 
@@ -83,7 +86,9 @@ ids, chacune enregistrée sans toucher à l'autre ; deux brouillons.
    - `scenes::Persistent` : ce composant garde une entité, et ses enfants,
      quand on change de scène (le joueur, par exemple). Tout le reste part, y
      compris ce que les systèmes ont créé (balles, robots).
-   - Événement `scenes::Opened { name }`, pour remettre un état à zéro.
+   - `scenes::Settings::opened`, une fonction du jeu appelée une fois la scène
+     ouverte, pour remettre un état à zéro. Elle remplace l'événement `Opened`
+     prévu : avec lui, une image passait avant la remise à zéro.
    - Vérifier que la physique n'attribue pas l'état d'un ancien corps à une
      nouvelle entité du même numéro.
 2. **Éditeur** : liste des scènes ouvertes, en ouvrir une, en créer une,
@@ -170,6 +175,6 @@ Les étapes 1 et 3 sont indépendantes : commence par celle que tu veux.
 
 ## À décider
 
-1. Ce qui survit à un changement de scène : seulement ce qui porte
-   `Persistent` (proposé), ou tout sauf ce qui vient de la scène ?
+1. Ce qui survit à un changement de scène : fait avec seulement ce qui porte
+   `Persistent`.
 2. Les écrans en fichiers de scène (proposé), ou écrits en C++ ?

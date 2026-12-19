@@ -1,11 +1,12 @@
 #include "editor/EditorSystem.hpp"
+#include "editor/OpenScenes.hpp"
 #include "ecs/EngineState.hpp"
 #include "graphics/UiOverlay.hpp"
 #include "graphics/WindowInfo.hpp"
-#include "scene/Scene.hpp"
 #include <algorithm>
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder: the default layout; the side bar
+#include <imgui_stdlib.h>
 #include <utility>
 #include <vector>
 
@@ -63,6 +64,8 @@ void EditorSystem::open(Session session)
 {
     _open = true;
     _session = session;
+    if (scenes::Scenes const *scenes = open_scenes(_reg))
+        _edited = scenes->current();
     _paused = session != Session::None;
     possess(false);
 }
@@ -219,43 +222,143 @@ void EditorSystem::handle_shortcuts()
     }
 }
 
-void EditorSystem::keep_scene_if_reloading()
+void EditorSystem::keep_scenes_if_reloading()
 {
     auto const& requests = _reg.resource<ecs::EngineState>()->library_requests;
     if (std::ranges::all_of(requests, [](ecs::LibraryRequest const& request) {
             return request.action == ecs::LibraryRequest::Action::LoadPlugin;
         }))
         return;
-    auto scene = _reg.resource<ecs::Scene>();
-    // Closed, with nothing to lose: the game reads its file again.
-    if (!scene.is_valid() || (!_open && !scene->modified()))
-        return;
-    scene->keep(_reg);
-    auto& objects = _reg.get_components<ecs::SceneObject>();
-    if (_selected && objects.contains(*_selected))
-        _selected_object = objects[*_selected]->id;
+    if (scenes::Scenes *scenes = open_scenes(_reg)) {
+        for (auto const& open : scenes->all())
+            if (open.scene->modified())
+                open.scene->keep(_reg);
+        // Editing, back to that scene; otherwise the game starts as usual.
+        scenes->edit(_open && _session == Session::None ? std::optional(_edited) : std::nullopt);
+    }
     // Its number may be another entity's after that.
     _selected.reset();
 }
 
-void EditorSystem::reselect()
+void EditorSystem::remember_selection()
 {
-    auto const wanted = std::exchange(_selected_object, std::nullopt);
-    if (!wanted || _selected)
+    _selected_object.reset();
+    if (!_selected || !_reg.is_entity_valid(*_selected))
         return;
-    auto& objects = _reg.get_components<ecs::SceneObject>();
-    for (std::size_t const id : objects.used_indices())
-        if (objects.contains(id) && objects[id]->id == *wanted)
-            _selected = ecs::entity(id);
+    if (ecs::Scene const *scene = scene_of(_reg, *_selected))
+        _selected_object = Object{ scene->path, _reg.get_components<ecs::SceneObject>()[*_selected]->id };
 }
 
-void EditorSystem::save_scene()
+void EditorSystem::reselect()
 {
-    auto scene = _reg.resource<ecs::Scene>();
-    if (!scene.is_valid() || scene->path.empty())
+    scenes::Scenes const *scenes = open_scenes(_reg);
+    if (!scenes || scenes->changes() == _changes)
+        return;
+    _changes = scenes->changes();
+    _selected.reset();
+    if (!_selected_object)
+        return;
+    auto& objects = _reg.get_components<ecs::SceneObject>();
+    for (auto const& open : scenes->all()) {
+        if (open.scene->path != _selected_object->scene)
+            continue;
+        for (std::size_t const id : objects.used_indices())
+            if (objects[id]->scene == open.scene->number() && objects[id]->id == _selected_object->id)
+                _selected = ecs::entity(id);
+    }
+}
+
+void EditorSystem::save_scenes()
+{
+    scenes::Scenes *scenes = open_scenes(_reg);
+    if (!scenes)
         return;
     _save_error.clear();
-    _saved = scene->save(_save_error);
+    _saved = scenes->save(_reg, _save_error);
+}
+
+bool EditorSystem::any_modified() const
+{
+    scenes::Scenes const *scenes = open_scenes(_reg);
+    return scenes && std::ranges::any_of(scenes->names(), [&](auto const& name) { return scenes->modified(_reg, name); });
+}
+
+// The one being edited, and the others to go to.
+void EditorSystem::draw_scene_list()
+{
+    scenes::Scenes& scenes = *open_scenes(_reg);
+    ImGui::BeginDisabled(_session != Session::None);
+    ImGui::SetNextItemWidth(170.0f);
+    if (ImGui::BeginCombo("##scene", scenes.current().c_str())) {
+        for (std::string const& name : scenes.names()) {
+            std::string const label = name + (scenes.modified(_reg, name) ? "*" : "");
+            if (ImGui::Selectable(label.c_str(), name == scenes.current()) && name != scenes.current())
+                scenes.open(name);
+        }
+        ImGui::Separator();
+        if (ImGui::Selectable("New scene..."))
+            _ask_new_scene = true;
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", _session == Session::None ? "The scene to edit" : "Stop the game first");
+}
+
+// Several at once: one over the other.
+void EditorSystem::draw_scene_menu()
+{
+    scenes::Scenes *scenes = open_scenes(_reg);
+    if (!scenes || !ImGui::BeginMenu("Scenes", _session == Session::None))
+        return;
+    if (ImGui::MenuItem("New scene..."))
+        _ask_new_scene = true;
+    ImGui::SeparatorText("Shown together");
+    for (std::string const& name : scenes->names()) {
+        bool const open = scenes->is_open(name);
+        // The first one is what the others are over.
+        if (ImGui::MenuItem(name.c_str(), nullptr, open, name != scenes->current())) {
+            if (open)
+                scenes->remove(name);
+            else
+                scenes->add(name);
+        }
+    }
+    if (scenes->all().size() > 1) {
+        ImGui::SeparatorText("New objects go to");
+        for (auto const& open : scenes->all())
+            if (ImGui::MenuItem((open.name + "##to").c_str(), nullptr, open.name == scenes->active_name()))
+                scenes->activate(open.name);
+    }
+    ImGui::EndMenu();
+}
+
+void EditorSystem::draw_new_scene()
+{
+    constexpr char const *kTitle = "New scene";
+    if (std::exchange(_ask_new_scene, false)) {
+        _new_scene.clear();
+        _new_scene_error.clear();
+        ImGui::OpenPopup(kTitle);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, { 0.5f, 0.5f });
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+    bool const entered = ImGui::InputTextWithHint("##name", "Its name", &_new_scene, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::Checkbox("A copy of this one", &_copy_scene);
+    if (!_new_scene_error.empty())
+        ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, "%s", _new_scene_error.c_str());
+    scenes::Scenes *scenes = open_scenes(_reg);
+    if ((ImGui::Button("Create") || entered) && scenes && scenes->create(_new_scene, _copy_scene, _new_scene_error)) {
+        scenes->open(_new_scene);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel"))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 void EditorSystem::draw_menu_bar()
@@ -263,13 +366,13 @@ void EditorSystem::draw_menu_bar()
     if (!ImGui::BeginMainMenuBar())
         return;
 
-    auto scene = _reg.resource<ecs::Scene>();
-    bool const can_save = scene.is_valid() && !scene->path.empty();
+    bool const can_save = active_scene(_reg);
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Save the level", "Ctrl S", false, can_save))
-            save_scene();
+        if (ImGui::MenuItem("Save the scenes", "Ctrl S", false, can_save))
+            save_scenes();
         ImGui::EndMenu();
     }
+    draw_scene_menu();
     if (ImGui::BeginMenu("Play")) {
         bool const running = _session != Session::None;
         if (ImGui::MenuItem("Play", "Alt P", false, !running))
@@ -288,7 +391,7 @@ void EditorSystem::draw_menu_bar()
         ImGui::EndMenu();
     }
     if (can_save && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
-        save_scene();
+        save_scenes();
 
     ImGui::Separator();
     ImGui::TextDisabled("%zu entities   tick %llu   %.0f FPS%s", _reg.alive_entity_count(),
@@ -312,21 +415,22 @@ void EditorSystem::draw_toolbar()
     float const height = ImGui::GetContentRegionAvail().y;
     float const width = ImGui::GetWindowWidth();
 
-    if (auto scene = _reg.resource<ecs::Scene>(); scene.is_valid()) {
-        bool const can_save = !scene->path.empty();
-        ImGui::BeginDisabled(!can_save);
-        if (ImGui::Button(scene->modified() ? "Save*" : "Save", { 0.0f, height }))
-            save_scene();
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", can_save ? (scene->path + "\nCtrl S").c_str() : "The game gave its scene no file");
+    if (scenes::Scenes const *scenes = open_scenes(_reg); scenes && !scenes->names().empty()) {
+        bool const modified = any_modified();
+        // Always as wide: what follows would move.
+        if (ImGui::Button(modified ? "Save*" : "Save", { 56.0f, height }))
+            save_scenes();
+        ImGui::SetItemTooltip("All the scenes that were changed\nCtrl S");
+        ImGui::SameLine();
+        draw_scene_list();
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         if (!_save_error.empty())
             ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, "Not saved: %s", _save_error.c_str());
-        else if (_saved && !scene->modified())
-            ImGui::TextColored({ 0.4f, 1.0f, 0.5f, 1.0f }, "Saved%s%s", scene->saved_note.empty() ? "" : ": ",
-                scene->saved_note.c_str());
+        else if (!scenes->error().empty())
+            ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, "Not opened: %s", scenes->error().c_str());
+        else if (_saved && !modified)
+            ImGui::TextColored({ 0.4f, 1.0f, 0.5f, 1.0f }, "Saved");
         else
             ImGui::TextUnformatted("");
     }
@@ -441,6 +545,10 @@ void EditorSystem::execute(float, Accessor, ecs::Command& command)
         _imgui = std::make_unique<ImGuiBridge>();
     if (_standalone && !std::exchange(_started, true))
         open(Session::None);
+    // What Stop comes back to, whatever scenes the game goes through. Before anything
+    // below may stop it.
+    if (scenes::Scenes const *scenes = open_scenes(_reg); scenes && _session == Session::None)
+        _edited = scenes->current();
     handle_shortcuts();
     // The game's own "Quit" ends the session, not the editor. (The window's
     // close button is read after this, and does close it all.)
@@ -449,7 +557,7 @@ void EditorSystem::execute(float, Accessor, ecs::Command& command)
         stop();
     }
     if (!_open) {
-        keep_scene_if_reloading();
+        keep_scenes_if_reloading();
         return;
     }
     if (!_imgui)
@@ -473,6 +581,7 @@ void EditorSystem::execute(float, Accessor, ecs::Command& command)
     draw_menu_bar();
     draw_toolbar();
     draw_dock_space();
+    draw_new_scene();
     // In the game, the screen is the game's.
     if (!in_game) {
         _entities.draw(_reg, command, _selected);
@@ -498,7 +607,8 @@ void EditorSystem::execute(float, Accessor, ecs::Command& command)
         act(*action);
     else if (back_in_game)
         possess(true);
-    keep_scene_if_reloading();
+    remember_selection();
+    keep_scenes_if_reloading();
 }
 
 }

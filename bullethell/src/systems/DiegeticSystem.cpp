@@ -2,6 +2,7 @@
 #include "ecs/Command.hpp"
 #include "graphics/Color.hpp"
 #include <cmath>
+#include <optional>
 #include <string>
 
 namespace {
@@ -17,7 +18,7 @@ void DiegeticSystem::execute(float dt, Accessor sys_con, ecs::Command &)
     auto world = sys_con.resource<bullethell::World>();
     if (!world.is_valid())
         return;
-    bullethell::DiegeticEntities const entities = world->diegetic;
+    std::optional<bullethell::DiegeticEntities> const entities = world->diegetic;
 
     _time += dt;
 
@@ -27,20 +28,20 @@ void DiegeticSystem::execute(float dt, Accessor sys_con, ecs::Command &)
     auto controls = sys_con.resource<bullethell::ArenaControls>();
     if (!controls.is_valid() || controls->camera_pan) {
         _pan_time += dt;
-        if (auto &transform = sys_con.get<ecs::Transform>(entities.camera))
-            transform->set_local_rotation(bullethell::yaw(bullethell::security_camera_yaw() + kPanAngle * std::sin(_pan_time * kPanSpeed)));
+        if (entities)
+            if (auto &transform = sys_con.get<ecs::Transform>(entities->camera))
+                transform->set_local_rotation(bullethell::yaw(bullethell::security_camera_yaw() + kPanAngle * std::sin(_pan_time * kPanSpeed)));
     }
 
     // REC blinks once a second.
     auto flow = sys_con.resource<bullethell::GameFlow>();
-    if (auto &dot = sys_con.get<components2d::Circle>(entities.rec_dot))
-        dot->color = std::fmod(_time, 1.0f) < 0.5f ? renderer::Color::from_rgba8(255, 60, 60) : renderer::Color(0.0f, 0.0f, 0.0f, 0.0f);
+    if (entities)
+        if (auto &dot = sys_con.get<components2d::Circle>(entities->rec_dot))
+            dot->color = std::fmod(_time, 1.0f) < 0.5f ? renderer::Color::from_rgba8(255, 60, 60) : renderer::Color(0.0f, 0.0f, 0.0f, 0.0f);
 
-    if (auto stats = sys_con.resource<bullethell::Stats>(); stats.is_valid() && stats->kills != _shown_kills) {
-        _shown_kills = stats->kills;
-        if (auto &text = sys_con.get<components2d::Text>(entities.kills))
-            text->content = "ROBOTS DETRUITS: " + std::to_string(_shown_kills);
-    }
+    if (auto stats = sys_con.resource<bullethell::Stats>(); stats.is_valid() && entities)
+        if (auto &text = sys_con.get<components2d::Text>(entities->kills))
+            text->content = "ROBOTS DETRUITS: " + std::to_string(stats->kills);
 
     // Enemy markers: only on living robots, only while playing (not over
     // the pause menu).

@@ -64,7 +64,7 @@ HudEntities create_hud(ecs::registry &reg, float screen_width, float screen_heig
     auto make_entry = [&](int index) {
         return make_text(reg, center_x, menu_entry_top(static_cast<std::size_t>(index), screen_height), kMenuEntryHeight, Align::Center, kDim);
     };
-    std::array<ecs::entity, kMaxMenuEntries> const entries{ make_entry(0), make_entry(1), make_entry(2), make_entry(3) };
+    std::array<ecs::entity, kMaxMenuEntries> const entries{ make_entry(0), make_entry(1), make_entry(2), make_entry(3), make_entry(4) };
     ecs::entity const hint = make_text(reg, center_x, screen_height - 70.0f, 20.0f, Align::Center, kDim);
 
     reg.get_components<components2d::Text>()[health_label]->content = "PV";

@@ -4,13 +4,12 @@
 #include "Collision.hpp"
 #include "Controls.hpp"
 #include "Dungeon.hpp"
-#include "EmbeddedScenes.hpp"
 #include "Enemy.hpp"
 #include "GameFlow.hpp"
 #include "Health.hpp"
+#include "LevelRules.hpp"
 #include "NetPlayers.hpp"
 #include "NetWorld.hpp"
-#include "Prop.hpp"
 #include "Stats.hpp"
 #include "World.hpp"
 #include "ecs/EngineState.hpp"
@@ -24,11 +23,12 @@
 #include "graphics/WindowInfo.hpp"
 #include "net/Network.hpp"
 #include "net/Replication.hpp"
-#include "scene/Scene.hpp"
+#include "scenes/Scenes.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -44,54 +44,79 @@
 // robots fall from the sky and land on whatever is below, everyone
 // bumps into each other and into the scenery, crates and balls get
 // shoved by shots and bodies, stacks topple. Space jumps. Starts on the
-// main menu; see GameFlowSystem for the menu -> playing <-> paused ->
-// game over flow.
+// main menu, a scene of its own, which offers the others as levels; see
+// GameFlowSystem for the menu -> playing <-> paused -> game over flow.
 namespace {
 // Night sky — also the fog's color, so the floor melts into it at the
 // horizon instead of stopping at a hard line.
 renderer::Color const kSky = renderer::Color::from_rgba8(14, 18, 30);
 
-// The floor, the sun and its fill light, and something to play around: a
-// pyramid of crates straight ahead of the start (its top one shows the
-// security camera's feed), loose crates and balls, stone pillars to take
-// cover behind. All of it is scenes/arena.json, made to be changed in the
-// editor (F1); GameFlowSystem puts the loose pieces (bullethell::Prop)
-// back where it says on every new run.
-//
-// `loose_props`: false on a client, whose crates and balls are the
-// server's (see NetWorld.hpp).
-void create_arena(ecs::registry &reg, bool loose_props)
+// This machine's player, as it starts. A client's is the server's, only its
+// view is turned back.
+void reset_player(ecs::registry &reg, bullethell::World const& world)
 {
-    auto &scene = reg.emplace_resource<ecs::Scene>();
-    std::string error;
-    bool loaded = false;
+    ecs::entity const player = world.player;
+    auto &player_input = *reg.get_components<input::PlayerInput>()[player];
+    player_input.axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
+    player_input.axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
+    if (world.client)
+        return;
 
-#ifdef SOLYPENGINE_EDITOR_TOOLS
-    // Stopped in the editor: the level as it was being edited, saved or not.
-    scene.path = BULLETHELL_SCENE_FILE;
-    loaded = scene.resume(reg);
-    // The file itself: saving in the editor is enough to find it changed at
-    // the next launch or reload.
-    if (!loaded && BULLETHELL_SCENE_FROM_FILE && !scene.path.empty()) {
-        loaded = scene.load(scene.path, error);
-        if (!loaded) {
-            std::fprintf(stderr, "bullethell: scene %s: %s\nbullethell: using the one built in, saving is off\n",
-                scene.path.c_str(), error.c_str());
-            // Not over a file that couldn't be read: it may only have a typo.
-            scene.path.clear();
-        }
+    // Facing the start yaw: no rotation (see PlayerControlSystem's
+    // yaw-to-rotation mapping).
+    auto &transform = *reg.get_components<ecs::Transform>()[player];
+    transform.set_local_position({ 0.0f, 0.0f, 0.0f });
+    transform.set_local_rotation(Quat{ 1.0f, 0.0f, 0.0f, 0.0f });
+    if (auto &bodies = reg.get_components<physics::RigidBody3D>(); bodies.contains(player))
+        bodies[player]->linear_velocity = glm::vec3{ 0.0f };
+    auto &health = *reg.get_components<bullethell::Health>()[player];
+    health.current = health.max;
+    health.invulnerable_timer = 0.0f;
+}
+
+// A scene just opened (scenes::Settings::opened), from its file in
+// bullethell/scenes/, made to be changed in the editor: what was there
+// before is gone, but for what on_init made. The rest of it is made here, as
+// its LevelRules say, and a run starts.
+void scene_opened(ecs::registry &reg, std::string const& name)
+{
+    auto &world = *reg.resource<bullethell::World>().operator->().operator->();
+    bullethell::LevelRules rules;
+    auto &all_rules = reg.get_components<bullethell::LevelRules>();
+    for (std::size_t const index : all_rules.used_indices())
+        rules = *all_rules[index];
+
+    // Opened over again, the terminal's switches stay as they were, and so
+    // does the dungeon.
+    if (name != world.scene) {
+        bullethell::ArenaControls controls;
+        controls.auto_spawn = rules.robots;
+        // A client's is the server's.
+        if (rules.dungeon && !world.client)
+            controls.dungeon_seed = bullethell::random_dungeon_seed();
+        *reg.resource<bullethell::ArenaControls>().operator->().operator->() = controls;
     }
-    if (!BULLETHELL_SCENE_FROM_FILE)
-        scene.saved_note = "rebuild to play with it";
-#endif
-    if (!loaded && !scene.parse(bullethell::embedded_scenes::arena_json, error))
-        std::fprintf(stderr, "bullethell: built-in scene: %s\n", error.c_str());
+    world.scene = name;
+    // The lights are new ones, and the dungeon's walls are gone.
+    *reg.resource<bullethell::DayLight>().operator->().operator->() = {};
+    *reg.resource<bullethell::Dungeon>().operator->().operator->() = {};
 
-    auto const wanted = [loose_props](std::vector<std::string> const &components) {
-        return loose_props || std::find(components.begin(), components.end(), "bullethell::Prop") == components.end();
-    };
-    for (std::string const &problem : scene.instantiate(reg, wanted))
-        std::fprintf(stderr, "bullethell: scene: %s\n", problem.c_str());
+    world.diegetic.reset();
+    if (rules.security_camera)
+        world.diegetic = bullethell::create_diegetic(reg);
+    world.terminal.reset();
+    if (rules.terminal)
+        world.terminal = bullethell::create_terminal(reg);
+
+    reset_player(reg, world);
+    if (!world.client)
+        *reg.resource<bullethell::Stats>().operator->().operator->() = {};
+    auto flow = reg.resource<bullethell::GameFlow>();
+    if (flow->next_phase) {
+        flow->phase = *flow->next_phase;
+        flow->next_phase.reset();
+        flow->selected = 0;
+    }
 }
 }
 
@@ -210,10 +235,6 @@ void BulletHellGame::on_init(ecs::registry& reg)
         dissolve_shader = store->register_asset<assets::ShaderAsset>(std::string(), std::string(BULLETHELL_SHADER_DIR "/dissolve.fs"));
     }
 
-    bullethell::DiegeticEntities const diegetic = bullethell::create_diegetic(reg);
-    bullethell::TerminalEntities const terminal = bullethell::create_terminal(reg);
-    create_arena(reg, !client);
-
     // The run's scores and night, as the clients see them.
     if (mode == net::Mode::Server) {
         ecs::entity const arena = reg.create_entity();
@@ -262,10 +283,7 @@ void BulletHellGame::on_init(ecs::registry& reg)
         environment->shininess = 24.f;
     }
 
-    auto &controls = reg.emplace_resource<bullethell::ArenaControls>();
-    // There from the start; a client's is the server's.
-    if (!client)
-        controls.dungeon_seed = bullethell::random_dungeon_seed();
+    reg.emplace_resource<bullethell::ArenaControls>();
     reg.emplace_resource<bullethell::DayLight>();
     reg.emplace_resource<bullethell::Dungeon>();
     // Where the systems find all this. They add themselves (SYSTEM,
@@ -278,7 +296,29 @@ void BulletHellGame::on_init(ecs::registry& reg)
         .dissolve_shader = dissolve_shader,
         .hud = bullethell::create_hud(reg, screen_width, screen_height),
         .debug_text = bullethell::create_debug_text(reg, screen_width),
-        .diegetic = diegetic,
-        .terminal = terminal,
+        .scene = {},
+        .diegetic = std::nullopt,
+        .terminal = std::nullopt,
     });
+
+    // All that is above stays from one scene to the next.
+    for (std::size_t id = 0; id < reg.entity_id_limit(); ++id)
+        if (reg.is_entity_valid(ecs::entity(id)))
+            reg.emplace_component<scenes::Persistent>(ecs::entity(id));
+    reg.emplace_resource<scenes::Settings>(scenes::Settings{
+        .directory = BULLETHELL_SCENE_DIR,
+        // A client's crates and balls are the server's (see NetWorld.hpp).
+        .accept = [client](std::vector<std::string> const &components) {
+            return !client || std::ranges::find(components, "bullethell::Prop") == components.end();
+        },
+        .opened = scene_opened,
+    });
+    auto scenes = reg.resource<scenes::Scenes>();
+    if (online) {
+        // The same one for everybody.
+        scenes->open(bullethell::kFirstLevel);
+        scenes->apply(reg);
+    } else {
+        scenes->begin(reg, bullethell::kMenuScene, bullethell::kFirstLevel);
+    }
 }
