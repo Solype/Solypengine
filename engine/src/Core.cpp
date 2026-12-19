@@ -1,4 +1,5 @@
 #include "Core.hpp"
+#include "audio/SoundQueue.hpp"
 #include "components/AudioSource.hpp"
 #include "components/MusicSource.hpp"
 #include "components/Name.hpp"
@@ -14,6 +15,7 @@
 #include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
 #include "systems/TickBehaviorSystem.hpp"
+#include "systems/PoseSystem.hpp"
 #include "systems/TransformSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Event.hpp"
@@ -24,6 +26,7 @@
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/UiOverlay.hpp"
+#include "graphics/TextMetrics.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
@@ -218,6 +221,7 @@ void Core::register_native_components()
     _reg.register_component<components2d::SpriteAnimation>();
     _reg.register_component<components2d::Text>();
     _reg.register_component<components2d::Visibility>();
+    _reg.register_component<components2d::Layer>();
     _reg.register_component<components2d::Circle>();
     _reg.register_component<components2d::Rect>();
     _reg.register_component<components2d::Camera2D>();
@@ -225,10 +229,15 @@ void Core::register_native_components()
     _reg.register_component<components2d::CanvasTarget>();
     _reg.register_component<components3d::Cuboid>();
     _reg.register_component<components3d::CuboidChunk>();
+    _reg.register_component<ecs::DrawnRotation>();
     _reg.register_component<components3d::Sphere3D>();
     _reg.register_component<components3d::Camera>();
     _reg.register_component<components3d::MeshRenderer>();
     _reg.register_component<components3d::SkeletalAnimation>();
+    _reg.register_component<components3d::Pose>();
+    _reg.register_component<components3d::AnimationLayers>();
+    _reg.register_component<components3d::BoneRotations>();
+    _reg.register_component<components3d::AttachToBone>();
     _reg.register_component<components3d::Light>();
     _reg.register_component<components3d::Plane>();
     _reg.register_component<components3d::Material>();
@@ -236,6 +245,7 @@ void Core::register_native_components()
     _reg.register_component<components3d::NotOccluding>();
     _reg.register_component<components3d::Text3D>();
     _reg.register_component<audio::AudioSource>();
+    _reg.register_component<audio::AudioListener>();
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
@@ -250,6 +260,7 @@ void Core::register_native_resources()
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
     _reg.emplace_resource<renderer::Environment>();
     _reg.emplace_resource<renderer::CameraView>();
+    _reg.emplace_resource<renderer::TextMetrics>();
     _reg.emplace_resource<renderer::SceneOccluders>();
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     _reg.emplace_resource<renderer::UiOverlay>();
@@ -261,6 +272,8 @@ void Core::register_native_resources()
     _reg.emplace_resource<input::ButtonInput<input::KeyCode>>();
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
     _reg.emplace_resource<assets::AssetStore>();
+    _reg.emplace_resource<anim::Models>();
+    _reg.emplace_resource<audio::SoundQueue>();
 }
 
 void Core::register_native_events()
@@ -294,13 +307,15 @@ void Core::register_native_systems()
 
     // The physics plugin (plugins/physics) orders its systems around this
     // one: what moves Transform before it, what reads GlobalTransform after.
-    _reg.systems().add_system(std::make_unique<TransformSystem>());
+    auto const clocks = _reg.systems().add_system(std::make_unique<SkeletalAnimationSystem>());
+    auto poses = _reg.systems().add_system(std::make_unique<PoseSystem>());
+    poses.depends_on(clocks);
+    _reg.systems().add_system(std::make_unique<TransformSystem>()).depends_on(poses);
 
     // No explicit ordering needed relative to rendering: this is Game
     // category, RaylibRenderSystem is Graphics, and Graphics only starts
     // once every Game system has finished for the frame.
     _reg.systems().add_system(std::make_unique<SpriteAnimationSystem>());
-    _reg.systems().add_system(std::make_unique<SkeletalAnimationSystem>());
 }
 
 void Core::load_renderer()
@@ -510,6 +525,14 @@ bool Core::unload_plugin(std::string name, GameUnload game)
     return true;
 }
 
+void Core::run_between_frames()
+{
+    std::vector<std::function<void(ecs::registry&)>> functions;
+    functions.swap(_reg.resource<ecs::EngineState>()->between_frames);
+    for (auto const& function : functions)
+        function(_reg);
+}
+
 void Core::process_library_requests()
 {
     std::vector<ecs::LibraryRequest> requests;
@@ -652,12 +675,20 @@ void Core::run()
         }
         _reg.run_update_systems(dt * time_scale);
         // Drawn between the last two ticks (no fixed step: the last one).
-        if (!_headless)
+        if (!_headless) {
             ecs::apply_interpolated_placements(_reg.get_components<ecs::GlobalTransform>(),
                 fixed_dt > 0.0f ? accumulator / fixed_dt : 1.0f);
+            ecs::apply_drawn_rotations(_reg.get_components<ecs::GlobalTransform>(), _reg.get_components<ecs::DrawnRotation>(),
+                [this](ecs::entity const& e) { return _reg.is_entity_valid(e); });
+            anim::draw_poses(_reg.get_components<components3d::Pose>(), fixed_dt > 0.0f ? accumulator / fixed_dt : 1.0f);
+        }
         _reg.run_graphics_systems(dt * time_scale);
+        // Nobody to hear them.
+        if (!_renderer)
+            _reg.resource<audio::SoundQueue>()->take();
         if (!_headless)
             ecs::restore_tick_placements(_reg.get_components<ecs::GlobalTransform>());
+        run_between_frames();
         // No system running: plugins and the game can come and go.
         process_library_requests();
 #ifdef SOLYPENGINE_EDITOR_TOOLS

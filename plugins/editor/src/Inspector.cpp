@@ -4,7 +4,7 @@
 #include "editor/EntityField.hpp"
 #include "editor/Viewport.hpp"
 #include "graphics/AssetStore.hpp"
-#include "scene/Scene.hpp"
+#include "editor/OpenScenes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/type_ptr.hpp>
@@ -70,13 +70,13 @@ bool edit_asset(ecs::registry& reg, char const *label, renderer::AssetId& id)
     return edited;
 }
 
-// Edits are kept in the scene too, if the entity is part of it: that's
+// Edits are kept in the scene too, if the entity is part of one: that's
 // what gets saved (see ecs::Scene).
 template<typename Record>
-void record(ecs::registry& reg, Record const& what)
+void record(ecs::registry& reg, ecs::entity entity, Record const& what)
 {
-    if (auto scene = reg.resource<ecs::Scene>(); scene.is_valid())
-        what(*scene.operator->().operator->());
+    if (ecs::Scene *scene = scene_of(reg, entity))
+        what(*scene);
 }
 
 bool same_rotation(glm::quat const& a, glm::quat const& b)
@@ -251,7 +251,7 @@ void Inspector::draw_component(ecs::registry& reg, ecs::entity entity, ecs::Comp
             ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
             for (auto const& field : info.fields)
                 if (draw_field(reg, entity, info, field, component, selected)) {
-                    record(reg, [&](ecs::Scene& scene) { scene.record_field(reg, entity, info, field); });
+                    record(reg, entity, [&](ecs::Scene& scene) { scene.record_field(reg, entity, info, field); });
                     if (info.name == "ecs::Transform" || info.name == "physics::Collider3D")
                         wake_bodies(reg);
                 }
@@ -261,7 +261,7 @@ void Inspector::draw_component(ecs::registry& reg, ecs::entity entity, ecs::Comp
     ImGui::PopID();
     if (!keep) {
         info.remove(reg, entity);
-        record(reg, [&](ecs::Scene& scene) { scene.forget_component(reg, entity, info); });
+        record(reg, entity, [&](ecs::Scene& scene) { scene.forget_component(reg, entity, info); });
     }
 }
 
@@ -284,7 +284,7 @@ void Inspector::draw_add_component(ecs::registry& reg, ecs::entity entity)
                 continue;
             if (ImGui::Selectable(info->name.c_str())) {
                 info->add(reg, entity);
-                record(reg, [&](ecs::Scene& scene) { scene.record_component(reg, entity, *info); });
+                record(reg, entity, [&](ecs::Scene& scene) { scene.record_component(reg, entity, *info); });
                 ImGui::CloseCurrentPopup();
             }
         }
@@ -321,12 +321,10 @@ void Inspector::draw(ecs::registry& reg, std::optional<ecs::entity>& selected)
             reg.remove_component<ecs::Name>(entity);
         else
             reg.emplace_component<ecs::Name>(entity, ecs::Name{ name });
-        record(reg, [&](ecs::Scene& scene) { scene.record_name(reg, entity); });
+        record(reg, entity, [&](ecs::Scene& scene) { scene.record_name(reg, entity); });
     }
-    record(reg, [&](ecs::Scene& scene) {
-        if (!scene.contains(reg, entity))
-            ImGui::TextDisabled("Not in the scene: edits aren't saved");
-    });
+    if (active_scene(reg) && !scene_of(reg, entity))
+        ImGui::TextDisabled("Not in the scene: edits aren't saved");
     ImGui::Separator();
 
     for (auto const *info : reg.component_infos())

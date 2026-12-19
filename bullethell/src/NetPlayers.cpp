@@ -56,6 +56,11 @@ Vec3 spawn_point(net::ClientId client)
     return { 70.0f * std::cos(angle), 70.0f * std::sin(angle), 0.0f };
 }
 
+Quat player_rotation(float yaw)
+{
+    return glm::angleAxis(yaw + std::numbers::pi_v<float> / 2.0f, Vec3 { 0.0f, 0.0f, 1.0f });
+}
+
 glm::vec2 drive_player(ecs::Transform& transform, physics::RigidBody3D& body, input::PlayerInput const& input)
 {
     constexpr float kSpeed = 220.0f;
@@ -83,11 +88,7 @@ glm::vec2 drive_player(ecs::Transform& transform, physics::RigidBody3D& body, in
         vertical = kJumpSpeed;
     body.linear_velocity = { move.x, move.y, vertical };
 
-    // Face forward. Built the way the renderer's third-person camera
-    // reads it back (forward == -local Y after rotation), so the camera
-    // ends up exactly behind it.
-    float const angle = glm::degrees(std::atan2(forward.y, forward.x)) + 90.0f;
-    transform.set_local_rotation(glm::angleAxis(glm::radians(angle), Vec3 { 0.0f, 0.0f, 1.0f }));
+    transform.set_local_rotation(player_rotation(yaw));
     return forward;
 }
 

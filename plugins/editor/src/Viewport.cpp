@@ -8,8 +8,9 @@
 #include "editor/EntityList.hpp"
 #include "graphics/Picking.hpp"
 #include "graphics/SceneOccluders.hpp"
+#include "graphics/TextMetrics.hpp"
 #include "graphics/components3d.hpp"
-#include "scene/Scene.hpp"
+#include "editor/OpenScenes.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -168,6 +169,37 @@ bool is_flat(ecs::registry& reg, ecs::entity entity)
             || has<components2d::Circle>(reg, entity) || has<components2d::Text>(reg, entity));
 }
 
+ecs::ComponentInfo const *find_info(ecs::registry& reg, std::string const& name)
+{
+    for (auto const *info : reg.component_infos())
+        if (info->name == name)
+            return info;
+    return nullptr;
+}
+
+ecs::FieldInfo const *find_field(ecs::ComponentInfo const& info, std::string const& name)
+{
+    auto const found = std::ranges::find(info.fields, name, &ecs::FieldInfo::name);
+    return found == info.fields.end() ? nullptr : &*found;
+}
+
+// Takes a field's value as the starting one too, if the entity is in a scene.
+void record(ecs::registry& reg, ecs::entity entity, ecs::ComponentInfo const& info, ecs::FieldInfo const& field)
+{
+    if (ecs::Scene *scene = scene_of(reg, entity))
+        scene->record_field(reg, entity, info, field);
+}
+
+// On the screen, not on a canvas shown in the world.
+bool is_on_screen(ecs::registry& reg, ecs::entity entity)
+{
+    if (has<components2d::CanvasTarget>(reg, entity))
+        return false;
+    ecs::ComponentInfo const *box = find_info(reg, "ui::Box");
+    return (box && box->find(reg, entity))
+        || (is_flat(reg, entity) && !has<components2d::Camera2D>(reg, entity));
+}
+
 bool has_3d_look(ecs::registry& reg, ecs::entity entity)
 {
     return has<components3d::Cuboid>(reg, entity) || has<components3d::Sphere3D>(reg, entity)
@@ -262,14 +294,6 @@ std::optional<Collider> read_collider(ecs::ComponentInfo const& info, void const
             collider.offset = *offset, ++found;
     }
     return found == 5 ? std::optional(collider) : std::nullopt;
-}
-
-ecs::ComponentInfo const *find_info(ecs::registry& reg, std::string const& name)
-{
-    for (auto const *info : reg.component_infos())
-        if (info->name == name)
-            return info;
-    return nullptr;
 }
 
 // A button that stays lit while `on`.
@@ -597,7 +621,7 @@ bool Viewport::draw_gizmo(ecs::registry& reg, ImDrawList& list, ecs::entity sele
         }
         if (valid)
             wake_bodies(reg);
-        if (auto scene = reg.resource<ecs::Scene>(); valid && scene.is_valid())
+        if (ecs::Scene *scene = scene_of(reg, selected); valid && scene)
             if (auto const *info = find_info(reg, "ecs::Transform"))
                 for (auto const& described : info->fields)
                     if (described.name == field)
@@ -672,6 +696,7 @@ void Viewport::draw_toolbar(ecs::registry& reg, std::optional<ecs::entity>& sele
         ImGui::SameLine();
         if (toggle("HUD", _show_hud))
             _show_hud = !_show_hud;
+        ImGui::SetItemTooltip("The game's 2D: menus, HUD. Click an element to select it (again: the one below),\npull it to move it, Ctrl held: by steps of 10");
         ImGui::SameLine();
         if (toggle("Fog", _show_fog))
             _show_fog = !_show_fog;
@@ -701,8 +726,168 @@ void Viewport::draw_toolbar(ecs::registry& reg, std::optional<ecs::entity>& sele
     ImGui::End();
 }
 
+void Viewport::find_flats(ecs::registry& reg, renderer::UiOverlay& overlay, std::optional<ecs::entity> selected, glm::vec4 room)
+{
+    // Another scene, or one just selected: shown if that's what there is to
+    // edit. Then it's up to the toolbar's button.
+    scenes::Scenes const *scenes = open_scenes(reg);
+    if (scenes && _scenes_seen != scenes->changes()) {
+        _scenes_seen = scenes->changes();
+        _show_hud = false;
+        auto& objects = reg.get_components<ecs::SceneObject>();
+        for (std::size_t const id : objects.used_indices())
+            _show_hud = _show_hud || is_on_screen(reg, reg.entity_from_index(id));
+    }
+    if (selected && selected != _last_selected && is_on_screen(reg, *selected))
+        _show_hud = true;
+    _last_selected = selected;
+
+    // The whole screen, in what is left under the toolbar.
+    constexpr float kToolbar = 44.0f;
+    constexpr float kMargin = 8.0f;
+    glm::vec2 const game = glm::max(overlay.display_size, glm::vec2(1.0f));
+    glm::vec2 const free = glm::max(glm::vec2(room.z - 2.0f * kMargin, room.w - kToolbar - kMargin), glm::vec2(64.0f, 36.0f));
+    _screen_zoom = std::min({ free.x / game.x, free.y / game.y, 1.0f });
+    glm::vec2 const size = game * _screen_zoom;
+    glm::vec2 const at = glm::round(glm::vec2(room.x + kMargin, room.y + kToolbar) + (free - size) * 0.5f);
+    _screen = { at, size };
+    overlay.hide_2d = !_show_hud;
+    overlay.frame_2d = _screen;
+
+    _flats.clear();
+    if (!_show_hud)
+        return;
+    ecs::ComponentInfo const *box_info = find_info(reg, "ui::Box");
+    ecs::FieldInfo const *box_position = box_info ? find_field(*box_info, "rect_position") : nullptr;
+    ecs::FieldInfo const *box_size = box_info ? find_field(*box_info, "rect_size") : nullptr;
+    auto& layers = reg.get_components<components2d::Layer>();
+    auto& globals = reg.get_components<ecs::GlobalTransform>();
+    for (std::size_t const id : globals.used_indices()) {
+        ecs::entity const entity = reg.entity_from_index(id);
+        if (!globals.contains(id) || !is_on_screen(reg, entity) || (is_hidden(reg, entity) && selected != entity))
+            continue;
+        Flat flat{ entity, globals[id]->get_position(), { 0.0f, 0.0f }, layers.contains(id) ? layers[id]->order : 0 };
+        glm::vec2 const scale = globals[id]->get_scale();
+        if (void const *box = box_position && box_size ? box_info->find(reg, entity) : nullptr) {
+            flat.position = std::get<glm::vec2>(box_position->get(box));
+            flat.size = std::get<glm::vec2>(box_size->get(box));
+        } else if (auto& rects = reg.get_components<components2d::Rect>(); rects.contains(id)) {
+            flat.size = rects[id]->size * scale;
+            flat.position -= flat.size * 0.5f;
+        } else if (auto& circles = reg.get_components<components2d::Circle>(); circles.contains(id)) {
+            flat.size = glm::vec2(circles[id]->radius * (scale.x + scale.y));
+            flat.position -= flat.size * 0.5f;
+        } else if (auto& texts = reg.get_components<components2d::Text>(); texts.contains(id)) {
+            auto const metrics = reg.resource<renderer::TextMetrics>();
+            flat.size = (metrics.is_valid() ? metrics->measure(*texts[id]) : renderer::estimate_text(*texts[id])) * scale;
+            flat.position.x -= texts[id]->align == components2d::Text::Align::Left ? 0.0f
+                : texts[id]->align == components2d::Text::Align::Center ? flat.size.x * 0.5f : flat.size.x;
+        } else {
+            flat.size = glm::vec2(32.0f); // a Sprite: only the renderer knows
+        }
+        _flats.push_back(flat);
+    }
+    // In front first; of two on the same layer, the smallest.
+    std::ranges::stable_sort(_flats, [](Flat const& a, Flat const& b) {
+        return a.layer != b.layer ? a.layer > b.layer : a.size.x * a.size.y < b.size.x * b.size.y;
+    });
+}
+
+void Viewport::draw_flats(ImDrawList& list, std::optional<ecs::entity> selected) const
+{
+    if (!_show_hud)
+        return;
+    auto const outline = [&](glm::vec2 position, glm::vec2 size, ImU32 color, float thickness) {
+        glm::vec2 const low = glm::vec2(_screen) + position * _screen_zoom;
+        glm::vec2 const high = low + size * _screen_zoom;
+        list.AddRect({ low.x, low.y }, { high.x, high.y }, color, 0.0f, 0, thickness);
+    };
+    outline({ 0.0f, 0.0f }, glm::vec2(_screen.z, _screen.w) / _screen_zoom, IM_COL32(150, 160, 180, 160), 1.0f);
+    for (Flat const& flat : _flats)
+        if (selected != flat.entity)
+            outline(flat.position, flat.size, IM_COL32(120, 190, 255, 60), 1.0f);
+    for (Flat const& flat : _flats)
+        if (selected == flat.entity)
+            outline(flat.position, flat.size, kSelectedColor, 2.0f);
+}
+
+void Viewport::move_flat(ecs::registry& reg, ecs::entity entity, glm::vec2 to) const
+{
+    if (auto const *info = find_info(reg, "ui::Box"); info && info->find(reg, entity)) {
+        ecs::FieldInfo const& offset = *find_field(*info, "offset");
+        offset.set(info->find(reg, entity), to);
+        record(reg, entity, *info, offset);
+        return;
+    }
+    auto& transforms = reg.get_components<ecs::Transform>();
+    if (!transforms.contains(entity))
+        return;
+    transforms[entity]->set_local_position({ to, transforms[entity]->get_local_position().z });
+    ecs::ComponentInfo const& info = *find_info(reg, "ecs::Transform");
+    record(reg, entity, info, *find_field(info, "position"));
+}
+
+bool Viewport::pull_flats(ecs::registry& reg, std::optional<ecs::entity>& selected)
+{
+    ImGuiIO const& io = ImGui::GetIO();
+    glm::vec2 const cursor = (glm::vec2(io.MousePos.x, io.MousePos.y) - glm::vec2(_screen)) / _screen_zoom;
+
+    if (_pulled && (!reg.is_entity_valid(_pulled->entity) || selected != _pulled->entity))
+        _pulled.reset();
+    if (_pulled) {
+        glm::vec2 const by = cursor - _pulled->from;
+        // A hand isn't that steady when it clicks.
+        _pulled->moved = _pulled->moved || glm::length(by) * _screen_zoom > 3.0f;
+        if (_pulled->moved) {
+            glm::vec2 to = glm::round(_pulled->start + by);
+            if (io.KeyCtrl)
+                to = glm::round(to / 10.0f) * 10.0f;
+            move_flat(reg, _pulled->entity, to);
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            if (!_pulled->moved && _pulled->below)
+                selected = _pulled->below;
+            _pulled.reset();
+        }
+        return true;
+    }
+    if (!_show_hud || io.WantCaptureMouse || _looking || _panning)
+        return false;
+
+    // What fills the screen is behind everything: from the Outliner.
+    glm::vec2 const whole = glm::vec2(_screen.z, _screen.w) / _screen_zoom - 1.0f;
+    std::vector<ecs::entity> under;
+    for (Flat const& flat : _flats) {
+        glm::vec2 const inside = cursor - flat.position;
+        if (inside.x >= 0.0f && inside.y >= 0.0f && inside.x <= flat.size.x && inside.y <= flat.size.y
+            && (flat.size.x < whole.x || flat.size.y < whole.y))
+            under.push_back(flat.entity);
+    }
+    if (under.empty())
+        return false;
+    if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        ImGui::SetTooltip("#%zu  %s", static_cast<std::size_t>(under.front()), entity_label(reg, under.front()).c_str());
+        return true;
+    }
+
+    // The one selected stays, to be pulled even from under another.
+    auto const found = selected ? std::ranges::find(under, *selected) : under.end();
+    Pulled pulled{ under.front(), cursor, { 0.0f, 0.0f }, false, std::nullopt };
+    if (found != under.end()) {
+        pulled.entity = *found;
+        pulled.below = std::next(found) == under.end() ? under.front() : *std::next(found);
+    }
+    selected = pulled.entity;
+    if (auto const *info = find_info(reg, "ui::Box"); info && info->find(reg, pulled.entity))
+        pulled.start = std::get<glm::vec2>(find_field(*info, "offset")->get(info->find(reg, pulled.entity)));
+    else if (auto& transforms = reg.get_components<ecs::Transform>(); transforms.contains(pulled.entity))
+        pulled.start = transforms[pulled.entity]->get_local_position();
+    _pulled = pulled;
+    return true;
+}
+
 void Viewport::draw(ecs::registry& reg, renderer::UiOverlay& overlay, std::optional<ecs::entity>& selected,
-    glm::vec2 corner, float dt)
+    glm::vec4 room, float dt)
 {
     if (!_available)
         return;
@@ -720,10 +905,10 @@ void Viewport::draw(ecs::registry& reg, renderer::UiOverlay& overlay, std::optio
     control_camera(reg, overlay, selected, dt);
     _view = _camera.view(std::max(overlay.display_size.x, 1.0f), std::max(overlay.display_size.y, 1.0f));
     overlay.camera = _view;
-    overlay.hide_2d = !_show_hud;
+    find_flats(reg, overlay, selected, room);
     overlay.hide_fog = !_show_fog;
 
-    ImGui::SetNextWindowPos({ corner.x + 8.0f, corner.y + 8.0f });
+    ImGui::SetNextWindowPos({ room.x + 8.0f, room.y + 8.0f });
     draw_toolbar(reg, selected);
 
     // Under the panels.
@@ -733,6 +918,9 @@ void Viewport::draw(ecs::registry& reg, renderer::UiOverlay& overlay, std::optio
     if (selected)
         draw_selection(reg, list, *selected);
     draw_markers(list, selected);
+    draw_flats(list, selected);
+    if (pull_flats(reg, selected))
+        return;
     bool const gizmo_has_mouse = selected && draw_gizmo(reg, list, *selected);
 
     ImGuiIO const& io = ImGui::GetIO();

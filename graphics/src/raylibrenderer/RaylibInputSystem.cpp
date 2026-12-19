@@ -213,6 +213,12 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
+    // Before anyone lays anything out for this frame. Minimized, it has none.
+    if (auto window = sys_con.resource<WindowInfo>(); window.is_valid() && GetScreenWidth() > 0 && GetScreenHeight() > 0) {
+        window->width = GetScreenWidth();
+        window->height = GetScreenHeight();
+    }
+
     if (auto window = sys_con.resource<WindowInfo>(); window.is_valid() && window->effective_cursor_mode() != _cursor_mode) {
         _cursor_mode = window->effective_cursor_mode();
         _frames_to_skip_motion = 2;

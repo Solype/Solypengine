@@ -67,6 +67,13 @@ struct Visibility {
     bool visible = true;
 };
 
+// What is drawn over what on the same picture: higher ones over lower ones,
+// whatever the kinds. 0 without it. Within a layer, Sprites, then Rects,
+// Circles and Texts, each in the order they were made.
+struct Layer {
+    int order = 0;
+};
+
 // Pins this entity's 2D components (Sprite, Rect, Circle, Text) to a point
 // of the 3D world: they're drawn where the entity's own position (its
 // GlobalTransform, gameplay space, z = altitude) appears through the

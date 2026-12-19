@@ -103,6 +103,19 @@ void test_files()
         CHECK(renderer::asset_exists(file.path), "%s", file.path);
     }
     CHECK(!assets::find_embedded_file("./games/Nothing.glb"), "found what isn't");
+
+    // Every scene, as the scenes plugin lists them.
+    auto const scenes = assets::embedded_files_in("./games/scenes");
+    std::size_t sources = 0;
+    for (auto const& file : std::filesystem::directory_iterator(SOURCE_DIRECTORY "/bullethell/scenes")) {
+        ++sources;
+        std::ifstream in(file.path(), std::ios::binary);
+        std::string const expected { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+        auto const found = assets::find_embedded_file("./games/scenes/" + file.path().filename().string());
+        CHECK(found && found->size() == expected.size() && !std::memcmp(found->data(), expected.data(), expected.size()),
+            "%s isn't in", file.path().c_str());
+    }
+    CHECK(scenes.size() == sources, "%zu scenes listed, %zu files", scenes.size(), sources);
 }
 
 // Through raylib, as the renderer reads them.

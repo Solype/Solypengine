@@ -7,6 +7,7 @@
 #include "Transform.hpp"
 #include "ecs/Entity.hpp"
 #include "ecs/SparseArray.hpp"
+#include <functional>
 
 namespace ecs {
 
@@ -43,10 +44,25 @@ void capture_previous_placements(sparse_array<GlobalTransform>& globals);
 // Core, around Graphics: what is drawn is `alpha` (EngineState::tick_alpha)
 // of the way from the previous tick's placement to the last tick's, so
 // motion is smooth at any frame rate, one tick behind the simulation;
-// then the tick's placements are put back.
-// shortcut: a teleport is drawn crossing the gap for one frame; add a
-// way to skip the blend (a flag on Transform) when that shows.
+// then the tick's placements are put back. Transform::teleport skips the
+// blend.
 void apply_interpolated_placements(sparse_array<GlobalTransform>& globals, float alpha);
 void restore_tick_placements(sparse_array<GlobalTransform>& globals);
+
+// The rotation, in the world, its entity is drawn with, whatever the last
+// tick's: a player's view follows the mouse at every frame, not at every
+// tick. What is attached to it (a camera, a weapon) turns with it. Set every
+// frame by an Update system, to what the simulation is about to turn it to.
+// Not on an entity attached to another that has one.
+struct DrawnRotation {
+    Quat rotation{ 1.0f, 0.0f, 0.0f, 0.0f };
+    // Off: drawn as the ticks say.
+    bool enabled = true;
+};
+
+// Core, right after apply_interpolated_placements. Put back the same way.
+// `is_valid`: registry::is_entity_valid, for the parents.
+void apply_drawn_rotations(sparse_array<GlobalTransform>& globals, sparse_array<DrawnRotation> const& rotations,
+    std::function<bool(ecs::entity const&)> const& is_valid);
 
 }

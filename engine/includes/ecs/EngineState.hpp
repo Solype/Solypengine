@@ -1,10 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace ecs {
+
+class registry;
 
 // A plugin or the game to load, unload or reload, see
 // EngineState::library_requests.
@@ -56,6 +59,10 @@ struct EngineState {
     // straight into it, past its menus. Set by the tool, put back to false
     // by the game once done; one without menus can ignore it.
     bool start_level = false;
+
+    // The scenes open are being edited, not played: a game adds nothing to
+    // them (its menus, its HUD). Set by the tool.
+    bool editing = false;
 #endif
 
     // The time scale that applies now, `frozen` included (frozen_steps
@@ -109,6 +116,12 @@ struct EngineState {
     // (never while their systems run), then empties the list. A game can
     // ask for its own unload or reload this way.
     std::vector<LibraryRequest> library_requests;
+
+    // For what needs the registry with no system running, deleting or
+    // creating many entities at once: push a function from any system, Core
+    // calls each once at the end of the frame, after Graphics and before
+    // library_requests. What one of them adds waits for the next frame.
+    std::vector<std::function<void(registry&)>> between_frames;
 };
 
 }

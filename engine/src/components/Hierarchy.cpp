@@ -1,6 +1,7 @@
 #ifdef SOLYPENGINE_EDITOR_TOOLS
 
 #include "components/Hierarchy.hpp"
+#include "animation/Pose.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Transform.hpp"
 #include <cmath>
@@ -23,6 +24,8 @@ glm::mat4 world_matrix(registry& reg, ecs::entity entity)
         auto const parent = globals.contains(entity) ? globals[entity]->_parent : std::nullopt;
         if (!parent || !reg.is_entity_valid(*parent) || !transforms.contains(*parent))
             return matrix;
+        if (auto& attached = reg.get_components<components3d::AttachToBone>(); attached.contains(entity))
+            matrix = attached[entity]->socket * matrix;
         entity = *parent;
     }
     return matrix;

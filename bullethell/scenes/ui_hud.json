@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Screen",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Percent",
+          "height": "Percent",
+          "size": [100.0, 100.0],
+          "layer": 10,
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Scores",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "offset": [20.0, 20.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Temps : {time:1} s    Kills : {kills}",
+          "size": 22.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Left",
+          "font": null
+        },
+        "ui::Label": {
+          "text": "Temps : {time:1} s    Kills : {kills}"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Health",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "offset": [20.0, 54.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "ui::Stack": {
+          "direction": "Row",
+          "align": "Center",
+          "spacing": 12.0
+        }
+      }
+    },
+    {
+      "id": 4,
+      "name": "PV",
+      "parent": 3,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "PV",
+          "size": 20.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Left",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 5,
+      "name": "Health bar",
+      "parent": 3,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Pixels",
+          "height": "Pixels",
+          "size": [200.0, 18.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "color": [0.196, 0.196, 0.196, 1.0],
+          "size": [32.0, 32.0]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "name": "Health left",
+      "parent": 5,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Percent",
+          "height": "Percent",
+          "size": [100.0, 100.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "size": [32.0, 32.0],
+          "color": [1.0, 1.0, 1.0, 1.0]
+        },
+        "ui::Bar": {
+          "value": "health",
+          "empty_color": [1.0, 0.0, 0.15, 1.0],
+          "full_color": [0.0, 1.0, 0.15, 1.0]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "name": "Controls",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.0, 1.0],
+          "pivot": [0.0, 1.0],
+          "offset": [20.0, -18.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "ZQSD : bouger    Souris : viser    Clic gauche : tirer    Échap : pause    F3 : debug",
+          "size": 18.0,
+          "color": [0.667, 0.667, 0.667, 1.0],
+          "align": "Left",
+          "font": null
+        }
+      }
+    }
+  ]
+}

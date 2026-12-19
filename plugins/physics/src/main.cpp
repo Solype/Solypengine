@@ -16,6 +16,7 @@
 #include "systems/GravitySystem.hpp"
 #include "systems/MovementSystem.hpp"
 #include "systems/PhysicsSystem3D.hpp"
+#include "systems/PoseSystem.hpp"
 #include "systems/TransformSystem.hpp"
 #include <cstdio>
 #include <memory>
@@ -84,6 +85,9 @@ struct PhysicsPlugin : PluginInterface {
         // queue, this one appends to it.
         auto physics3d_id = reg.systems().add_system(std::make_unique<PhysicsSystem3D>());
         physics3d_id.depends_on(gravity_id);
+        // Places what is on a bone: colliders are there this tick.
+        if (auto const pose_id = reg.systems().find_system<PoseSystem>())
+            physics3d_id.depends_on(*pose_id);
         if (transform_id)
             transform_id->depends_on(physics3d_id);
     }

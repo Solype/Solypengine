@@ -84,6 +84,8 @@ add_executable(ecs_tests
     ${ECS_CORE_SOURCES}
     src/systems/TickBehaviorSystem.cpp
     src/components/GlobalTransform.cpp
+    src/components/Transform.cpp
+    src/systems/TransformSystem.cpp
     src/graphics/Color.cpp
 )
 target_include_directories(ecs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
@@ -109,6 +111,44 @@ target_compile_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
 target_link_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
 add_test(NAME render COMMAND render_tests)
 
+# Headless tests of what is heard: no sound card, a speaker that takes notes.
+add_executable(audio_tests
+    tests/audio_tests.cpp
+    ${ECS_CORE_SOURCES}
+    src/audio/Mixer.cpp
+    src/components/GlobalTransform.cpp
+    src/graphics/Color.cpp
+)
+target_include_directories(audio_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+target_link_libraries(audio_tests PRIVATE glm)
+target_compile_features(audio_tests PRIVATE cxx_std_20)
+target_compile_options(audio_tests PRIVATE ${SOLYPENGINE_ASAN})
+target_link_options(audio_tests PRIVATE ${SOLYPENGINE_ASAN})
+add_test(NAME audio COMMAND audio_tests)
+
+# Headless tests of models and skeletons, on the robot: no window, no GPU.
+add_executable(animation_tests
+    tests/animation_tests.cpp
+    ${ECS_CORE_SOURCES}
+    src/animation/Gltf.cpp
+    src/animation/Model.cpp
+    src/animation/Pose.cpp
+    src/components/GlobalTransform.cpp
+    src/components/Transform.cpp
+    src/graphics/AssetStore.cpp
+    src/graphics/Color.cpp
+    src/graphics/EmbeddedFiles.cpp
+    src/systems/PoseSystem.cpp
+    src/systems/SkeletalAnimationSystem.cpp
+    src/systems/TransformSystem.cpp
+)
+target_include_directories(animation_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+target_link_libraries(animation_tests PRIVATE glm nlohmann_json::nlohmann_json)
+target_compile_features(animation_tests PRIVATE cxx_std_20)
+target_compile_options(animation_tests PRIVATE ${SOLYPENGINE_ASAN})
+target_link_options(animation_tests PRIVATE ${SOLYPENGINE_ASAN})
+add_test(NAME animation COMMAND animation_tests ${CMAKE_SOURCE_DIR}/bullethell/Robot.glb)
+
 # Loads, unloads and reloads real libraries: two generations of a tiny game
 # made for it, then the plugins and the game, opened and closed only.
 # dlopen: not on Windows. It needs them all built, into the source tree:
@@ -132,7 +172,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS AND NOT SOLYPENGINE_PACKAGE)
     set_target_properties(reload_tests PROPERTIES ENABLE_EXPORTS ON)
 
     set(reloaded_libraries)
-    foreach(library stats stats_report physics network editor bullethell)
+    foreach(library stats stats_report physics network scenes ui editor bullethell)
         if(TARGET ${library})
             list(APPEND reloaded_libraries $<TARGET_FILE:${library}>)
             add_dependencies(reload_tests ${library})

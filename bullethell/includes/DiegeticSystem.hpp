@@ -25,7 +25,7 @@
 //   (components2d::WorldAnchor, added by EnemySpawnSystem) — shown only
 //   while playing.
 //
-// The entities are created once (create_diegetic, from on_init); every
+// The entities are created once (create_diegetic), with a scene that has them; every
 // frame this pans the camera and rewrites the overlay.
 SYSTEM(DiegeticSystem,
     ecs::Components<ecs::Transform, components2d::Text, components2d::Circle, bullethell::Enemy, bullethell::Dying>,
@@ -37,5 +37,4 @@ SYSTEM(DiegeticSystem,
 private:
     float _time = 0.0f;
     float _pan_time = 0.0f;
-    int _shown_kills = -1;
 };
