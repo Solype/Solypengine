@@ -40,7 +40,24 @@ void describe_common(ecs::registry& reg)
 
     reg.describe_component<audio::AudioSource>()
         .field("sound", &audio::AudioSource::sound)
-        .field("play_requested", &audio::AudioSource::play_requested);
+        .field("play_requested", &audio::AudioSource::play_requested)
+        .field("stop_requested", &audio::AudioSource::stop_requested)
+        .field("looping", &audio::AudioSource::looping)
+        .read_only("is_playing", &audio::AudioSource::is_playing)
+        .property("volume", [](audio::AudioSource const& s) { return s.playback.volume; },
+            [](audio::AudioSource& s, float v) { s.playback.volume = v; }).range(0.0f, 10.0f).step(0.01f)
+        .property("pitch", [](audio::AudioSource const& s) { return s.playback.pitch; },
+            [](audio::AudioSource& s, float v) { s.playback.pitch = v; }).range(0.01f, 10.0f).step(0.01f)
+        .property("spatial", [](audio::AudioSource const& s) { return s.playback.spatial; },
+            [](audio::AudioSource& s, bool v) { s.playback.spatial = v; })
+        .property("min_distance", [](audio::AudioSource const& s) { return s.playback.min_distance; },
+            [](audio::AudioSource& s, float v) { s.playback.min_distance = v; }).range(0.0f, kHuge).step(1.0f)
+        .property("max_distance", [](audio::AudioSource const& s) { return s.playback.max_distance; },
+            [](audio::AudioSource& s, float v) { s.playback.max_distance = v; }).range(0.0f, kHuge).step(1.0f)
+        .property("linear", [](audio::AudioSource const& s) { return s.playback.rolloff == audio::Rolloff::Linear; },
+            [](audio::AudioSource& s, bool v) { s.playback.rolloff = v ? audio::Rolloff::Linear : audio::Rolloff::Natural; });
+    reg.describe_component<audio::AudioListener>()
+        .field("volume", &audio::AudioListener::volume).range(0.0f, 1.0f).step(0.01f);
 
     reg.describe_component<audio::MusicSource>()
         .field("music", &audio::MusicSource::music)

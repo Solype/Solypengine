@@ -220,6 +220,8 @@ The suites run with no window and no plugin loading:
   cache that skips boxes that didn't move, the camera frustum, and the order
   the 2D is drawn in.
 
+- `engine/tests/audio_tests.cpp` covers what is heard, without a sound card:
+  distance, left and right, loops, entities that go, too many sounds.
 - `engine/tests/animation_tests.cpp` covers models and skeletons on the
   robot: clips, fades, layers, turned bones, a weapon in a hand, damaged
   files.
@@ -286,6 +288,7 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
     ecs/          registry, SparseArray, BaseSystem, SystemAccessor, Command, Event, Resource, scheduler
     components/   Transform, GlobalTransform, Audio...
     systems/      Transform, PlayerInput, Sprite/SkeletalAnimation, Pose
+    audio/        SoundQueue, Mixer (what is heard, from where)
     animation/    Model (glTF files), Pose (skeletons)
     graphics/     IRenderer, AssetStore, components3d, Color, WindowInfo, Environment
     input/        KeyCode, MouseButton, ButtonInput, InputEvents
@@ -531,6 +534,28 @@ reg.emplace_component<components3d::AttachToBone>(weapon).bone = "Palm1.R";
   straight lines. They are read at the first tick that needs them.
 - With raylib, an entity with a `Pose` is drawn on its own rather than
   instanced.
+
+### Sound
+
+```cpp
+// From an entity, following it. Looping: an engine, a lamp humming.
+reg.emplace_component<audio::AudioSource>(drone) = { .sound = hum, .play_requested = true, .looping = true,
+    .playback = { .spatial = true, .min_distance = 30.0f, .max_distance = 400.0f } };
+// Once, from a place, as many as needed in a tick, from any system.
+sys.resource<audio::SoundQueue>()->play(shot, position, { .volume = 0.8f });
+// The ears.
+reg.emplace_component<audio::AudioListener>(player);
+```
+
+- Spatial sounds get quieter with distance and come from the left or the
+  right. Without an `AudioListener`, the camera on screen listens.
+- `Playback::occlusion` (0 to 1) muffles a sound behind a wall: the game
+  sets it, from a raycast for example.
+- Stereo only: ahead and behind sound the same. Use mono files.
+- At most 48 sounds at once, the faintest gives way; a loop out of reach
+  costs nothing.
+- `audio::Mixer` decides all that in the engine; a renderer only implements
+  `audio::Speaker`. The ASCII renderer and servers stay silent.
 
 ### Physics 3D
 

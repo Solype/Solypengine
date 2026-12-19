@@ -334,7 +334,7 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
             }
             else if constexpr (std::is_same_v<T, assets::SoundAsset>)
             {
-                _sounds.emplace(id, LoadSound(asset.get_path().c_str()));
+                _speaker.add(id, asset.get_path());
             }
             else if constexpr (std::is_same_v<T, assets::MusicAsset>)
             {
@@ -738,12 +738,6 @@ const Font* RaylibRenderer::get_font(AssetId id) const
     return it != _fonts.end() ? &it->second : nullptr;
 }
 
-const Sound* RaylibRenderer::get_sound(AssetId id) const
-{
-    auto it = _sounds.find(id);
-    return it != _sounds.end() ? &it->second : nullptr;
-}
-
 const Music* RaylibRenderer::get_music(AssetId id) const
 {
     auto it = _musics.find(id);
@@ -756,7 +750,7 @@ void RaylibRenderer::unload_all()
     for (auto& [id, target] : _targets) UnloadRenderTexture(target);
     _targets.clear();
     for (auto& [id, font] : _fonts) UnloadFont(font);
-    for (auto& [id, sound] : _sounds) UnloadSound(sound);
+    _speaker.clear();
     for (auto& [id, music] : _musics) UnloadMusicStream(music);
     for (auto& [id, loaded] : _models) {
         // Draws repoint boneMatrices into pose_cache/bind_pose; UnloadMesh
@@ -774,7 +768,6 @@ void RaylibRenderer::unload_all()
 
     _textures.clear();
     _fonts.clear();
-    _sounds.clear();
     _musics.clear();
     _models.clear();
 }
