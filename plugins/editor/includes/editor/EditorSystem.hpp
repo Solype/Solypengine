@@ -60,16 +60,23 @@ private:
     void share_input(bool fed);
     // The game is about to be reloaded, by Stop or by itself: what was
     // being edited must come back with it.
-    void keep_scene_if_reloading();
+    void keep_scenes_if_reloading();
+    // Other entities now (another scene, the game reloaded): the object that
+    // was selected, if it's still there.
     void reselect();
+    void remember_selection();
 
     void draw_menu_bar();
-    // Save, the Play controls in the middle, what is going on.
+    // Save and the scenes, the Play controls in the middle, what is going on.
     void draw_toolbar();
-    void save_scene();
+    void draw_scene_list();
+    void draw_scene_menu();
+    void draw_new_scene();
+    void save_scenes();
+    bool any_modified() const;
     void draw_dock_space();
     // The top left corner of what the panels leave free.
-    glm::vec2 viewport_corner() const;
+    glm::vec4 viewport_room() const;
 
     ecs::registry& _reg;
     bool const _standalone;
@@ -91,7 +98,17 @@ private:
     std::optional<Action> _asked; // while drawing
 
     std::optional<ecs::entity> _selected;
-    std::optional<std::uint32_t> _selected_object; // across a reload
+    struct Object {
+        std::string scene; // its path
+        std::uint32_t id;
+    };
+    std::optional<Object> _selected_object; // what it was made from
+    std::uint64_t _changes = 0; // Scenes::changes, as of _selected
+    std::string _edited; // the scene to come back to when the game stops
+    bool _ask_new_scene = false;
+    std::string _new_scene;
+    bool _copy_scene = true;
+    std::string _new_scene_error;
     std::string _save_error;
     bool _saved = false;
 };

@@ -66,7 +66,7 @@ void DungeonSystem::execute(float, Accessor sys, ecs::Command& command)
         if (!inside_dungeon(glm::vec2 { transform.get_local_position() }))
             continue;
         auto& owner = sys.get<net::Owner>(entity);
-        transform.set_local_position(spawn_point(owner ? owner->client : 0));
+        transform.teleport(spawn_point(owner ? owner->client : 0));
         body.linear_velocity = glm::vec3 { 0.0f };
     }
     for (auto [entity, enemy, transform, body] : sys.query<Enemy, ecs::Transform, physics::RigidBody3D>())

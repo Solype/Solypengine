@@ -1,5 +1,6 @@
 #include "components/NativeDescriptions.hpp"
 #include "components/AudioSource.hpp"
+#include "animation/Pose.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Hierarchy.hpp"
 #include "components/MusicSource.hpp"
@@ -39,7 +40,24 @@ void describe_common(ecs::registry& reg)
 
     reg.describe_component<audio::AudioSource>()
         .field("sound", &audio::AudioSource::sound)
-        .field("play_requested", &audio::AudioSource::play_requested);
+        .field("play_requested", &audio::AudioSource::play_requested)
+        .field("stop_requested", &audio::AudioSource::stop_requested)
+        .field("looping", &audio::AudioSource::looping)
+        .read_only("is_playing", &audio::AudioSource::is_playing)
+        .property("volume", [](audio::AudioSource const& s) { return s.playback.volume; },
+            [](audio::AudioSource& s, float v) { s.playback.volume = v; }).range(0.0f, 10.0f).step(0.01f)
+        .property("pitch", [](audio::AudioSource const& s) { return s.playback.pitch; },
+            [](audio::AudioSource& s, float v) { s.playback.pitch = v; }).range(0.01f, 10.0f).step(0.01f)
+        .property("spatial", [](audio::AudioSource const& s) { return s.playback.spatial; },
+            [](audio::AudioSource& s, bool v) { s.playback.spatial = v; })
+        .property("min_distance", [](audio::AudioSource const& s) { return s.playback.min_distance; },
+            [](audio::AudioSource& s, float v) { s.playback.min_distance = v; }).range(0.0f, kHuge).step(1.0f)
+        .property("max_distance", [](audio::AudioSource const& s) { return s.playback.max_distance; },
+            [](audio::AudioSource& s, float v) { s.playback.max_distance = v; }).range(0.0f, kHuge).step(1.0f)
+        .property("linear", [](audio::AudioSource const& s) { return s.playback.rolloff == audio::Rolloff::Linear; },
+            [](audio::AudioSource& s, bool v) { s.playback.rolloff = v ? audio::Rolloff::Linear : audio::Rolloff::Natural; });
+    reg.describe_component<audio::AudioListener>()
+        .field("volume", &audio::AudioListener::volume).range(0.0f, 1.0f).step(0.01f);
 
     reg.describe_component<audio::MusicSource>()
         .field("music", &audio::MusicSource::music)
@@ -93,6 +111,9 @@ void describe_2d(ecs::registry& reg)
     reg.describe_component<Visibility>()
         .field("visible", &Visibility::visible);
 
+    reg.describe_component<Layer>()
+        .field("order", &Layer::order);
+
     reg.describe_component<WorldAnchor>()
         .field("world_offset", &WorldAnchor::world_offset)
         .field("screen_offset", &WorldAnchor::screen_offset)
@@ -129,7 +150,14 @@ void describe_3d(ecs::registry& reg)
         .field("time", &SkeletalAnimation::time).range(0.0f, kHuge).step(0.01f)
         .field("speed", &SkeletalAnimation::speed).step(0.01f)
         .field("looping", &SkeletalAnimation::looping)
-        .field("playing", &SkeletalAnimation::playing);
+        .field("playing", &SkeletalAnimation::playing)
+        .field("fade", &SkeletalAnimation::fade).range(0.0f, 10.0f).step(0.01f);
+
+    // Layers and turned bones are lists, which a FieldValue can't hold:
+    // they are made by code.
+    reg.describe_component<Pose>();
+    reg.describe_component<AttachToBone>()
+        .field("bone", &AttachToBone::bone);
 
     reg.describe_component<Light>()
         .enumeration("type", &Light::type, { "Ambient", "Directional", "Point", "Spot" })

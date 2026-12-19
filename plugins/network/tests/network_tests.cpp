@@ -1040,6 +1040,21 @@ void test_transform_encoding()
     float const angle = glm::degrees(glm::angle(mid.get_local_rotation()));
     CHECK(mid.get_local_position() == Vec3(5.f, 0.f, 0.f), "halfway position");
     CHECK(std::abs(angle - 20.f) < 0.01f || std::abs(angle - 340.f) < 0.01f, "halfway rotation at %f degrees", angle);
+
+    // Teleported in between: one or the other, and it goes over the wire.
+    ecs::Transform jumped = to;
+    jumped.teleport({ 80.f, 0.f, 0.f });
+    net::blend_transform(from, jumped, 0.9f, mid);
+    CHECK(mid.get_local_position() == from.get_local_position(), "blended across a teleport");
+    Bytes jumped_bytes = transform_bytes(jumped);
+    ecs::Transform received = from;
+    received.reset_dirty();
+    CHECK(read_transform_bytes(jumped_bytes, received) && received.has_teleported()
+        && received.get_local_position() == Vec3(80.f, 0.f, 0.f), "teleport not read back");
+    received.reset_dirty();
+    CHECK(read_transform_bytes(jumped_bytes, received) && !received.has_teleported(), "teleported again by the same state");
+    jumped_bytes.pop_back();
+    CHECK(!read_transform_bytes(jumped_bytes, received), "truncated teleport accepted");
 }
 
 // Every replicated entity of the server has a copy on the client, at the
@@ -1254,6 +1269,29 @@ void test_playback()
     gap.received.present(gap.client, 2, 10 * tick + latency, tick);
     position = gap.runner_position();
     CHECK(position && position->x > 8.f && position->x < 10.f, "runner at %f across a lost tick", position ? position->x : -1.f);
+
+    // Teleported at tick 10: before it until its time, then there, and told
+    // as such so that it isn't drawn crossing either.
+    PlaybackRig jump;
+    for (std::uint32_t t = 1; t <= 9; ++t)
+        jump.step(t, t * tick + latency);
+    auto& runner = *jump.server.get_components<ecs::Transform>()[jump.runner];
+    runner.teleport({ 0.f, 0.f, 0.f });
+    for (std::uint32_t t = 10; t <= 12; ++t)
+        jump.step(t, t * tick + latency);
+    jump.server.get_components<ecs::Transform>()[jump.runner]->set_local_position({ 900.f, 0.f, 0.f });
+    jump.sent.capture(jump.server, 13);
+    for (auto const& message : jump.sent.snapshot_for(2))
+        jump.received.receive_snapshot(message, 13 * tick + latency);
+    jump.received.present(jump.client, 2, 10.75 * tick + latency, tick);
+    auto copy_of = [&]() -> ecs::Transform& {
+        return *jump.client.get_components<ecs::Transform>()[*jump.received.find(
+            jump.server.get_components<net::Replicated>()[jump.runner]->id)];
+    };
+    copy_of().reset_dirty();
+    CHECK(copy_of().teleports() == (jump.received.applied_tick() >= 10 ? 1 : 0), "teleport at the wrong tick");
+    jump.received.present(jump.client, 2, 15 * tick + latency, tick);
+    CHECK(near(copy_of().get_local_position().x, 900.0) && copy_of().teleports() == 1, "not where it ended up");
 
     // Jitter: snapshots up to 20 ms late push the playback 20 ms further back.
     PlaybackRig jitter;

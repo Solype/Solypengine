@@ -15,10 +15,15 @@
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include "physics/Descriptions.hpp"
-#include "scene/Scene.hpp"
+#include "scenes/Scenes.hpp"
 #include "systems/TransformSystem.hpp"
+#include "ui/Components.hpp"
+#include "ui/Descriptions.hpp"
+#include "ui/Interface.hpp"
+#include "ui/Values.hpp"
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 
 namespace {
@@ -56,6 +61,9 @@ struct World {
         std::filesystem::remove("editor.ini");
         describe_native_components(reg);
         physics::describe_components(reg);
+        ui::describe_components(reg);
+        reg.emplace_resource<ui::Values>();
+        reg.emplace_resource<ui::Clicks>();
         reg.register_component<ecs::SceneObject>();
         reg.emplace_resource<assets::AssetStore>();
         reg.emplace_resource<renderer::SceneOccluders>();
@@ -96,6 +104,17 @@ struct World {
         ecs::entity const e = place(position, parent);
         reg.emplace_component<components3d::Cuboid>(e).size = { 20.0f, 20.0f, 20.0f };
         return e;
+    }
+
+    // A game with two scenes, the first one open, both empty.
+    ecs::Scene& scenes()
+    {
+        std::filesystem::create_directories("editor_tests_files");
+        for (char const *name : { "level", "other" })
+            std::ofstream(std::string("editor_tests_files/") + name + ".json") << R"({ "version": 1, "entities": [] })";
+        reg.emplace_resource<scenes::Settings>().directory = "editor_tests_files";
+        reg.emplace_resource<scenes::Scenes>().begin(reg, "level", "level");
+        return *reg.resource<scenes::Scenes>()->active();
     }
 
     ecs::Transform& transform(ecs::entity e) { return *reg.get_components<ecs::Transform>()[e]; }
@@ -184,6 +203,7 @@ void test_modes()
     w.tap(input::KeyCode::F1);
     CHECK(w.state->frozen && w.overlay->capture_mouse && w.overlay->capture_keyboard, "not editing");
     CHECK(w.overlay->hide_2d, "the HUD is in the way");
+    CHECK(w.state->editing == false, "the game is running, only paused");
     CHECK(!w.overlay->draws.empty(), "nothing drawn");
     CHECK(w.overlay->camera && near(w.overlay->camera->eye, w.game_view.eye)
         && near(w.overlay->camera->forward, w.game_view.forward), "doesn't start where the game's camera is");
@@ -223,8 +243,7 @@ void test_modes()
 void test_play()
 {
     World w(true);
-    auto& scene = w.reg.emplace_resource<ecs::Scene>();
-    scene.path = "level.json";
+    ecs::Scene& scene = w.scenes();
     ecs::entity const crate = w.crate({ 0.0f, 0.0f, 0.0f });
     scene.add(w.reg, crate);
     w.window->cursor_mode = CursorMode::Locked; // the game's wish while playing
@@ -269,7 +288,7 @@ void test_play()
     CHECK(w.state->frozen && w.overlay->camera && w.state->library_requests.size() == 1
         && w.state->library_requests[0].action == ecs::LibraryRequest::Action::ReloadGame, "not stopped");
     ecs::Scene next;
-    next.path = "level.json";
+    next.path = scene.path;
     CHECK(next.resume(w.reg) && next.modified() && next.to_json() == scene.to_json(), "the edits are lost");
     w.state->library_requests.clear();
 
@@ -292,14 +311,14 @@ void test_play()
 void test_move()
 {
     World w;
+    ecs::Scene& scene = w.scenes();
     ecs::entity const crate = w.crate({ 0.0f, 0.0f, 0.0f });
     w.reg.emplace_component<physics::Collider3D>(crate);
     w.reg.emplace_component<physics::RigidBody3D>(crate).asleep = true;
     // What might have rested on it.
     ecs::entity const other = w.crate({ 90.0f, 0.0f, 0.0f });
     w.reg.emplace_component<physics::RigidBody3D>(other).asleep = true;
-    w.reg.emplace_resource<ecs::Scene>();
-    w.reg.resource<ecs::Scene>()->add(w.reg, crate);
+    scene.add(w.reg, crate);
     w.frame(2);
     w.tap(input::KeyCode::F1);
 
@@ -316,7 +335,7 @@ void test_move()
     CHECK(!w.reg.get_components<physics::RigidBody3D>()[crate]->asleep
         && !w.reg.get_components<physics::RigidBody3D>()[other]->asleep, "asleep in the air");
 
-    auto const start = w.reg.resource<ecs::Scene>()->start_transform(*w.reg.get_components<ecs::SceneObject>()[crate]);
+    auto const start = scene.start_transform(*w.reg.get_components<ecs::SceneObject>()[crate]);
     CHECK(start && near(start->get_local_position(), moved), "not kept in the scene");
 
     // A click next to it lets go of it.
@@ -324,6 +343,110 @@ void test_move()
     w.drag(w.pixel(moved) - glm::vec2{ 0.0f, 45.0f }, { 0.0f, -60.0f });
     // (That drag began on nothing, or on the crate itself: a selection.)
     CHECK(near(w.transform(crate).get_local_position(), moved), "moved while not selected");
+}
+
+// A screen's elements: shown by themselves, selected, pulled.
+void test_flat()
+{
+    World w;
+    ecs::Scene& scene = w.scenes();
+    auto const box = [&](ui::Box const& made, std::optional<ecs::entity> parent) {
+        ecs::entity const e = w.place({ 0.0f, 0.0f, 0.0f }, parent);
+        w.reg.emplace_component<ui::Box>(e, made);
+        w.reg.emplace_component<components2d::Rect>(e);
+        scene.add(w.reg, e);
+        return e;
+    };
+    using Size = ui::Box::Size;
+    ecs::entity const screen = box({ .width = Size::Percent, .height = Size::Percent }, std::nullopt);
+    ecs::entity const panel = box({ .anchor = { 0.5f, 0.5f }, .pivot = { 0.5f, 0.5f }, .width = Size::Pixels, .height = Size::Pixels,
+        .size = { 400.0f, 300.0f } }, screen);
+    ecs::entity const button = box({ .offset = { 50.0f, 50.0f }, .width = Size::Pixels, .height = Size::Pixels,
+        .size = { 200.0f, 100.0f } }, panel);
+    ui::Interface interface;
+    auto const frame = [&](int count = 2) {
+        for (int i = 0; i < count; ++i) {
+            interface.layout(w.reg, { kWidth, kHeight });
+            w.frame();
+        }
+    };
+    frame();
+    w.tap(input::KeyCode::F1);
+    frame();
+    CHECK(!w.overlay->hide_2d && w.overlay->frame_2d, "a screen to edit, hidden");
+    glm::vec4 const shown = w.overlay->frame_2d.value_or(glm::vec4(1.0f));
+    CHECK(shown.z < kWidth && std::abs(shown.z / shown.w - kWidth / kHeight) < 0.01f, "not the whole screen, smaller");
+    auto const on_screen = [&](ecs::entity e) {
+        ui::Box const& at = *w.reg.get_components<ui::Box>()[e];
+        return glm::vec2(shown) + (at.rect_position + at.rect_size * 0.5f) * (shown.z / kWidth);
+    };
+    auto const offset = [&](ecs::entity e) { return w.reg.get_components<ui::Box>()[e]->offset; };
+
+    // The one in front; twice as far in the game's pixels if it's half as big.
+    w.drag(on_screen(button), glm::vec2(60.0f, -30.0f) * (shown.z / kWidth));
+    CHECK(glm::length(offset(button) - glm::vec2(110.0f, 20.0f)) < 1.5f && offset(panel) == glm::vec2(0.0f), "moved to %g, %g",
+        static_cast<double>(offset(button).x), static_cast<double>(offset(button).y));
+    CHECK(scene.modified(), "not recorded");
+    frame();
+
+    // Clicked again without moving: the one below, then pulled from there.
+    glm::vec2 const at = on_screen(button);
+    glm::vec2 const before = offset(button);
+    w.click(at);
+    CHECK(offset(button) == before && offset(panel) == glm::vec2(0.0f), "a click moved something");
+    w.drag(at, { 20.0f, 0.0f });
+    CHECK(offset(button) == before && offset(panel).x > 20.0f, "not the panel: %g, %g", static_cast<double>(offset(button).x),
+        static_cast<double>(offset(panel).x));
+    std::filesystem::remove_all("editor_tests_files");
+}
+
+// From one scene to another and back, the game played in between.
+void test_scenes()
+{
+    World w(true);
+    ecs::Scene& scene = w.scenes();
+    ecs::entity const crate = w.crate({ 0.0f, 0.0f, 0.0f });
+    scene.add(w.reg, crate);
+    w.frame(3);
+    w.click(w.pixel({ 0.0f, 0.0f, 5.0f }));
+
+    // Open over again: other entities, the same object selected.
+    auto& scenes = *w.reg.resource<scenes::Scenes>().operator->().operator->();
+    auto const only_crate = [&] { return w.reg.entity_from_index(w.reg.get_components<components3d::Cuboid>().used_indices().at(0)); };
+    w.place({ 900.0f, 0.0f, 0.0f });
+    scenes.open("level");
+    scenes.apply(w.reg);
+    w.frame(3);
+    w.pull({ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f });
+    float const height = w.transform(only_crate()).get_local_position().z;
+    CHECK(height > 5.0f, "not selected anymore");
+    CHECK(scenes.modified(w.reg, "level"), "not in the scene");
+
+    // Played, the game goes to another one: Stop comes back to this one.
+    w.tap(input::KeyCode::F2);
+    scenes.open("other");
+    scenes.apply(w.reg);
+    w.frame(2);
+    CHECK(w.reg.get_components<components3d::Cuboid>().used_indices().empty(), "the crate came along");
+    // One frame: Core reloads the game at its end.
+    w.key(input::KeyCode::Escape, true);
+    w.frame();
+    CHECK(w.state->library_requests.size() == 1, "not stopped");
+    w.state->library_requests.clear();
+    w.reg.delete_all_entities();
+    scenes.begin(w.reg, "other", "other");
+    CHECK(scenes.current() == "level", "back to %s", scenes.current().c_str());
+    CHECK(w.transform(only_crate()).get_local_position().z == height, "the edits are lost");
+    w.frame(3);
+
+    // Ctrl S.
+    w.key(input::KeyCode::LeftControl, true);
+    w.frame();
+    w.tap(input::KeyCode::S);
+    w.key(input::KeyCode::LeftControl, false);
+    w.frame();
+    CHECK(!scenes.modified(w.reg, "level"), "not saved");
+    std::filesystem::remove_all("editor_tests_files");
 }
 
 void test_turn_and_scale()
@@ -403,7 +526,7 @@ void test_child()
 void test_attach()
 {
     World w;
-    auto& scene = w.reg.emplace_resource<ecs::Scene>();
+    ecs::Scene& scene = w.scenes();
     ecs::entity const parent = w.crate({ 30.0f, 10.0f, 5.0f });
     w.transform(parent).set_local_rotation(glm::angleAxis(glm::radians(90.0f), glm::vec3{ 0.0f, 0.0f, 1.0f }));
     w.transform(parent).set_local_scale({ 2.0f, 2.0f, 2.0f });
@@ -505,6 +628,8 @@ int main()
     test_play();
     std::printf("move\n");
     test_move();
+    test_flat();
+    test_scenes();
     std::printf("turn and scale\n");
     test_turn_and_scale();
     std::printf("own axes\n");

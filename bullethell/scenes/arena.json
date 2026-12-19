@@ -642,8 +642,8 @@
       "name": "Crate 4",
       "components": {
         "ecs::Transform": {
-          "position": [-170.0, 40.0, 0.0],
-          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "position": [32.06465, -46.75814, 26.358093],
+          "rotation": [0.72305375, 1.03043245e-08, -0.5868902, -0.36435318],
           "scale": [1.0, 1.0, 1.0]
         },
         "components3d::Cuboid": {
@@ -967,27 +967,13 @@
     },
     {
       "id": 26,
-      "name": "Camille",
+      "name": "Level rules",
       "components": {
-        "ecs::Transform": {
-          "position": [0.0, 26.179672, 0.0],
-          "rotation": [1.0, 0.0, 0.0, 0.0],
-          "scale": [1.0, 1.0, 1.0]
-        },
-        "components3d::MeshRenderer": {
-          "model": { "model": "./games/Robot.glb" },
-          "tint": [1.0, 1.0, 1.0, 1.0],
-          "offset": [0.0, 0.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": 5.0,
-          "specular": 1.0
-        },
-        "components3d::SkeletalAnimation": {
-          "clip": 9,
-          "time": 0.0,
-          "speed": 1.0,
-          "looping": true,
-          "playing": true
+        "bullethell::LevelRules": {
+          "terminal": true,
+          "robots": false,
+          "security_camera": true,
+          "dungeon": true
         }
       }
     }

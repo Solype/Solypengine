@@ -1,7 +1,7 @@
 #pragma once
 
 #include "graphics/IRenderer.hpp"
-#include "ascii/ModelLibrary.hpp"
+#include "ascii/AsciiRenderSystem.hpp"
 #include "ascii/Terminal.hpp"
 #include <memory>
 
@@ -29,7 +29,7 @@ private:
     // Behind pointers so the const getters above can still hand the
     // systems a mutable terminal.
     std::unique_ptr<Terminal> _terminal = std::make_unique<Terminal>();
-    std::unique_ptr<ModelLibrary> _models = std::make_unique<ModelLibrary>();
+    std::unique_ptr<ModelMap> _models = std::make_unique<ModelMap>();
 };
 
 }

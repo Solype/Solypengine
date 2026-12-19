@@ -93,6 +93,9 @@ class Core
         // on_init. Remembers `file` for reload_game.
         bool open_game(std::string const& file);
 
+        // Calls EngineState::between_frames, then forgets them.
+        void run_between_frames();
+
         // Carries out EngineState::library_requests, between two frames.
         void process_library_requests();
 

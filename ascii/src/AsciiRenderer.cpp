@@ -1,7 +1,7 @@
 #include "ascii/AsciiRenderer.hpp"
 #include "ascii/AsciiInputSystem.hpp"
 #include "ascii/AsciiRenderSystem.hpp"
-#include "components/AudioSource.hpp"
+#include "audio/SoundQueue.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "graphics/AssetStore.hpp"
 
@@ -31,31 +31,37 @@ private:
 
 // Loads the models; the other assets (textures, fonts, sounds, shaders)
 // have no use here and are only drained.
-class LoadModelsSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<assets::AssetStore>> {
+class LoadModelsSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<assets::AssetStore, anim::Models>> {
 public:
-    explicit LoadModelsSystem(ModelLibrary& models) : _models(models) {}
+    explicit LoadModelsSystem(ModelMap& models) : _models(models) {}
     void execute(float, Accessor sys_con, ecs::Command&) override
     {
         std::vector<std::pair<AssetId, assets::AssetVariant>> pending;
         if (auto store = sys_con.resource<assets::AssetStore>(); store.is_valid())
             pending = store->take_pending();
+        auto models = sys_con.resource<anim::Models>();
+        if (!models.is_valid())
+            return;
         for (auto const& [id, asset] : pending)
             if (auto const* model = std::get_if<assets::ModelAsset>(&asset))
-                _models.load(id, model->get_path());
+                if (auto loaded = models->load(model->get_path()))
+                    _models[id] = std::move(loaded);
     }
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Graphics; }
 
 private:
-    ModelLibrary& _models;
+    ModelMap& _models;
 };
 
 // No sound: requests are consumed as if played.
-class SilentAudioSystem : public ecs::BaseSystem<ecs::Components<audio::AudioSource>> {
+class SilentAudioSystem : public ecs::BaseSystem<ecs::Components<audio::AudioSource>, ecs::Resources<audio::SoundQueue>> {
 public:
     void execute(float, Accessor sys_con, ecs::Command&) override
     {
         for (auto [entity, source] : sys_con.query<audio::AudioSource>())
-            source.play_requested = false;
+            source.play_requested = source.stop_requested = false;
+        if (auto queue = sys_con.resource<audio::SoundQueue>(); queue.is_valid())
+            queue->take();
     }
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Graphics; }
 };

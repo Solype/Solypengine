@@ -21,6 +21,7 @@ bool TransformSystem::resolve_global(ecs::entity entity, Accessor sys_con, ecs::
     if (id >= _state.size()) {
         _state.resize(id + 1, ResolveState::Unvisited);
         _changed.resize(id + 1, false);
+        _teleported.resize(id + 1, false);
     }
 
     if (_state[id] == ResolveState::Done)
@@ -33,6 +34,7 @@ bool TransformSystem::resolve_global(ecs::entity entity, Accessor sys_con, ecs::
         return false;
     }
     _state[id] = ResolveState::Resolving;
+    _teleported[id] = false;
 
     auto &local_opt = sys_con.get<ecs::Transform>(entity);
     if (!local_opt) {
@@ -57,13 +59,19 @@ bool TransformSystem::resolve_global(ecs::entity entity, Accessor sys_con, ecs::
 
     if (changed)
     {
+        _teleported[id] = local.has_teleported()
+            || (parent_has_transform && static_cast<bool>(_teleported[static_cast<std::size_t>(*global._parent)]));
+        if (_teleported[id])
+            global.previous_valid = false;
         local.reset_dirty();
         global.placed = true;
 
         if (!has_parent) {
             global.matrix = local.get_local_matrix();
         } else if (auto &parent_global = sys_con.get<ecs::GlobalTransform>(*global._parent)) {
-            global.matrix = parent_global->matrix * local.get_local_matrix();
+            auto const& attached = sys_con.get<components3d::AttachToBone>(entity);
+            global.matrix = attached ? parent_global->matrix * attached->socket * local.get_local_matrix()
+                                     : parent_global->matrix * local.get_local_matrix();
         } else {
             global.matrix = local.get_local_matrix();
         }

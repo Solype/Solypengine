@@ -48,6 +48,9 @@ struct SkeletalAnimation {
     float speed = 1.0f;
     bool looping = true;
     bool playing = true;
+    // Seconds a change of clip takes to go from one to the other, for an
+    // entity with a Pose (animation/Pose.hpp). 0: at once.
+    float fade = 0.0f;
 };
 
 // A light for the 3D pass (every 3d component is lit: Cuboid, Sphere3D,

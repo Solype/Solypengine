@@ -3,6 +3,7 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
 #include "ecs/EngineState.hpp"
+#include "animation/Pose.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
@@ -10,6 +11,7 @@
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/UiOverlay.hpp"
+#include "graphics/DrawOrder.hpp"
 #include "graphics/WindowInfo.hpp"
 #include <cstdint>
 #include <map>
@@ -29,6 +31,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::SpriteFrame,
         components2d::Text,
         components2d::Visibility,
+        components2d::Layer,
         components2d::Camera2D,
         components2d::WorldAnchor,
         components2d::CanvasTarget,
@@ -38,6 +41,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::Camera,
         components3d::MeshRenderer,
         components3d::SkeletalAnimation,
+        components3d::Pose,
         components3d::Light,
         components3d::Plane,
         components3d::Material,
@@ -63,6 +67,8 @@ private:
     // only gets re-applied when a system changes it (empty until the
     // first frame applies the initial one).
     std::optional<WindowInfo::CursorMode> _applied_cursor_mode;
+    // This frame's 2D, in the order it is drawn. Its storage is kept.
+    std::vector<Drawn2D> _drawn_2d;
     // This frame's, swapped into the SceneOccluders resource once the
     // frame is drawn: what comes back is last frame's, refilled next
     // frame in its storage.

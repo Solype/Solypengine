@@ -74,9 +74,12 @@ void TerminalSystem::execute(float dt, Accessor sys_con, ecs::Command &)
     auto world = sys_con.resource<bullethell::World>();
     if (!world.is_valid())
         return;
-    bullethell::TerminalEntities const entities = world->terminal;
-
     _heal_cooldown = std::max(0.0f, _heal_cooldown - dt);
+    if (!world->terminal) {
+        _using = false;
+        return;
+    }
+    bullethell::TerminalEntities const entities = *world->terminal;
 
     // Where the cursor is, in screen pixels: from this frame's moves.
     if (auto cursor = sys_con.event<input::CursorMovedEvent>(); cursor.is_valid())

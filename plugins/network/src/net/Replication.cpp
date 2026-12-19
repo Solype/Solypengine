@@ -42,6 +42,7 @@ constexpr double kMaxDelay = 0.3;
 constexpr std::uint8_t kRotated = 1;
 constexpr std::uint8_t kUniformScale = 2;
 constexpr std::uint8_t kScaled = 4;
+constexpr std::uint8_t kTeleported = 8;
 // The three smallest components of a unit quaternion are within
 // +/-1/sqrt(2); each is sent on 15 bits.
 constexpr float kQuatRange = 0.70710678f;
@@ -718,6 +719,8 @@ void write_transform(ecs::Transform const& transform, ByteWriter& out)
         flags |= kScaled;
     else if (scale.x != 1.0f)
         flags |= kUniformScale;
+    if (transform.teleports() != 0)
+        flags |= kTeleported;
 
     out.u8(flags);
     out.f32(position.x);
@@ -753,12 +756,14 @@ void write_transform(ecs::Transform const& transform, ByteWriter& out)
     } else if (flags & kUniformScale) {
         out.f32(scale.x);
     }
+    if (flags & kTeleported)
+        out.u8(transform.teleports());
 }
 
 bool read_transform(ByteReader& in, ecs::Transform& transform)
 {
     std::uint8_t const flags = in.u8();
-    if ((flags & ~(kRotated | kUniformScale | kScaled)) != 0 || ((flags & kUniformScale) && (flags & kScaled)))
+    if ((flags & ~(kRotated | kUniformScale | kScaled | kTeleported)) != 0 || ((flags & kUniformScale) && (flags & kScaled)))
         return false;
     float const x = in.f32();
     float const y = in.f32();
@@ -793,6 +798,7 @@ bool read_transform(ByteReader& in, ecs::Transform& transform)
         float const s = in.f32();
         scale = { s, s, s };
     }
+    std::uint8_t const teleports = flags & kTeleported ? in.u8() : 0;
     if (!in.ok() || in.remaining() != 0)
         return false;
     for (float value : { x, y, z, scale.x, scale.y, scale.z })
@@ -801,11 +807,15 @@ bool read_transform(ByteReader& in, ecs::Transform& transform)
     transform.set_local_position({ x, y, z });
     transform.set_local_rotation(rotation);
     transform.set_local_scale(scale);
+    transform.set_teleports(teleports);
     return true;
 }
 
 void blend_transform(ecs::Transform const& from, ecs::Transform const& to, float t, ecs::Transform& out)
 {
+    // Where it was until it is elsewhere: nothing in between.
+    if (from.teleports() != to.teleports())
+        t = 0.0f;
     out.set_local_position(glm::mix(from.get_local_position(), to.get_local_position(), t));
     out.set_local_rotation(glm::slerp(from.get_local_rotation(), to.get_local_rotation(), t));
     out.set_local_scale(glm::mix(from.get_local_scale(), to.get_local_scale(), t));

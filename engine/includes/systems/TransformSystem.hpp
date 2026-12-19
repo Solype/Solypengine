@@ -1,5 +1,6 @@
 #pragma once
 
+#include "animation/Pose.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
 #include "components/GlobalTransform.hpp"
@@ -7,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-class TransformSystem: public ecs::BaseSystem<ecs::Components<ecs::GlobalTransform, ecs::Transform>>
+class TransformSystem: public ecs::BaseSystem<ecs::Components<ecs::GlobalTransform, ecs::Transform, components3d::AttachToBone>>
 {
 public:
     void execute(float deltatime, Accessor, ecs::Command &command) override;
@@ -32,7 +33,9 @@ private:
     // ever grows (to cover the highest entity id resolve_global has ever
     // seen), and execute() just wipes it back to Unvisited each frame
     // instead of reallocating two hash containers from scratch.
-    // _changed is only meaningful where _state[id] == Done.
+    // _changed and _teleported (its own, or that of something above it) are
+    // only meaningful where _state[id] == Done.
     std::vector<ResolveState> _state;
     std::vector<bool> _changed;
+    std::vector<bool> _teleported;
 };

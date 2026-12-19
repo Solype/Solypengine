@@ -1,10 +1,13 @@
 // Headless tests of the renderers' shared, window-free parts: what hides
-// what (renderer::SceneOccluders and collect_occluders) and the camera's
-// frustum (renderer::Frustum). No ECS registry: collect_occluders gets a
+// what (renderer::SceneOccluders and collect_occluders), the camera's
+// frustum (renderer::Frustum), the order the 2D is drawn in and the size a
+// text is thought to have. No ECS registry: collect_occluders gets a
 // stand-in for the render system's accessor. Run with `./build.sh test`,
 // `ctest --test-dir build` or ./build/engine/render_tests.
+#include "graphics/DrawOrder.hpp"
 #include "graphics/Frustum.hpp"
 #include "graphics/SceneOccluders.hpp"
+#include "graphics/TextMetrics.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <cstdio>
@@ -241,6 +244,28 @@ renderer::CameraView looking_down_x()
     return view;
 }
 
+void test_draw_order()
+{
+    using Kind = renderer::Drawn2D::Kind;
+    std::vector<renderer::Drawn2D> drawn{
+        { 1, Kind::Sprite, ecs::entity(0, 0) }, { 0, Kind::Text, ecs::entity(1, 0) }, { 0, Kind::Rect, ecs::entity(2, 0) },
+        { 0, Kind::Rect, ecs::entity(3, 0) }, { -1, Kind::Text, ecs::entity(4, 0) }, { 1, Kind::Rect, ecs::entity(5, 0) },
+    };
+    renderer::sort_2d(drawn);
+    std::size_t const expected[] = { 4, 2, 3, 1, 0, 5 };
+    for (std::size_t i = 0; i < drawn.size(); ++i)
+        CHECK(drawn[i].entity == ecs::entity(expected[i], 0), "%zu: not #%zu", i, expected[i]);
+}
+
+void test_text_estimate()
+{
+    components2d::Text text;
+    text.size = 20.0f;
+    text.content = "\xc3\xa9t\xc3\xa9\nlonger"; // two accents, two bytes each
+    CHECK(renderer::estimate_text(text) == glm::vec2(60.0f, 40.0f), "%g x %g",
+        static_cast<double>(renderer::estimate_text(text).x), static_cast<double>(renderer::estimate_text(text).y));
+}
+
 // A CuboidChunk: its boxes are occluders of its entity, kept in the cache
 // until the chunk moves or gets another box, and its render bounds hold
 // every box.
@@ -336,6 +361,8 @@ int main()
         { "collect with cache", test_collect_with_cache },
         { "cuboid chunk", test_cuboid_chunk },
         { "frustum", test_frustum },
+        { "2D draw order", test_draw_order },
+        { "text estimate", test_text_estimate },
     };
     for (Test const& test : tests) {
         int const before = g_failures;

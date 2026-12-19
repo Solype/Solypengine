@@ -39,9 +39,16 @@ rigid-body physics.
   pose of their clips is uploaded once, at load, into a float texture the
   vertex shader reads each instance's bones from, so no bone matrices are
   sent per entity.
+- **Skeletons in the engine**: glTF models read without a renderer, poses
+  evaluated at every tick, on a dedicated server too: animation layers,
+  fades, bones turned by the game, weapons in hands, hitboxes on limbs. See
+  "Skeletons" below.
 - **2D rendering**: sprites, sprite animations, text, rects, circles. With a
   3D camera active, every 2D component becomes a screen-space overlay
-  (HUD and menus).
+  (HUD and menus). `components2d::Layer` says what is over what.
+- **Menus and HUD as scenes** (`plugins/ui`): boxes, stacks, buttons, texts
+  showing the game's values, put together in the editor. See "Screens"
+  below.
 - **Diegetic UI**: 2D pinned to 3D points, billboards and 3D text,
   render targets (cameras and 2D canvases drawn into textures shown on
   in-world screens), and mouse picking on those screens. See "Diegetic UI"
@@ -104,7 +111,7 @@ downloaded automatically by `FetchContent`, like nlohmann/json 3.11.3
 (scene files). The
 ASCII renderer also needs the wide ncurses headers (Fedora:
 `ncurses-devel`, Debian/Ubuntu: `libncurses-dev`); without them it is
-skipped with a message. It downloads cgltf 1.14 (glTF loading).
+skipped with a message.
 
 ```bash
 ./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
@@ -210,11 +217,25 @@ The suites run with no window and no plugin loading:
   Built with the ECS core sources.
 - `engine/tests/render_tests.cpp` covers the renderers' shared parts: the
   occluders' grid raycast against a plain walk on random scenes, the
-  cache that skips boxes that didn't move, and the camera frustum.
+  cache that skips boxes that didn't move, the camera frustum, and the order
+  the 2D is drawn in.
 
-- `bullethell/tests/scene_tests.cpp` covers the scene files on the real
-  `arena.json`: it loads without a problem and writes back byte for byte,
-  the simulation stays out of it, editing, filters, bad files.
+- `engine/tests/audio_tests.cpp` covers what is heard, without a sound card:
+  distance, left and right, loops, entities that go, too many sounds.
+- `engine/tests/animation_tests.cpp` covers models and skeletons on the
+  robot: clips, fades, layers, turned bones, a weapon in a hand, damaged
+  files.
+- `bullethell/tests/scene_tests.cpp` covers the real scene files: each
+  loads without a problem and writes back byte for byte, the simulation
+  stays out of it, editing, two at once, filters, bad files.
+- `bullethell/tests/game_tests.cpp` opens the real game and its plugins,
+  without a window, and goes from its menu through every level and back.
+  It needs them built: `ctest` in `build/`, `build-editor/` or
+  `build-release/`, not `./build.sh test`.
+- `plugins/scenes/tests` covers going from one scene to another: what is
+  kept, what is deleted, errors, saving.
+- `plugins/ui/tests` covers the screens: where boxes go, the mouse, the
+  keyboard, typing, the values shown.
 - `bullethell/tests/dungeon_tests.cpp` covers the dungeon generator on
   2000 seeds: everything can be reached, the walls have no hole, and one
   seed's checksum is fixed, so that a compiler giving another dungeon is
@@ -266,7 +287,9 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
   includes/
     ecs/          registry, SparseArray, BaseSystem, SystemAccessor, Command, Event, Resource, scheduler
     components/   Transform, GlobalTransform, Audio...
-    systems/      Transform, PlayerInput, Sprite/SkeletalAnimation
+    systems/      Transform, PlayerInput, Sprite/SkeletalAnimation, Pose
+    audio/        SoundQueue, Mixer (what is heard, from where)
+    animation/    Model (glTF files), Pose (skeletons)
     graphics/     IRenderer, AssetStore, components3d, Color, WindowInfo, Environment
     input/        KeyCode, MouseButton, ButtonInput, InputEvents
     scene/        Scene (levels as JSON)
@@ -275,10 +298,12 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
-bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/arena.json, tests/
+bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
+  scenes/       Opening, adding and leaving scenes, scenes::Persistent, tests/
+  ui/           Screens: ui::Box, Stack, Button, Label, Bar, Field, ui::Values, ui::Clicks, tests/
   network/      UDP transport, acks, channels, sessions, net::Network resource, replication, tests/
   editor/       The in-game editor (Dear ImGui)
   stats/, stats_report/  examples (one plugin depending on another)
@@ -338,8 +363,18 @@ holds a placement `tick_alpha` of the way from that one to the last
 tick's (position and scale lerped, rotation slerped), put back right
 after. Motion is smooth at any frame rate, drawn one tick behind the
 simulation; Game and Update systems only ever see the ticks' own
-placements. Only what TransformSystem places, and what moved, is blended;
-a teleport is drawn crossing the gap for one frame.
+placements. Only what TransformSystem places, and what moved, is blended.
+Use `Transform::teleport` for a respawn: it is drawn there at once, with its
+children, instead of crossing what is in between, on network clients too.
+
+A player's view can't wait for the tick: `ecs::DrawnRotation`, set every
+frame by an `Update` system, is the rotation its entity is drawn with, and
+its children (camera, weapon) turn with it. bullethell's
+`CameraFollowSystem` sets it from the mouse: at 120 fps the aim follows
+every frame, the position stays blended between ticks. On a network client
+the two blends don't add up to a wrong place: the playback gives each tick
+its position (`net-interp`, about a tick and a quarter late), rendering
+blends between those ticks, one more tick late.
 
 Each phase flushes its deferred `Command`s when it ends, so what a tick
 creates is there for the next tick. Events are cleared by scope
@@ -369,6 +404,8 @@ Input for the simulation:
   `PlayerInputSystem` (Input category, after the renderer's) does the rest
   once per frame. Without bindings, something else fills `PlayerInput` —
   the network on a server, or a bot.
+- `WindowInfo::width` and `height` follow the window, which the player can
+  resize (`resizable`, on by default).
 - When `WindowInfo::cursor_mode` changes, the renderer drops mouse motion
   for two frames: locking the cursor recenters it, which would otherwise
   read as a big mouse movement.
@@ -466,6 +503,60 @@ To make something follow an entity, parent it rather than copying its
 a copy made later in the tick is only drawn one tick late — a visible jolt
 whenever the followed entity starts or stops.
 
+### Skeletons
+
+`SkeletalAnimation` alone is played by the renderer, from poses computed at
+load: the cheapest, right for crowds. Add `components3d::Pose`
+(`animation/Pose.hpp`) and the engine evaluates the skeleton itself, at
+every tick, renderer or not (`PoseSystem`, then drawn blended between
+ticks like everything else):
+
+```cpp
+reg.emplace_component<components3d::Pose>(soldier);
+reg.emplace_component<components3d::SkeletalAnimation>(soldier) = { .clip = run, .fade = 0.2f };
+// The arms reload while the legs run.
+reg.emplace_component<components3d::AnimationLayers>(soldier).layers = { { .clip = reload, .from_bone = "Torso" } };
+// Aiming up: the back bends, in the entity's axes.
+reg.emplace_component<components3d::BoneRotations>(soldier).turns = { { "Torso", pitch } };
+// The weapon is the soldier's child, in its hand.
+reg.emplace_component<ecs::GlobalTransform>(weapon)._parent = soldier;
+reg.emplace_component<components3d::AttachToBone>(weapon).bone = "Palm1.R";
+```
+
+- A clip changes over `SkeletalAnimation::fade` seconds (0: at once).
+- A child with a `Collider3D` and an `AttachToBone` is a hitbox that follows
+  its limb. `anim::bone_placement` gives a bone's place in the world.
+- Bones have the names of the file's nodes, empties included. A name that
+  doesn't exist is said once on stderr, and changes nothing.
+- The files are read by the engine (`animation/Model.hpp`, no library but
+  the JSON one): `.glb` and `.gltf`, the first skin; no Draco nor meshopt
+  compression, no sparse data, no morph targets; cubic keys are played as
+  straight lines. They are read at the first tick that needs them.
+- With raylib, an entity with a `Pose` is drawn on its own rather than
+  instanced.
+
+### Sound
+
+```cpp
+// From an entity, following it. Looping: an engine, a lamp humming.
+reg.emplace_component<audio::AudioSource>(drone) = { .sound = hum, .play_requested = true, .looping = true,
+    .playback = { .spatial = true, .min_distance = 30.0f, .max_distance = 400.0f } };
+// Once, from a place, as many as needed in a tick, from any system.
+sys.resource<audio::SoundQueue>()->play(shot, position, { .volume = 0.8f });
+// The ears.
+reg.emplace_component<audio::AudioListener>(player);
+```
+
+- Spatial sounds get quieter with distance and come from the left or the
+  right. Without an `AudioListener`, the camera on screen listens.
+- `Playback::occlusion` (0 to 1) muffles a sound behind a wall: the game
+  sets it, from a raycast for example.
+- Stereo only: ahead and behind sound the same. Use mono files.
+- At most 48 sounds at once, the faintest gives way; a loop out of reach
+  costs nothing.
+- `audio::Mixer` decides all that in the engine; a renderer only implements
+  `audio::Speaker`. The ASCII renderer and servers stay silent.
+
 ### Physics 3D
 
 Physics is the `physics` plugin (`plugins/physics`): a game using it links
@@ -518,6 +609,38 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   collisions stay separate (`physics::Collider3D` entities). bullethell
   draws its dungeon walls this way, by squares of 8 cells
   (`dungeon_wall_chunks`).
+
+### Screens (`plugins/ui`)
+
+Menus and HUD, made of components: edited in the editor, saved as scenes,
+added over a level with `scenes->add("ui_pause")`.
+
+| Component | |
+|---|---|
+| `ui::Box` | A place: anchored in its parent's box or the window, sized in pixels, in % or as its content |
+| `ui::Stack` | Lines its children up, in a column or a row |
+| `ui::Button` | Clicked or chosen with the keyboard, sends its `action` |
+| `ui::Label` | Its `Text`, with values in it: `"Kills : {kills}"`, `{time:1}` for one decimal |
+| `ui::Bar` | As wide as a value says, from 0 to 1 |
+| `ui::Field` | A line typed by the player, into a value |
+
+What the game does, whatever the screens look like:
+
+```cpp
+values->set("kills", stats->kills);        // ui::Values
+for (auto const& click : clicks->take())   // ui::Clicks
+    if (click.action == "play")
+        scenes->open("arena");
+```
+
+- What is drawn is the usual `Rect`, `Text` or `Circle` on the same entity:
+  one thing per box. A button with a title is two entities, the text in the
+  rectangle. Their `Transform`, `Visibility`, `Layer` and size are the
+  plugin's to write, every frame, so a resized window is followed.
+- Only the screen in front (the outermost box's `layer`) gets the mouse and
+  the keyboard: arrows, W / S by position (Z / S on AZERTY), Enter.
+- The size of a text comes from `renderer::TextMetrics`, which each renderer
+  fills in.
 
 ### Diegetic UI
 
@@ -591,8 +714,8 @@ The keyboard and mouse are better there, see below.
 
 - **Image**: each cell is 2 x 4 samples (cells are about twice as tall as
   wide, so samples are square). Planes, Cuboids and Sphere3Ds are ray
-  cast, MeshRenderer models rasterized (CPU skinning, the clip and time of
-  their `SkeletalAnimation`, material base colors), then every sample is
+  cast, MeshRenderer models rasterized (CPU skinning, their `Pose` or the clip
+  and time of their `SkeletalAnimation`, material base colors), then every sample is
   lit like the raylib renderer (minus shadows).
 - **Characters**: for each cell, the character, text color and background
   color that reproduce its 8 samples best (least squares over each
@@ -822,8 +945,9 @@ and mouse are the editor's, and the toolbar plays it:
 | Stop | Esc | Back to the level as it was edited, whatever happened in it |
 | | Shift F1 | Frees the mouse from the game; a click in the game gives it back |
 
-Stop reloads the game and hands it the scene as it was in the editor, saved
-or not. Changes made to the scene's objects while playing are edits like the
+Play starts the scene being edited. Stop reloads the game and comes back to
+that scene, whichever the game went to, as it was in the editor, saved or
+not. Changes made to the scene's objects while playing are edits like the
 others: they are kept. The game's own "Quit" stops too.
 
 **Release has no editor at all**: neither the plugin, nor what is there for
@@ -857,6 +981,11 @@ In the world, as in Unreal (keys by position: WASD is ZQSD on AZERTY):
   its size in Details. Moving something wakes the
   bodies up: what nothing holds falls once the simulation runs.
 - The free camera needs a game in 3D; a 2D one is shown as it is.
+- **The 2D** (menus, HUD) is shown whole, smaller, between the panels, when
+  the scene has some or with the toolbar's `HUD` button. Click an element to
+  select it, again for the one below; pull it to move it (its `ui::Box`
+  `offset`), Ctrl held: by steps of 10. What fills the screen is selected in
+  the Outliner.
 
 The panels:
 
@@ -864,14 +993,18 @@ The panels:
   `GlobalTransform::_parent`. The filter takes a name, any component or
   `#id`. Right click or Del deletes, children included. Drop a row on
   another to attach it, below the rows to detach it: it stays where it is in
-  the world. In a scene, the parent must be in the scene too.
+  the world. In a scene, the parent must be in the same one.
 - **Details**: the selected entity's components, edited in place, added
   and removed. Naming an entity gives it an `ecs::Name`. A field
   pointing to another entity (a parent, a target) is a list, "Go" selects
   what it points to.
 - They are hidden while the game has the mouse.
 
-- **Save** (Ctrl S): writes the scene file, see "Scenes" below. Entities
+- **The scene** to edit is picked in the list next to Save, `*` on those
+  changed; going to another one loses nothing. "New scene..." makes one,
+  empty or a copy. The `Scenes` menu shows several at once, and says which
+  one new objects go to. Not while the game is played.
+- **Save** (Ctrl S): writes every scene changed, see "Scenes" below. Entities
   that aren't part of the scene are dimmed, and edits to them last until
   the game reloads; right click adds one to the scene or takes it out.
   "New" creates in the scene. `Save*` means there is something to save.
@@ -885,8 +1018,9 @@ How it fits:
   own `time_scale`. Ticks keep running with dt 0, so an edited `Transform`
   still shows.
 - Play sets `EngineState::start_level`, for the game to skip its menus
-  (bullethell: `GameFlowSystem`). Stop asks for a `ReloadGame`, after
-  `Scene::keep`; the game takes the scene back with `Scene::resume`.
+  (bullethell: `GameFlowSystem`). `EngineState::editing` is set while
+  editing: the game adds no screen of its own then. Stop asks for a `ReloadGame`, after
+  `Scene::keep`; the `scenes` plugin takes them back with `Scene::resume`.
 - `registry::describe_component<T>()` lists a component's fields (see
   `ecs/ComponentInfo.hpp`); the engine's are in `NativeDescriptions.cpp`, a
   plugin or a game describes its own in `on_init`. A component nobody
@@ -900,7 +1034,7 @@ How it fits:
   and captures one way, triangles and one texture the other. ImGui stays
   in the plugin, raylib in the renderer.
 - `UiOverlay::camera` replaces the game's camera on the screen while set;
-  `hide_2d` and `hide_fog` clear the view. The handles are ImGuizmo.
+  `hide_2d` and `hide_fog` clear the view, `frame_2d` is where the 2D goes. The handles are ImGuizmo.
 - `WindowInfo::cursor_override` frees the cursor whatever the game asks.
   Backends apply `effective_cursor_mode()`.
 
@@ -914,20 +1048,38 @@ run `ctest` in `build/` or `build-editor/`.
 
 A level as data: `ecs::Scene` reads objects, their components and fields
 from JSON (the format is in the header), and `instantiate()` makes the
-entities, through the same descriptions as the inspector. The game
-emplaces it as a resource; the editor saves whichever it finds.
+entities, through the same descriptions as the inspector. Which ones are
+open, and going from one to another, is the `scenes` plugin's.
 
+```cpp
+auto scenes = sys.resource<scenes::Scenes>();
+scenes->open("arena");       // replaces everything
+scenes->add("pause_menu");   // over it
+scenes->remove("pause_menu");
+```
+
+- A name is a file of the game's scenes directory (`scenes::Settings`, set
+  in `on_init`). The change happens between two frames
+  (`EngineState::between_frames`), never while a system runs.
+- Opening one deletes every entity but the `scenes::Persistent` ones and
+  their children. `Settings::opened` is called once the new ones are there:
+  for the game to start over what isn't an entity. A scene that can't be
+  read changes nothing: `error()` says why.
 - A scene holds how things **start**. Only editor edits change it, never
   the simulation: saving mid-game doesn't save the crates where they were
-  shoved. `Scene::start_transform` gives a game that start back.
-- `ecs::SceneObject` marks the entities made from it.
-- bullethell's is `bullethell/scenes/arena.json`: floor, sun and fill
-  light, crates, balls, pillars. The player, the HUD and the diegetic
-  screens are still made in C++.
-- The file is built into `libbullethell`. **Debug** and **editor** builds read
-  the file itself instead: save, then relaunch. **Release** builds only have
-  the built-in copy: rebuild after saving. If the file can't be read, Debug says why,
-  uses the built-in copy and turns saving off.
+  shoved. Opening it again gives that start back.
+- `ecs::SceneObject` marks the entities made from one: which scene, which
+  object.
+- bullethell's are in `bullethell/scenes/`: `main_menu` (behind the menu),
+  `arena` and `entrepot`, the levels, and the screens, `ui_*`. Any other file
+  there is one more level, in the menu's "Niveau" entry. A button's actions
+  are those of `GameFlowSystem::activate`, the values those `HudSystem` sets.
+  The player is still made in C++, and kept. What a level has besides its objects (the terminal, the
+  dungeon, robots from the start) is its object with a `LevelRules`.
+- **Debug** and **editor** builds read and save these files themselves.
+  **Release** reads the copies in `./games/scenes`, a **package** those built
+  in: rebuild after saving.
+- Online, the arena only: the server doesn't tell which scene it is in.
 - The sun and the fill light are found by name (`Sun`, `Ambient light`) to
   dim them at night.
 
