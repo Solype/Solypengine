@@ -25,7 +25,7 @@
 namespace net {
 
 inline constexpr std::uint32_t kProtocolId = 0x594C4F53; // "SOLY" on the wire
-inline constexpr std::uint16_t kProtocolVersion = 1;
+inline constexpr std::uint16_t kProtocolVersion = 2;
 inline constexpr std::uint16_t kDefaultPort = 27015;
 
 // Largest datagram either end sends: under the usual 1500-byte MTU once

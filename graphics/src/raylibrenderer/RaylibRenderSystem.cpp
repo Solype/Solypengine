@@ -557,6 +557,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Vec3 const pos = global.get_position() + up * radius;
             _renderer.draw_sphere({ pos.x, pos.z, pos.y }, radius, to_raylib_color(sphere.color), sphere.specular, material);
         };
+        auto pose_of = [&](ecs::entity entity) -> components3d::Pose const* {
+            auto &pose = sys_con.get<components3d::Pose>(entity);
+            return pose ? &*pose : nullptr;
+        };
         auto draw_mesh = [&](ecs::entity entity, components3d::MeshRenderer const& mesh, ecs::GlobalTransform const& global,
             components3d::Material const* material) {
             int clip = -1;
@@ -568,7 +572,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 looping = anim->looping;
             }
             _renderer.draw_model(mesh.model, raylib_mesh_matrix(global, mesh),
-                to_raylib_color(mesh.tint), clip, time, looping, mesh.specular, material);
+                to_raylib_color(mesh.tint), clip, time, looping, mesh.specular, material, pose_of(entity));
         };
 
         auto draw_world = [&](bool shadow_pass) {
@@ -667,6 +671,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 components3d::Material const* material = material_of(entity);
                 if (defer(entity, material, 3))
                     continue;
+                // Its pose is its own: drawn alone.
+                if (pose_of(entity)) {
+                    draw_mesh(entity, mesh, *global, nullptr);
+                    continue;
+                }
                 // Batched by model, drawn instanced below (robots: posed on
                 // the GPU, no bone matrices sent per entity).
                 RaylibRenderer::ModelInstance instance{ to_raylib_matrix(placement), to_raylib_color(mesh.tint), -1, 0.0f, true };

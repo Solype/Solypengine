@@ -332,7 +332,7 @@ std::wstring decode_utf8(std::string const& text)
 
 }
 
-AsciiRenderSystem::AsciiRenderSystem(Terminal& terminal, ModelLibrary const& models)
+AsciiRenderSystem::AsciiRenderSystem(Terminal& terminal, ModelMap const& models)
     : _terminal(terminal)
     , _models(models)
 {
@@ -395,11 +395,11 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
     // What hides what: WorldAnchors below, and game systems through the
     // resource (picking).
     collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
-        ModelLibrary::Model const* found = _models.find(model);
-        if (found == nullptr)
+        auto const found = _models.find(model);
+        if (found == _models.end())
             return false;
-        low = found->low;
-        high = found->high;
+        low = found->second->low;
+        high = found->second->high;
         return true;
     }, &_occluder_cache);
 
@@ -647,9 +647,10 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
 
         for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
             auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-            ModelLibrary::Model const* model = _models.find(mesh.model);
-            if (!is_visible(entity) || !global || !model)
+            auto const found = _models.find(mesh.model);
+            if (!is_visible(entity) || !global || found == _models.end())
                 continue;
+            anim::Model const* const model = found->second.get();
             glm::mat4 const to_world = mesh_render_matrix(*global, mesh);
 
             // Off screen (with room for the animation to reach out of the
@@ -662,15 +663,16 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
             if (bounds.x0 >= bounds.x1 || bounds.y0 >= bounds.y1)
                 continue;
 
-            int clip = -1;
-            float time = 0.0f;
-            bool looping = true;
-            if (auto &anim = sys_con.get<components3d::SkeletalAnimation>(entity)) {
-                clip = anim->clip;
-                time = anim->time;
-                looping = anim->looping;
+            if (auto &posed = sys_con.get<components3d::Pose>(entity); posed && posed->drawn.size() == model->bones.size()) {
+                anim::skin_matrices(*model, posed->drawn, _skin);
+            } else {
+                auto &animation = sys_con.get<components3d::SkeletalAnimation>(entity);
+                anim::sample_clip(*model, animation ? animation->clip : -1, animation ? animation->time : 0.0f,
+                    animation && animation->looping, _pose);
+                anim::place_bones(*model, _pose, _bones);
+                anim::skin_matrices(*model, _bones, _skin);
             }
-            ModelLibrary::pose(*model, clip, time, looping, _positions, _normals);
+            anim::skin_vertices(*model, _skin, _positions, _normals);
 
             glm::mat3 const normal_matrix = glm::transpose(glm::inverse(glm::mat3(to_world)));
             for (std::size_t v = 0; v < _positions.size(); ++v) {
@@ -678,7 +680,7 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
                 _normals[v] = normal_matrix * _normals[v];
             }
             glm::vec3 const tint = rgb(mesh.tint);
-            for (ModelLibrary::Triangle const& triangle : model->triangles) {
+            for (anim::Model::Triangle const& triangle : model->triangles) {
                 std::array<glm::vec3, 3> p;
                 std::array<glm::vec3, 3> n;
                 for (std::size_t k = 0; k < 3; ++k) {

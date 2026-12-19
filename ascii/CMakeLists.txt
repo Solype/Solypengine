@@ -12,16 +12,6 @@ if(NOT WIN32)
     endif()
 endif()
 
-# glTF loading (the game's models), header-only. Its repo has no
-# CMakeLists, so FetchContent only downloads it.
-FetchContent_Declare(
-    cgltf
-    GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
-    GIT_TAG        v1.14
-    GIT_SHALLOW    TRUE
-)
-FetchContent_MakeAvailable(cgltf)
-
 file(GLOB_RECURSE ASCII_SOURCES
     CONFIGURE_DEPENDS
     src/*.cpp
@@ -37,7 +27,6 @@ target_include_directories(ascii
         ${CMAKE_CURRENT_SOURCE_DIR}/includes
         ${CURSES_INCLUDE_DIRS}
 )
-target_include_directories(ascii SYSTEM PRIVATE ${cgltf_SOURCE_DIR})
 
 target_compile_definitions(ascii PRIVATE NCURSES_WIDECHAR=1)
 # Optimized even in Debug: at -O0, glm makes the per-cell ray casting

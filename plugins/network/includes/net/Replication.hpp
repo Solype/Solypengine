@@ -240,7 +240,8 @@ private:
 
 // ecs::Transform: flags, position, then the rotation (smallest three
 // components, 15 bits each) and the scale unless they're the identity:
-// 13 bytes when it's only a position, 19 with a rotation.
+// 13 bytes when it's only a position, 19 with a rotation, one more for what
+// was teleported once (Transform::teleport), which is never blended across.
 void write_transform(ecs::Transform const& transform, ByteWriter& out);
 bool read_transform(ByteReader& in, ecs::Transform& transform);
 // Positions and scales blended linearly, rotations along the shortest arc.
