@@ -1,7 +1,7 @@
 #include "ascii/AsciiRenderer.hpp"
 #include "ascii/AsciiInputSystem.hpp"
 #include "ascii/AsciiRenderSystem.hpp"
-#include "components/AudioSource.hpp"
+#include "audio/SoundQueue.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "graphics/AssetStore.hpp"
 
@@ -54,12 +54,14 @@ private:
 };
 
 // No sound: requests are consumed as if played.
-class SilentAudioSystem : public ecs::BaseSystem<ecs::Components<audio::AudioSource>> {
+class SilentAudioSystem : public ecs::BaseSystem<ecs::Components<audio::AudioSource>, ecs::Resources<audio::SoundQueue>> {
 public:
     void execute(float, Accessor sys_con, ecs::Command&) override
     {
         for (auto [entity, source] : sys_con.query<audio::AudioSource>())
-            source.play_requested = false;
+            source.play_requested = source.stop_requested = false;
+        if (auto queue = sys_con.resource<audio::SoundQueue>(); queue.is_valid())
+            queue->take();
     }
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Graphics; }
 };

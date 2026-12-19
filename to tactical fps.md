@@ -147,6 +147,12 @@ par le vertex shader. `SkeletalAnimation` = **un seul clip** à la fois.
 
 ## 4. Audio 3D dans le contrat
 
+> **Fait** (`components/AudioSource.hpp`, `audio/SoundQueue.hpp`) : volume,
+> hauteur, boucle, distance, gauche / droite, `AudioListener`, plusieurs sons
+> par tick, coefficient d'occlusion.
+> Reste : calculer l'occlusion par raycast, les événements de son en réseau,
+> et des fichiers sons dans un jeu.
+
 **Aujourd'hui** : `audio::AudioSource` = un son + `play_requested`. Rien
 sur la position, le volume ou la distance.
 
