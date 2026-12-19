@@ -47,6 +47,10 @@ renderer::Color player_color(net::ClientId client);
 // death online: on a circle around the start (0: the start itself).
 Vec3 spawn_point(net::ClientId client);
 
+// A player facing its yaw axis: the way the camera behind it reads it back
+// (forward is -local Y).
+Quat player_rotation(float yaw);
+
 // Moves a player from its input: horizontal velocity relative to the yaw
 // axis, a jump when standing on something, facing the yaw. Returns the
 // facing as a ground direction. Shared by the local player

@@ -10,7 +10,7 @@
 // Third-person controls, driven by the player's input::PlayerInput (filled
 // by PlayerInputSystem, see bullethell::controls for the bits): the
 // player faces its yaw axis, and the camera follows that facing
-// (CameraFollowSystem copies the rotation, RaylibRenderSystem sits behind
+// (CameraFollowSystem, at every frame; RaylibRenderSystem sits behind
 // it). Forward/back/left/right move relative to that facing — forward
 // always toward where the camera looks — by setting the player's
 // physics::RigidBody3D horizontal velocity (gravity keeps the vertical

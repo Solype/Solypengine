@@ -68,6 +68,11 @@ trouver.
 
 ## 2. Interpolation du rendu entre deux ticks
 
+> **Fait.** `Core` mélange les placements, `Transform::teleport` évite la
+> glissade d'un respawn (transmis aux clients), `ecs::DrawnRotation` fait
+> suivre la souris à la vue à chaque image. Le client réseau donne une
+> position par tick, le rendu mélange entre ces ticks : pas de cumul.
+
 **Aujourd'hui** : la simulation tourne à pas fixe (`fixed_delta_time`,
 1/60 s) et l'affichage jusqu'à 120 fps (`max_fps`).
 `EngineState::tick_alpha` est calculé mais **pas utilisé** : le README le
@@ -97,6 +102,10 @@ bouge vite (grenades, drones).
 ---
 
 ## 3. Squelettes évalués dans le moteur
+
+> **Fait** (`engine/includes/animation/Pose.hpp`) : `Pose`, fondu,
+> `AnimationLayers`, `BoneRotations`, `AttachToBone`, colliders sur les os.
+> Reste : s'en servir dans un jeu, et répliquer couches et rotations.
 
 **Aujourd'hui** : `SkeletalAnimationSystem` n'avance que l'horloge
 (`time += dt * speed`). Transformer le temps en pose, c'est le travail du
@@ -214,6 +223,11 @@ fin de rendu.
 ---
 
 ## 6. Données de modèle côté CPU
+
+> **Fait** (`engine/includes/animation/Model.hpp`) : squelette, clips et
+> triangles lus par le moteur, sans bibliothèque en plus ; le renderer ASCII
+> s'en sert. raylib relit encore le fichier (textures, envoi au GPU).
+> Reste : les collisions contre des triangles, dans le plugin physique.
 
 **Aujourd'hui** : les assets de l'`AssetStore` ne sont que des chemins.
 C'est le renderer qui ouvre les `.glb`. En `--headless`, personne ne les

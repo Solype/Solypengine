@@ -66,7 +66,7 @@ void reset_player(ecs::registry &reg, bullethell::World const& world)
     // Facing the start yaw: no rotation (see PlayerControlSystem's
     // yaw-to-rotation mapping).
     auto &transform = *reg.get_components<ecs::Transform>()[player];
-    transform.set_local_position({ 0.0f, 0.0f, 0.0f });
+    transform.teleport({ 0.0f, 0.0f, 0.0f });
     transform.set_local_rotation(Quat{ 1.0f, 0.0f, 0.0f, 0.0f });
     if (auto &bodies = reg.get_components<physics::RigidBody3D>(); bodies.contains(player))
         bodies[player]->linear_velocity = glm::vec3{ 0.0f };
@@ -199,6 +199,8 @@ void BulletHellGame::on_init(ecs::registry& reg)
     player_input.axes[bullethell::controls::kYawAxis] = bullethell::controls::kStartYaw;
     player_input.axes[bullethell::controls::kPitchAxis] = bullethell::controls::kStartPitch;
     reg.emplace_component<input::InputBindings>(player, bullethell::controls::bindings());
+    // Set by CameraFollowSystem.
+    reg.emplace_component<ecs::DrawnRotation>(player).enabled = false;
 
     // The camera rides on the player: as its child it takes the player's
     // position and facing through the transform hierarchy, in the same

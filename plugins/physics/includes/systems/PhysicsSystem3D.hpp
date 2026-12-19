@@ -1,5 +1,6 @@
 #pragma once
 
+#include "animation/Pose.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
@@ -28,7 +29,8 @@
 // where it is in the world, the parents' scale aside:
 // - without a RigidBody3D, or kinematic, it follows its parent. Under a
 //   dynamic body, it's a solid part of it for everything else, but doesn't
-//   weigh on it nor stop it;
+//   weigh on it nor stop it. Attached to a bone (components3d::AttachToBone)
+//   it follows the bone: a hitbox;
 // - dynamic, it goes its own way, whatever its parent does.
 //
 // Publishes a physics::Contact3DEvent per touching pair, and appends a
@@ -38,7 +40,8 @@
 // The world resource stays locked for the whole step, so other systems'
 // queries (raycast, overlap_sphere) always see one complete step.
 class PhysicsSystem3D : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, ecs::GlobalTransform, physics::Collider3D, physics::RigidBody3D>,
+    ecs::Components<ecs::Transform, ecs::GlobalTransform, physics::Collider3D, physics::RigidBody3D,
+        components3d::AttachToBone>,
     ecs::Resources<physics::PhysicsWorld3D>,
     ecs::Events<physics::Contact3DEvent, physics::LandedEvent>
 > {

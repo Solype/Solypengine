@@ -1,5 +1,6 @@
 #pragma once
 
+#include "animation/Pose.hpp"
 #include "graphics/IRenderer.hpp"
 #include "graphics/AssetStore.hpp"
 #include "graphics/UiOverlay.hpp"
@@ -74,9 +75,10 @@ public:
     // model, poses it at that animation clip's frame for `time` seconds
     // (looping or clamped) — every entity gets its own pose even though
     // they all share the one loaded Model, since it's re-posed right
-    // before each draw. clip < 0 draws the bind pose.
+    // before each draw. clip < 0 draws the bind pose. `pose`, if it has
+    // what to draw, is shown instead of the clip.
     void draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
-        float specular = 1.0f, components3d::Material const* material = nullptr) const;
+        float specular = 1.0f, components3d::Material const* material = nullptr, components3d::Pose const* pose = nullptr) const;
 
     // Half the model's footprint on the ground plane (model space, before
     // any scaling) — 0 if it isn't loaded (yet). For blob shadows.
@@ -221,6 +223,8 @@ private:
     mutable Mesh _cube_mesh_instanced{};
     // draw_models_instanced's per-instance matrices, kept for their storage.
     mutable std::vector<Matrix> _instance_matrices;
+    // draw_model's, from a Pose.
+    mutable std::vector<Matrix> _pose_matrices;
     mutable Material _mesh_material{};
     mutable Shader _default_shader{};
     // rlgl's default vertex stage, a fragment stage discarding what's

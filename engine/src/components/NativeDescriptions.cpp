@@ -1,5 +1,6 @@
 #include "components/NativeDescriptions.hpp"
 #include "components/AudioSource.hpp"
+#include "animation/Pose.hpp"
 #include "components/GlobalTransform.hpp"
 #include "components/Hierarchy.hpp"
 #include "components/MusicSource.hpp"
@@ -132,7 +133,14 @@ void describe_3d(ecs::registry& reg)
         .field("time", &SkeletalAnimation::time).range(0.0f, kHuge).step(0.01f)
         .field("speed", &SkeletalAnimation::speed).step(0.01f)
         .field("looping", &SkeletalAnimation::looping)
-        .field("playing", &SkeletalAnimation::playing);
+        .field("playing", &SkeletalAnimation::playing)
+        .field("fade", &SkeletalAnimation::fade).range(0.0f, 10.0f).step(0.01f);
+
+    // Layers and turned bones are lists, which a FieldValue can't hold:
+    // they are made by code.
+    reg.describe_component<Pose>();
+    reg.describe_component<AttachToBone>()
+        .field("bone", &AttachToBone::bone);
 
     reg.describe_component<Light>()
         .enumeration("type", &Light::type, { "Ambient", "Directional", "Point", "Spot" })

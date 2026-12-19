@@ -7,4 +7,8 @@ void SkeletalAnimationSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         if (anim.playing)
             anim.time += dt * anim.speed;
     }
+    for (auto [entity, animation] : sys_con.query<components3d::AnimationLayers>())
+        for (auto& layer : animation.layers)
+            if (layer.playing)
+                layer.time += dt * layer.speed;
 }
