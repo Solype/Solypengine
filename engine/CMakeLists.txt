@@ -111,6 +111,21 @@ target_compile_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
 target_link_options(render_tests PRIVATE ${SOLYPENGINE_ASAN})
 add_test(NAME render COMMAND render_tests)
 
+# Headless tests of what is heard: no sound card, a speaker that takes notes.
+add_executable(audio_tests
+    tests/audio_tests.cpp
+    ${ECS_CORE_SOURCES}
+    src/audio/Mixer.cpp
+    src/components/GlobalTransform.cpp
+    src/graphics/Color.cpp
+)
+target_include_directories(audio_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
+target_link_libraries(audio_tests PRIVATE glm)
+target_compile_features(audio_tests PRIVATE cxx_std_20)
+target_compile_options(audio_tests PRIVATE ${SOLYPENGINE_ASAN})
+target_link_options(audio_tests PRIVATE ${SOLYPENGINE_ASAN})
+add_test(NAME audio COMMAND audio_tests)
+
 # Headless tests of models and skeletons, on the robot: no window, no GPU.
 add_executable(animation_tests
     tests/animation_tests.cpp
