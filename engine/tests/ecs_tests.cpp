@@ -2,10 +2,12 @@
 // entity ids and their recycling, resources, events. No window, no plugin.
 // Run with `./build.sh test`, `ctest --test-dir build` or
 // ./build/engine/ecs_tests.
+#include "components/GlobalTransform.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
 #include "ecs/Declare.hpp"
 #include "ecs/Registry.hpp"
+#include "ecs/SystemContext.hpp"
 #include "ecs/TypeId.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "systems/TickBehaviorSystem.hpp"
@@ -178,7 +180,7 @@ void test_entity_recycling()
     for (int i = 0; i < 10; ++i)
         entities.push_back(reg.create_entity(Position{ float(i) }));
     CHECK(reg.alive_entity_count() == 10, "alive %zu", reg.alive_entity_count());
-    CHECK(!reg.is_entity_valid(ecs::entity(10)), "never created id is valid");
+    CHECK(!reg.is_entity_valid(reg.entity_from_index(10)), "never created id is valid");
 
     reg.delete_entity(entities[7]);
     reg.delete_entity(entities[2]);
@@ -191,7 +193,9 @@ void test_entity_recycling()
     ecs::entity const a = reg.create_entity();
     ecs::entity const b = reg.reserve_entity();
     ecs::entity const c = reg.create_entity();
-    CHECK(a == entities[2] && b == entities[7], "recycled %zu, %zu", std::size_t(a), std::size_t(b));
+    CHECK(std::size_t(a) == std::size_t(entities[2]) && std::size_t(b) == std::size_t(entities[7]),
+        "recycled %zu, %zu", std::size_t(a), std::size_t(b));
+    CHECK(a != entities[2] && b != entities[7], "a recycled handle equals the deleted one");
     CHECK(std::size_t(c) == 10, "fresh id %zu", std::size_t(c));
     CHECK(reg.is_entity_valid(a) && reg.is_entity_valid(b) && reg.is_entity_valid(c), "recycled/fresh id invalid");
 
@@ -202,6 +206,106 @@ void test_entity_recycling()
     CHECK(reg.alive_entity_count() == 10, "alive %zu", reg.alive_entity_count());
 }
 
+// A handle kept past its entity's deletion stays invalid once the index
+// is reused, can't delete the new entity, and queries and
+// entity_from_index hand out the current generation.
+void test_entity_generations()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    ecs::entity const old = reg.create_entity(Position{ 1.0f });
+    CHECK(old.generation() == 0, "fresh generation %u", old.generation());
+    reg.delete_entity(old);
+
+    ecs::entity const reused = reg.create_entity(Position{ 2.0f });
+    CHECK(std::size_t(reused) == std::size_t(old), "index not reused: the checks below prove nothing");
+    CHECK(reused.generation() == 1, "recycled generation %u", reused.generation());
+    CHECK(!reg.is_entity_valid(old), "stale handle valid");
+    CHECK(reg.is_entity_valid(reused), "new handle invalid");
+    CHECK(old != reused, "stale handle equals the new one");
+    CHECK(std::hash<ecs::entity>{}(old) != std::hash<ecs::entity>{}(reused), "same hash for both generations");
+    CHECK(reg.entity_from_index(std::size_t(old)) == reused, "entity_from_index lost the generation");
+
+    reg.delete_entity(old);
+    CHECK(reg.is_entity_valid(reused), "a stale handle deleted the new entity");
+    CHECK(reg.get_components<Position>()[reused]->x == 2.0f, "a stale delete touched the new components");
+
+    ecs::SystemContext context(reg);
+    std::size_t seen = 0;
+    for (auto [e, position] : context.query<Position>()) {
+        ++seen;
+        CHECK(e == reused && reg.is_entity_valid(e), "query handed out a stale handle");
+    }
+    CHECK(seen == 1, "query saw %zu", seen);
+
+    // A fabricated handle of an index never freed, at another generation.
+    ecs::entity const fresh = reg.create_entity();
+    CHECK(!reg.is_entity_valid(ecs::entity(std::size_t(fresh), 3)), "wrong generation valid on a fresh id");
+}
+
+// Render interpolation: placements blended (position and scale lerped,
+// rotation slerped), only for what moved since a computed placement, and
+// put back after Graphics.
+void test_render_interpolation()
+{
+    auto placement = [](glm::vec3 position, float yaw_degrees, float scale) {
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), position);
+        m = glm::rotate(m, glm::radians(yaw_degrees), glm::vec3(0.0f, 0.0f, 1.0f));
+        return glm::scale(m, glm::vec3(scale));
+    };
+    auto near = [](glm::mat4 const& a, glm::mat4 const& b) {
+        for (int c = 0; c < 4; ++c)
+            if (glm::length(a[c] - b[c]) > 1e-4f)
+                return false;
+        return true;
+    };
+    glm::mat4 const from = placement({ 0.0f, 0.0f, 0.0f }, 0.0f, 2.0f);
+    glm::mat4 const to = placement({ 10.0f, 0.0f, 4.0f }, 90.0f, 4.0f);
+    CHECK(near(ecs::interpolate_placement(from, to, 0.0f), from), "t 0 isn't the start");
+    CHECK(near(ecs::interpolate_placement(from, to, 1.0f), to), "t 1 isn't the end");
+    CHECK(near(ecs::interpolate_placement(from, to, 0.5f), placement({ 5.0f, 0.0f, 2.0f }, 45.0f, 3.0f)),
+        "halfway isn't halfway (45 degrees, scale 3)");
+    glm::mat4 const mirror = glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f));
+    CHECK(near(ecs::interpolate_placement(mirror, to, 0.5f), to), "a mirror got blended");
+
+    sparse_array<ecs::GlobalTransform> globals;
+    ecs::GlobalTransform moving;
+    moving.matrix = from;
+    moving.placed = true;
+    globals.insert_at(1, moving);
+    ecs::GlobalTransform still = moving;
+    globals.insert_at(2, still);
+    ecs::GlobalTransform unplaced; // not computed by TransformSystem yet
+    unplaced.matrix = from;
+    globals.insert_at(3, unplaced);
+
+    ecs::capture_previous_placements(globals);
+    globals[1]->matrix = to;                  // the tick moves it...
+    globals[3]->matrix = to;                  // ...and places this one
+    globals[3]->placed = true;
+    ecs::apply_interpolated_placements(globals, 0.5f);
+    CHECK(near(globals[1]->matrix, placement({ 5.0f, 0.0f, 2.0f }, 45.0f, 3.0f)), "moving one not blended");
+    CHECK(!globals[2]->interpolated && near(globals[2]->matrix, from), "still one touched");
+    CHECK(!globals[3]->interpolated && near(globals[3]->matrix, to), "blended from a placement never computed");
+
+    // Made during Graphics: not overwritten by the restore.
+    ecs::GlobalTransform made;
+    made.matrix = to;
+    globals.insert_at(4, made);
+    ecs::restore_tick_placements(globals);
+    CHECK(near(globals[1]->matrix, to) && !globals[1]->interpolated, "tick placement not put back");
+    CHECK(near(globals[4]->matrix, to), "restore touched an entity made during Graphics");
+
+    // A frame without a tick: the same two placements, further along.
+    ecs::apply_interpolated_placements(globals, 0.75f);
+    CHECK(near(globals[1]->matrix, ecs::interpolate_placement(from, to, 0.75f)), "second frame lost the start");
+    ecs::restore_tick_placements(globals);
+    // Next tick: what it starts from is the last tick's.
+    ecs::capture_previous_placements(globals);
+    ecs::apply_interpolated_placements(globals, 0.5f);
+    CHECK(!globals[1]->interpolated && near(globals[1]->matrix, to), "blended once it stopped");
+}
+
 // Command::create_entity reserves ids from Game systems running in
 // parallel while others check validity: mostly an ASan smoke test.
 void test_concurrent_reserve()
@@ -210,7 +314,7 @@ void test_concurrent_reserve()
     for (int i = 0; i < 2000; ++i)
         reg.create_entity();
     for (int i = 0; i < 2000; i += 2)
-        reg.delete_entity(ecs::entity(i));
+        reg.delete_entity(reg.entity_from_index(i));
 
     std::vector<std::thread> threads;
     std::vector<std::vector<std::size_t>> reserved(4);
@@ -222,7 +326,7 @@ void test_concurrent_reserve()
     std::size_t valid = 0;
     for (int round = 0; round < 50; ++round)
         for (std::size_t i = 0; i < 3000; ++i)
-            valid += reg.is_entity_valid(ecs::entity(i));
+            valid += reg.is_entity_valid(reg.entity_from_index(i));
     for (auto &thread : threads)
         thread.join();
 
@@ -233,7 +337,7 @@ void test_concurrent_reserve()
     CHECK(std::adjacent_find(all.begin(), all.end()) == all.end(), "an id was handed out twice");
     std::size_t invalid = 0;
     for (auto id : all)
-        invalid += !reg.is_entity_valid(ecs::entity(id));
+        invalid += !reg.is_entity_valid(reg.entity_from_index(id));
     CHECK(invalid == 0, "%zu reserved ids invalid", invalid);
     CHECK(reg.alive_entity_count() == 3000, "alive %zu", reg.alive_entity_count());
     (void)valid;
@@ -682,6 +786,8 @@ int main()
         { "components", test_components },
         { "sparse array indices", test_sparse_array_indices },
         { "entity recycling", test_entity_recycling },
+        { "entity generations", test_entity_generations },
+        { "render interpolation", test_render_interpolation },
         { "concurrent reserve", test_concurrent_reserve },
         { "resources", test_resources },
         { "events", test_events },

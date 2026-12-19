@@ -266,7 +266,7 @@ void EditorSystem::reselect()
             continue;
         for (std::size_t const id : objects.used_indices())
             if (objects[id]->scene == open.scene->number() && objects[id]->id == _selected_object->id)
-                _selected = ecs::entity(id);
+                _selected = _reg.entity_from_index(id);
     }
 }
 

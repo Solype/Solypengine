@@ -127,6 +127,28 @@ std::uint32_t random_dungeon_seed()
     return std::max<std::uint32_t>(std::random_device {}(), 1);
 }
 
+std::vector<components3d::CuboidChunk> dungeon_wall_chunks(DungeonLayout const& layout, float height,
+    renderer::Color color)
+{
+    constexpr int kSquares = (kDungeonSize + kDungeonChunkCells - 1) / kDungeonChunkCells;
+    std::vector<components3d::CuboidChunk> squares(static_cast<std::size_t>(kSquares * kSquares));
+    for (DungeonWall const& wall : layout.walls) {
+        glm::vec2 const from = dungeon_corner(wall.x, wall.y);
+        glm::vec2 const to = dungeon_corner(wall.x + wall.width, wall.y + wall.height);
+        components3d::CuboidChunk::Box box;
+        box.position = { (from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f, 0.0f };
+        box.size = { to.x - from.x, height, from.y - to.y };
+        box.color = color;
+        box.specular = 0.2f;
+        squares[static_cast<std::size_t>(wall.y / kDungeonChunkCells * kSquares + wall.x / kDungeonChunkCells)].add(box);
+    }
+    std::vector<components3d::CuboidChunk> chunks;
+    for (components3d::CuboidChunk& square : squares)
+        if (!square.boxes().empty())
+            chunks.push_back(std::move(square));
+    return chunks;
+}
+
 bool inside_dungeon(glm::vec2 position)
 {
     glm::vec2 const first = dungeon_corner(0, 0);

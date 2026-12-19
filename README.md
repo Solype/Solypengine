@@ -78,6 +78,26 @@ rigid-body physics.
   entities as a tree, an inspector editing their components live, saved to
   the game's scene file, pause and step. See "The editor" below.
 
+## Use of AI
+
+The engine's architecture and its core were designed and written by hand:
+the ECS (`sparse_array`, `registry`, `Query`, resources, `Command`,
+`SystemManager`, the thread pool), the transform hierarchy, the `IRenderer`
+interface and the plugin loader.
+
+An AI assistant (Claude, through Claude Code) was used for three things:
+
+- **Benchmarking**: stress tests, profiling and the measurements in
+  [Performance notes](#performance-notes), to find where frame time goes
+  before changing anything.
+- **Writing the current shared libraries**: most of the code in today's
+  `.so` plugins (the raylib 3D renderer, the ASCII renderer, the physics,
+  network and stats plugins, and the bullethell game) was written in sessions
+  with the assistant, on design decisions made by the project owner.
+- **Optimization**: the performance passes on the ECS, the physics and the
+  rendering, each one checked against a measurement.
+
+
 ## Building
 
 Requirements: CMake ≥ 3.20, a C++20 compiler (GCC or Clang), and the
@@ -324,8 +344,16 @@ fast frame, several on a slow one, at most 5) and runs:
 
 Ticks keep running while paused (`time_scale` 0, so dt 0): menus are Game
 systems and still need their keys. `EngineState::tick` counts ticks,
-`EngineState::tick_alpha` is how far real time is into the next one (for
-render interpolation, not used yet: positions move at the tick rate).
+`EngineState::tick_alpha` is how far real time is into the next one.
+
+Rendering is interpolated with it: Core keeps every `GlobalTransform`'s
+matrix as a tick starts (`previous`), and while Graphics runs, `matrix`
+holds a placement `tick_alpha` of the way from that one to the last
+tick's (position and scale lerped, rotation slerped), put back right
+after. Motion is smooth at any frame rate, drawn one tick behind the
+simulation; Game and Update systems only ever see the ticks' own
+placements. Only what TransformSystem places, and what moved, is blended;
+a teleport is drawn crossing the gap for one frame.
 
 Each phase flushes its deferred `Command`s when it ends, so what a tick
 creates is there for the next tick. Events are cleared by scope
@@ -399,6 +427,14 @@ Rules worth remembering:
 - Mid-frame entity creation, deletion and component add/remove go through
   `Command` (deferred). `registry::create_entity(comps...)` is for setup code
   only (`on_init`, Startup).
+- An `ecs::entity` is an index plus a **generation**, bumped when the
+  entity is deleted: a handle kept past its entity's deletion
+  (`GlobalTransform::_parent`, a target) stays invalid
+  (`is_entity_valid`) even once the index is reused, and deleting it is a
+  no-op. It still converts to its index for the component arrays. Turn a
+  bare index (from `used_indices()`, a physics body id, a scene) into a
+  handle with `entity_from_index` (registry, `SystemContext` or a system's
+  accessor), never `ecs::entity(index, 0)`.
 - Use `dt` for simulation (it is 0 while paused) and
   `EngineState::unscaled_delta_time` (per frame) for UI and FPS counters,
   ideally from an `Update` system: a Game system runs once per tick, not
@@ -489,6 +525,15 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 - Game shaders: `components3d::Material{shader, params}` with an
   `assets::ShaderAsset`. They can `#include "lighting.glsl"` (`solyShade`,
   `solyFog`, `solyShadow`) and engine uniforms are bound automatically.
+- Static scenery made of many boxes goes in a `components3d::CuboidChunk`
+  (one entity, boxes added with `add()`) rather than one `Cuboid` entity
+  per box: the renderers test the chunk's bounds against the view (or the
+  shadow area) once, then draw its boxes in the same instanced batches as
+  Cuboids. Its boxes count as occluders, cached until the chunk moves or
+  gets a box (`revision()`). Boxes don't turn and take no `Material`;
+  collisions stay separate (`physics::Collider3D` entities). bullethell
+  draws its dungeon walls this way, by squares of 8 cells
+  (`dungeon_wall_chunks`).
 
 ### Screens (`plugins/ui`)
 
@@ -1201,25 +1246,6 @@ shadows, more lights, CCD), polishing the bullethell showcase
 (`plugins/network`), and bullethell plays in coop online (server
 authoritative), with delta snapshots and blended playback; prediction
 follows `NetworkPlan.md`.
-
-## Use of AI
-
-The engine's architecture and its core were designed and written by hand:
-the ECS (`sparse_array`, `registry`, `Query`, resources, `Command`,
-`SystemManager`, the thread pool), the transform hierarchy, the `IRenderer`
-interface and the plugin loader.
-
-An AI assistant (Claude, through Claude Code) was used for three things:
-
-- **Benchmarking**: stress tests, profiling and the measurements in
-  [Performance notes](#performance-notes), to find where frame time goes
-  before changing anything.
-- **Writing the current shared libraries**: most of the code in today's
-  `.so` plugins (the raylib 3D renderer, the ASCII renderer, the physics,
-  network and stats plugins, and the bullethell game) was written in sessions
-  with the assistant, on design decisions made by the project owner.
-- **Optimization**: the performance passes on the ECS, the physics and the
-  rendering, each one checked against a measurement.
 
 ## License
 

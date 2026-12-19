@@ -7,9 +7,10 @@ namespace ecs
 
 template<class... Components>
 Query<Components...>::Query(
-    sparse_array<Components>&... containers)
+    std::vector<std::uint32_t> const& generations, sparse_array<Components>&... containers)
     :
-    _containers(containers...)
+    _containers(containers...),
+    _generations(generations)
 {
 }
 
@@ -17,14 +18,14 @@ template<class... Components>
 typename Query<Components...>::iterator
 Query<Components...>::begin()
 {
-    return iterator(_containers, 0);
+    return iterator(_containers, _generations, 0);
 }
 
 template<class... Components>
 typename Query<Components...>::iterator
 Query<Components...>::end()
 {
-    return iterator(_containers, std::get<0>(_containers).used_indices().size());
+    return iterator(_containers, _generations, std::get<0>(_containers).used_indices().size());
 }
 
 // ============================================================================
@@ -32,8 +33,10 @@ Query<Components...>::end()
 // ============================================================================
 
 template<class... Components>
-Query<Components...>::iterator::iterator(std::tuple<sparse_array<Components>&...> containers, std::size_t index) :
+Query<Components...>::iterator::iterator(std::tuple<sparse_array<Components>&...> containers,
+    std::vector<std::uint32_t> const& generations, std::size_t index) :
     _containers(containers),
+    _generations(&generations),
     _index(index)
 {
     skip_invalid();
@@ -61,7 +64,7 @@ template<class... Components>
 typename Query<Components...>::iterator::value_type
 Query<Components...>::iterator::operator*() const
 {
-    entity e(std::get<0>(_containers).used_indices()[_index]);
+    entity const e = entity_at(*_generations, std::get<0>(_containers).used_indices()[_index]);
 
     return make_value(e, std::index_sequence_for<Components...>{});
 }
@@ -87,7 +90,7 @@ void Query<Components...>::iterator::skip_invalid()
 
     while (_index < used.size())
     {
-        entity e(used[_index]);
+        entity const e = entity_at(*_generations, used[_index]);
 
         if (has_all(e, std::index_sequence_for<Components...>{}))
             return;

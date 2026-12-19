@@ -305,8 +305,8 @@ void BulletHellGame::on_init(ecs::registry& reg)
 
     // All that is above stays from one scene to the next.
     for (std::size_t id = 0; id < reg.entity_id_limit(); ++id)
-        if (reg.is_entity_valid(ecs::entity(id)))
-            reg.emplace_component<scenes::Persistent>(ecs::entity(id));
+        if (reg.is_entity_valid(reg.entity_from_index(id)))
+            reg.emplace_component<scenes::Persistent>(reg.entity_from_index(id));
     reg.emplace_resource<scenes::Settings>(scenes::Settings{
         .directory = BULLETHELL_SCENE_DIR,
         // A client's crates and balls are the server's (see NetWorld.hpp).
