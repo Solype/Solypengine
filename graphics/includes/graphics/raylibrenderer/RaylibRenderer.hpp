@@ -7,6 +7,7 @@
 #include "components/components2d.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
+#include "graphics/raylibrenderer/RaylibSpeaker.hpp"
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
 #include "ecs/ISystem.hpp"
 #include <raylib.h>
@@ -41,7 +42,7 @@ public:
     // A RenderTargetAsset's render texture, nullptr for anything else.
     RenderTexture2D const* get_target(AssetId id) const;
     const Font* get_font(AssetId id) const;
-    const Sound* get_sound(AssetId id) const;
+    RaylibSpeaker& speaker() const { return _speaker; }
     const Music* get_music(AssetId id) const;
 
     // Appelés uniquement par les systèmes renvoyés ci-dessus, sur le thread
@@ -249,7 +250,7 @@ private:
     std::unordered_map<AssetId, Texture2D> _textures;
     std::unordered_map<AssetId, RenderTexture2D> _targets;
     std::unordered_map<AssetId, Font> _fonts;
-    std::unordered_map<AssetId, Sound> _sounds;
+    mutable RaylibSpeaker _speaker;
     std::unordered_map<AssetId, Music> _musics;
 };
 

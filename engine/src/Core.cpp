@@ -1,4 +1,5 @@
 #include "Core.hpp"
+#include "audio/SoundQueue.hpp"
 #include "components/AudioSource.hpp"
 #include "components/MusicSource.hpp"
 #include "components/Name.hpp"
@@ -244,6 +245,7 @@ void Core::register_native_components()
     _reg.register_component<components3d::NotOccluding>();
     _reg.register_component<components3d::Text3D>();
     _reg.register_component<audio::AudioSource>();
+    _reg.register_component<audio::AudioListener>();
     _reg.register_component<audio::MusicSource>();
     _reg.register_component<input::PlayerInput>();
     _reg.register_component<input::InputBindings>();
@@ -271,6 +273,7 @@ void Core::register_native_resources()
     _reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
     _reg.emplace_resource<assets::AssetStore>();
     _reg.emplace_resource<anim::Models>();
+    _reg.emplace_resource<audio::SoundQueue>();
 }
 
 void Core::register_native_events()
@@ -680,6 +683,9 @@ void Core::run()
             anim::draw_poses(_reg.get_components<components3d::Pose>(), fixed_dt > 0.0f ? accumulator / fixed_dt : 1.0f);
         }
         _reg.run_graphics_systems(dt * time_scale);
+        // Nobody to hear them.
+        if (!_renderer)
+            _reg.resource<audio::SoundQueue>()->take();
         if (!_headless)
             ecs::restore_tick_placements(_reg.get_components<ecs::GlobalTransform>());
         run_between_frames();
