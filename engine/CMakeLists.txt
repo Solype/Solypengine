@@ -132,7 +132,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS AND NOT SOLYPENGINE_PACKAGE)
     set_target_properties(reload_tests PROPERTIES ENABLE_EXPORTS ON)
 
     set(reloaded_libraries)
-    foreach(library stats stats_report physics network editor bullethell)
+    foreach(library stats stats_report physics network scenes ui editor bullethell)
         if(TARGET ${library})
             list(APPEND reloaded_libraries $<TARGET_FILE:${library}>)
             add_dependencies(reload_tests ${library})

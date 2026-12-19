@@ -1,11 +1,13 @@
-// Headless tests of the scene files (ecs::Scene), on the real arena
-// (scenes/arena.json) with the real component descriptions. No window, no
+// Headless tests of the scene files (ecs::Scene), on the real ones (scenes/)
+// with the real component descriptions. No window, no
 // plugin, no game started. Run with `./build.sh test` or ctest.
 #include "Avatar.hpp"
 #include "Bullet.hpp"
 #include "Collision.hpp"
 #include "Enemy.hpp"
 #include "Health.hpp"
+#include "GameFlow.hpp"
+#include "LevelRules.hpp"
 #include "Prop.hpp"
 #include "Stats.hpp"
 #include "components/Collider3D.hpp"
@@ -17,6 +19,8 @@
 #include "graphics/AssetStore.hpp"
 #include "graphics/components3d.hpp"
 #include "physics/Descriptions.hpp"
+#include "ui/Components.hpp"
+#include "ui/Descriptions.hpp"
 #include "scene/Scene.hpp"
 #include "systems/PhysicsSystem3D.hpp"
 #include <algorithm>
@@ -26,7 +30,9 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -48,6 +54,7 @@ void register_everything(ecs::registry& reg)
 {
     describe_native_components(reg);
     physics::describe_components(reg);
+    ui::describe_components(reg);
     // bullethell's, those of the headers above.
     ecs::detail::declarations().register_components(reg);
     reg.register_component<ecs::SceneObject>();
@@ -89,7 +96,34 @@ void set_position(ecs::registry& reg, ecs::entity e, glm::vec3 position)
     reg.get_components<ecs::Transform>()[e]->set_local_position(position);
 }
 
-void test_arena_loads()
+constexpr char const *kArena = SCENE_DIRECTORY "/arena.json";
+
+std::vector<std::string> scene_files()
+{
+    std::vector<std::string> files;
+    for (auto const& file : std::filesystem::directory_iterator(SCENE_DIRECTORY))
+        files.push_back(file.path().string());
+    return files;
+}
+
+// A screen: one box the size of the window, everything else in it.
+void test_screen(ecs::registry& reg, std::string const& file)
+{
+    auto& boxes = reg.get_components<ui::Box>();
+    std::size_t roots = 0;
+    for (std::size_t const index : reg.get_components<ecs::SceneObject>().used_indices()) {
+        CHECK(boxes.contains(index), "%s: an object without a Box", file.c_str());
+        roots += !reg.get_components<ecs::GlobalTransform>()[index]->_parent;
+    }
+    CHECK(roots == 1, "%s: %zu outermost boxes", file.c_str(), roots);
+    // All those GameFlowSystem knows.
+    std::set<std::string> const actions{ "play", "restart", "level", "resume", "main_menu", "quit", "host", "join", "connect",
+        "back", "leave" };
+    for (auto const& button : reg.get_components<ui::Button>())
+        CHECK(!button || actions.contains(button->action), "%s: no action %s", file.c_str(), button->action.c_str());
+}
+
+void test_loads(std::string const& file)
 {
     ecs::registry reg;
     register_everything(reg);
@@ -98,12 +132,18 @@ void test_arena_loads()
 
     ecs::Scene scene;
     std::string error;
-    CHECK(scene.load(ARENA_FILE, error), "%s", error.c_str());
+    CHECK(scene.load(file, error), "%s: %s", file.c_str(), error.c_str());
     for (auto const& problem : scene.instantiate(reg))
-        CHECK(false, "%s", problem.c_str());
+        CHECK(false, "%s: %s", file.c_str(), problem.c_str());
     CHECK(reg.alive_entity_count() == scene.object_count(), "%zu entities", reg.alive_entity_count());
 
+    if (bullethell::is_screen(std::filesystem::path(file).stem().string())) {
+        test_screen(reg, file);
+        return;
+    }
+
     // What the game's code looks for.
+    CHECK(reg.get_components<bullethell::LevelRules>().used_indices().size() == 1, "not one LevelRules in %s", file.c_str());
     auto const sun = named(reg, "Sun");
     auto const ambient = named(reg, "Ambient light");
     CHECK(sun && reg.get_components<components3d::Light>().contains(*sun), "no sun");
@@ -120,13 +160,13 @@ void test_arena_loads()
             "the screen's target isn't told apart by its size");
 }
 
-void test_arena_writes_back_the_same()
+void test_writes_back_the_same(std::string const& file)
 {
     ecs::Scene scene;
     std::string error;
-    std::string const text = read_file(ARENA_FILE);
+    std::string const text = read_file(file);
     CHECK(scene.parse(text, error), "%s", error.c_str());
-    CHECK(scene.to_json() == text, "saving an untouched scene changes the file");
+    CHECK(scene.to_json() == text, "saving an untouched scene changes %s", file.c_str());
 
     // Through the components too: recording everything as loaded.
     ecs::registry reg;
@@ -138,7 +178,61 @@ void test_arena_writes_back_the_same()
                 for (auto const& field : info->fields)
                     if (field.set)
                         scene.record_field(reg, reg.entity_from_index(id), *info, field);
-    CHECK(scene.to_json() == text, "values change on their way through the components");
+    CHECK(scene.to_json() == text, "values change on their way through the components: %s", file.c_str());
+}
+
+void test_scenes_load()
+{
+    CHECK(scene_files().size() >= 11, "%zu scenes", scene_files().size());
+    for (std::string const& file : scene_files())
+        test_loads(file);
+}
+
+void test_scenes_write_back_the_same()
+{
+    for (std::string const& file : scene_files())
+        test_writes_back_the_same(file);
+}
+
+// Two scenes with the same ids, open at once.
+void test_two_scenes()
+{
+    ecs::registry reg;
+    register_everything(reg);
+    std::string error;
+    ecs::Scene first;
+    ecs::Scene second;
+    char const *const text = R"({ "version": 1, "entities": [ { "id": 1, "name": "Box", "components": { "ecs::Transform": {} } } ] })";
+    CHECK(first.parse(text, error) && second.parse(text, error), "%s", error.c_str());
+    first.instantiate(reg);
+    ecs::entity const in_first = *named(reg, "Box");
+    second.instantiate(reg);
+    auto& objects = reg.get_components<ecs::SceneObject>();
+    std::size_t const in_second = objects.used_indices().back();
+    CHECK(first.contains(reg, in_first) && !second.contains(reg, in_first), "in the wrong one");
+    CHECK(second.contains(reg, reg.entity_from_index(in_second)) && !second.start_transform(*objects[in_first]), "taken for one another");
+
+    set_position(reg, in_first, { 9.0f, 0.0f, 0.0f });
+    first.record_component(reg, in_first, info_of(reg, "ecs::Transform"));
+    CHECK(first.modified() && !second.modified(), "both changed");
+    second.remove(reg, reg.entity_from_index(in_second));
+    CHECK(first.contains(reg, in_first) && objects.contains(in_first), "taken out of both");
+}
+
+void test_parents_in_a_loop()
+{
+    ecs::registry reg;
+    register_everything(reg);
+    std::string error;
+    ecs::Scene scene;
+    CHECK(scene.parse(R"({ "version": 1, "entities": [
+        { "id": 1, "parent": 2, "components": { "ecs::Transform": {} } },
+        { "id": 2, "parent": 1, "components": { "ecs::Transform": {} } },
+        { "id": 3, "parent": 3, "components": { "ecs::Transform": {} } } ] })", error), "%s", error.c_str());
+    auto const problems = scene.instantiate(reg);
+    CHECK(problems.size() == 2, "%zu problems", problems.size());
+    CHECK(!scene.parse(R"({ "version": 1, "entities": [ { "id": 1, "parent": 4294967298, "components": {} } ] })", error),
+        "a parent that doesn't fit its number");
 }
 
 void test_simulation_stays_out()
@@ -320,7 +414,7 @@ void test_bodies_settle()
 
     ecs::Scene scene;
     std::string error;
-    CHECK(scene.load(ARENA_FILE, error), "%s", error.c_str());
+    CHECK(scene.load(kArena, error), "%s", error.c_str());
     scene.instantiate(reg);
 
     // One of the loose pieces, put high in the air, away from the others.
@@ -439,8 +533,10 @@ int main()
         void (*run)();
     };
     Test const tests[] = {
-        { "the arena loads", test_arena_loads },
-        { "the arena writes back the same", test_arena_writes_back_the_same },
+        { "the scenes load", test_scenes_load },
+        { "the scenes write back the same", test_scenes_write_back_the_same },
+        { "two scenes at once", test_two_scenes },
+        { "parents in a loop", test_parents_in_a_loop },
         { "the simulation stays out", test_simulation_stays_out },
         { "editing", test_editing },
         { "kept across a reload", test_draft },

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Screen",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Percent",
+          "height": "Percent",
+          "size": [100.0, 100.0],
+          "layer": 200,
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Readout",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [1.0, 0.0],
+          "pivot": [1.0, 0.0],
+          "offset": [-20.0, 20.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "{debug}",
+          "size": 18.0,
+          "color": [0.47, 1.0, 0.55, 1.0],
+          "align": "Right",
+          "font": null
+        },
+        "ui::Label": {
+          "text": "{debug}"
+        }
+      }
+    }
+  ]
+}

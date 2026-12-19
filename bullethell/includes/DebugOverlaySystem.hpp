@@ -1,15 +1,16 @@
 #pragma once
 
-#include "World.hpp"
+#include "GameFlow.hpp"
 #include "ecs/Declare.hpp"
 #include "ecs/EngineState.hpp"
-#include "components/components2d.hpp"
 #include "input/InputEvents.hpp"
 #include "physics/PhysicsWorld3D.hpp"
 #include "net/Network.hpp"
 #include "net/Replication.hpp"
+#include "ui/Values.hpp"
 
-// F3 toggles a live engine readout in the top-right corner: FPS and real
+// F3 toggles a live engine readout in the top-right corner (the {debug} of
+// scenes/ui_debug.json): FPS and real
 // frame time (averaged over a short window, from EngineState's unscaled
 // delta so it keeps measuring while the game is paused), live entity
 // count, and the 3D physics workload (physics::PhysicsWorld3D::stats —
@@ -18,8 +19,8 @@
 // role, peers, RTT and loss (net::Network::summary). Runs once per frame
 // (Update), so it counts frames, not simulation ticks.
 SYSTEM(DebugOverlaySystem,
-    ecs::Components<components2d::Text, components2d::Visibility>,
-    ecs::Resources<bullethell::World, ecs::EngineState, physics::PhysicsWorld3D, net::Network, net::Replication>,
+    ecs::Components<>,
+    ecs::Resources<bullethell::GameFlow, ui::Values, ecs::EngineState, physics::PhysicsWorld3D, net::Network, net::Replication>,
     ecs::Events<input::KeyEvent>)
 {
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
@@ -27,7 +28,6 @@ SYSTEM(DebugOverlaySystem,
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:
-    bool _shown = false;
     float _window_time = 0.0f;
     int _window_frames = 0;
     float _avg_frame_ms = 0.0f;

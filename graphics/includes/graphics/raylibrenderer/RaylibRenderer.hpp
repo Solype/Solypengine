@@ -3,6 +3,7 @@
 #include "graphics/IRenderer.hpp"
 #include "graphics/AssetStore.hpp"
 #include "graphics/UiOverlay.hpp"
+#include "components/components2d.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
@@ -44,7 +45,11 @@ public:
 
     // Appelés uniquement par les systèmes renvoyés ci-dessus, sur le thread
     // qui possède le contexte raylib.
-    void init_window(int width, int height, const std::string& title) const;
+    void init_window(int width, int height, const std::string& title, bool resizable) const;
+    // Pixels between two characters, on the screen.
+    static constexpr float kTextSpacing = 1.0f;
+    // What components2d::Text takes on the screen, unscaled.
+    glm::vec2 measure_text(components2d::Text const& text) const;
     void set_cursor_mode(WindowInfo::CursorMode mode) const;
     void set_close_on_escape(bool enabled) const;
 #ifdef SOLYPENGINE_EDITOR_TOOLS

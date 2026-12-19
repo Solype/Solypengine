@@ -11,18 +11,17 @@ constexpr float kAveragingWindow = 0.25f;
 
 void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
 {
-    auto world = sys_con.resource<bullethell::World>();
-    if (!world.is_valid())
+    auto flow = sys_con.resource<bullethell::GameFlow>();
+    auto values = sys_con.resource<ui::Values>();
+    if (!flow.is_valid() || !values.is_valid())
         return;
 
     if (auto keys = sys_con.event<input::KeyEvent>(); keys.is_valid())
         for (auto const& key : keys->read())
             if (key.pressed && key.key == input::KeyCode::F3)
-                _shown = !_shown;
+                flow->debug = !flow->debug;
 
-    if (auto &vis = sys_con.get<components2d::Visibility>(world->debug_text))
-        vis->visible = _shown;
-    if (!_shown)
+    if (!flow->debug)
         return;
 
     auto state = sys_con.resource<ecs::EngineState>();
@@ -70,6 +69,5 @@ void DebugOverlaySystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
-    if (auto &text = sys_con.get<components2d::Text>(world->debug_text))
-        text->content = buffer;
+    values->set("debug", buffer);
 }

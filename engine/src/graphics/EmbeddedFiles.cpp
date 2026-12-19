@@ -38,3 +38,13 @@ std::optional<std::span<unsigned char const>> assets::find_embedded_file(std::st
         return std::nullopt;
     return found->second;
 }
+
+std::vector<std::string> assets::embedded_files_in(std::string const& directory)
+{
+    std::vector<std::string> names;
+    std::string const key = key_of(directory + "/");
+    for (auto const& [path, bytes] : files())
+        if (path.starts_with(key) && path.find('/', key.size()) == std::string::npos)
+            names.push_back(path.substr(key.size()));
+    return names;
+}

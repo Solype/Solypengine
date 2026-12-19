@@ -66,9 +66,9 @@ void WorldVisualSystem::execute(float, Accessor sys, ecs::Command& command)
         }
         command.add_component(entity,
             components3d::Cuboid { glm::vec3 { look.size }, renderer::Color::from_rgba8(150, 105, 62), 0.2f });
-        if (look.kind == PropLook::Kind::Screen) {
+        if (look.kind == PropLook::Kind::Screen && world->diegetic) {
             components3d::Material material;
-            material.texture = world->diegetic.feed;
+            material.texture = world->diegetic->feed;
             command.add_component(entity, std::move(material));
         }
     }

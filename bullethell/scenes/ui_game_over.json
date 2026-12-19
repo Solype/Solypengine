@@ -1,0 +1,352 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Screen",
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Percent",
+          "height": "Percent",
+          "size": [100.0, 100.0],
+          "layer": 100,
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0
+        },
+        "components2d::Rect": {
+          "color": [0.0, 0.0, 0.0, 0.65],
+          "size": [32.0, 32.0]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Title",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.14],
+          "pivot": [0.5, 0.0],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "GAME OVER",
+          "size": 72.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Subtitle",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.14],
+          "pivot": [0.5, 0.0],
+          "offset": [0.0, 88.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Survécu {time:1} s    -    {kills} kills",
+          "size": 26.0,
+          "color": [0.667, 0.667, 0.667, 1.0],
+          "align": "Center",
+          "font": null
+        },
+        "ui::Label": {
+          "text": "Survécu {time:1} s    -    {kills} kills"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "name": "Buttons",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.45],
+          "pivot": [0.5, 0.0],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "ui::Stack": {
+          "direction": "Column",
+          "align": "Center",
+          "spacing": 10.0
+        }
+      }
+    },
+    {
+      "id": 5,
+      "name": "Button restart",
+      "parent": 4,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Pixels",
+          "height": "Pixels",
+          "size": [420.0, 48.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "size": [32.0, 32.0],
+          "color": [1.0, 1.0, 1.0, 1.0]
+        },
+        "ui::Button": {
+          "action": "restart",
+          "color": [0.1, 0.12, 0.18, 0.85],
+          "selected_color": [0.85, 0.6, 0.1, 0.95],
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": 6,
+      "name": "Rejouer",
+      "parent": 5,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.5],
+          "pivot": [0.5, 0.5],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Rejouer",
+          "size": 28.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 7,
+      "name": "Button main_menu",
+      "parent": 4,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Pixels",
+          "height": "Pixels",
+          "size": [420.0, 48.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "size": [32.0, 32.0],
+          "color": [1.0, 1.0, 1.0, 1.0]
+        },
+        "ui::Button": {
+          "action": "main_menu",
+          "color": [0.1, 0.12, 0.18, 0.85],
+          "selected_color": [0.85, 0.6, 0.1, 0.95],
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": 8,
+      "name": "Menu principal",
+      "parent": 7,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.5],
+          "pivot": [0.5, 0.5],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Menu principal",
+          "size": 28.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 9,
+      "name": "Button quit",
+      "parent": 4,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "width": "Pixels",
+          "height": "Pixels",
+          "size": [420.0, 48.0],
+          "anchor": [0.0, 0.0],
+          "pivot": [0.0, 0.0],
+          "offset": [0.0, 0.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Rect": {
+          "size": [32.0, 32.0],
+          "color": [1.0, 1.0, 1.0, 1.0]
+        },
+        "ui::Button": {
+          "action": "quit",
+          "color": [0.1, 0.12, 0.18, 0.85],
+          "selected_color": [0.85, 0.6, 0.1, 0.95],
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": 10,
+      "name": "Quitter",
+      "parent": 9,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 0.5],
+          "pivot": [0.5, 0.5],
+          "offset": [0.0, 0.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Quitter",
+          "size": 28.0,
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    },
+    {
+      "id": 11,
+      "name": "Keys",
+      "parent": 1,
+      "components": {
+        "ecs::Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "ui::Box": {
+          "anchor": [0.5, 1.0],
+          "pivot": [0.5, 1.0],
+          "offset": [0.0, -36.0],
+          "width": "Content",
+          "height": "Content",
+          "size": [100.0, 100.0],
+          "padding": [0.0, 0.0],
+          "visible": true,
+          "order": 0,
+          "layer": 0
+        },
+        "components2d::Text": {
+          "content": "Souris ou Z/S : choisir    Clic ou Entrée : valider",
+          "size": 20.0,
+          "color": [0.667, 0.667, 0.667, 1.0],
+          "align": "Center",
+          "font": null
+        }
+      }
+    }
+  ]
+}

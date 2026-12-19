@@ -867,23 +867,18 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         if (anchor->max_distance > 0.0f && distance > anchor->max_distance)
             return std::nullopt;
         float factor = 1.0f;
-        if (anchor->reference_distance > 0.0f)
         if (anchor->occluded && !_occluders.in_sight(swap_yz(eye.position), world_point, { static_cast<std::size_t>(entity) }))
             return std::nullopt;
+        if (anchor->reference_distance > 0.0f)
             factor = std::clamp(anchor->reference_distance / std::max(distance, 1e-3f), anchor->min_scale, anchor->max_scale);
         return Placed{ screen / glm::vec2(kSubX, kSubY) + anchor->screen_offset * factor * cells_per_pixel, factor };
     };
 
-    for (auto [entity, rect] : sys_con.query<components2d::Rect>()) {
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!is_visible(entity) || !global)
-            continue;
-        Vec3 const scale = global->get_scale();
-        auto const at = place(entity, *global);
-        if (!at)
-            continue;
-        glm::vec2 const center = at->cells;
-        glm::vec2 const half = rect.size * glm::vec2(scale.x, scale.y) * at->scale * cells_per_pixel * 0.5f;
+    auto draw_rect = [&](ecs::entity entity, ecs::GlobalTransform const& global, Placed const& at) {
+        components2d::Rect const& rect = *sys_con.get<components2d::Rect>(entity);
+        Vec3 const scale = global.get_scale();
+        glm::vec2 const center = at.cells;
+        glm::vec2 const half = rect.size * glm::vec2(scale.x, scale.y) * at.scale * cells_per_pixel * 0.5f;
         int const x0 = std::max(0, static_cast<int>(std::ceil(center.x - half.x - 0.5f)));
         int const y0 = std::max(0, static_cast<int>(std::ceil(center.y - half.y - 0.5f)));
         int const x1 = std::min(cols, static_cast<int>(std::floor(center.x + half.x - 0.5f)) + 1);
@@ -891,18 +886,13 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
         for (int y = y0; y < y1; ++y)
             for (int x = x0; x < x1; ++x)
                 blend(x, y, rect.color);
-    }
+    };
 
-    for (auto [entity, circle] : sys_con.query<components2d::Circle>()) {
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!is_visible(entity) || !global)
-            continue;
-        Vec3 const scale = global->get_scale();
-        auto const at = place(entity, *global);
-        if (!at)
-            continue;
-        glm::vec2 const center = at->cells;
-        float const radius_pixels = circle.radius * (scale.x + scale.y) * 0.5f * at->scale;
+    auto draw_circle = [&](ecs::entity entity, ecs::GlobalTransform const& global, Placed const& at) {
+        components2d::Circle const& circle = *sys_con.get<components2d::Circle>(entity);
+        Vec3 const scale = global.get_scale();
+        glm::vec2 const center = at.cells;
+        float const radius_pixels = circle.radius * (scale.x + scale.y) * 0.5f * at.scale;
         glm::vec2 const radius = radius_pixels * cells_per_pixel;
         int const x0 = std::max(0, static_cast<int>(center.x - radius.x));
         int const y0 = std::max(0, static_cast<int>(center.y - radius.y));
@@ -915,19 +905,14 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
                     blend(x, y, circle.color);
             }
         }
-    }
+    };
 
     // One row per line whatever the font size; big text is bold. The
     // position is the text's top, so it lands on the row of its middle.
-    for (auto [entity, text] : sys_con.query<components2d::Text>()) {
-        auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-        if (!is_visible(entity) || !global || text.content.empty())
-            continue;
-        auto const at = place(entity, *global);
-        if (!at)
-            continue;
-        float const size = text.size * global->get_scale().y * at->scale;
-        glm::vec2 const anchor = at->cells;
+    auto draw_text = [&](ecs::entity entity, ecs::GlobalTransform const& global, Placed const& at) {
+        components2d::Text const& text = *sys_con.get<components2d::Text>(entity);
+        float const size = text.size * global.get_scale().y * at.scale;
+        glm::vec2 const anchor = at.cells;
         int row = static_cast<int>(anchor.y + size * 0.5f * cells_per_pixel.y);
         std::wstring const content = decode_utf8(text.content);
         for (std::size_t start = 0; start <= content.size(); ++row) {
@@ -952,6 +937,26 @@ void AsciiRenderSystem::execute(float, Accessor sys_con, ecs::Command&)
                 }
             }
             start = end + 1;
+        }
+    };
+
+    _drawn_2d.clear();
+    collect_2d<components2d::Rect>(sys_con, Drawn2D::Kind::Rect, _drawn_2d);
+    collect_2d<components2d::Circle>(sys_con, Drawn2D::Kind::Circle, _drawn_2d);
+    collect_2d<components2d::Text>(sys_con, Drawn2D::Kind::Text, _drawn_2d);
+    sort_2d(_drawn_2d);
+    for (Drawn2D const& drawn : _drawn_2d) {
+        auto &global = sys_con.get<ecs::GlobalTransform>(drawn.entity);
+        if (!is_visible(drawn.entity) || !global)
+            continue;
+        auto const at = place(drawn.entity, *global);
+        if (!at)
+            continue;
+        switch (drawn.kind) {
+            case Drawn2D::Kind::Sprite: break; // not drawn here
+            case Drawn2D::Kind::Rect: draw_rect(drawn.entity, *global, *at); break;
+            case Drawn2D::Kind::Circle: draw_circle(drawn.entity, *global, *at); break;
+            case Drawn2D::Kind::Text: draw_text(drawn.entity, *global, *at); break;
         }
     }
 

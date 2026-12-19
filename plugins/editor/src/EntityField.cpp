@@ -1,7 +1,7 @@
 #include "editor/EntityField.hpp"
 #include "components/GlobalTransform.hpp"
 #include "editor/Viewport.hpp"
-#include "scene/Scene.hpp"
+#include "editor/OpenScenes.hpp"
 #include <variant>
 
 namespace editor {
@@ -40,9 +40,8 @@ char const *target_problem(ecs::registry& reg, ecs::entity entity, ecs::Componen
     if (field.refuse)
         if (char const *problem = field.refuse(reg, entity, target))
             return problem;
-    if (auto scene = reg.resource<ecs::Scene>(); scene.is_valid() && scene->contains(reg, entity)
-        && !scene->contains(reg, target))
-        return "It isn't in the scene: this couldn't be saved";
+    if (ecs::Scene const *scene = scene_of(reg, entity); scene && scene_of(reg, target) != scene)
+        return "It isn't in the same scene: this couldn't be saved";
     return nullptr;
 }
 
@@ -60,7 +59,7 @@ bool point_to(ecs::registry& reg, ecs::entity entity, ecs::ComponentInfo const& 
             return false;
         field.set(component, target);
     }
-    if (auto scene = reg.resource<ecs::Scene>(); scene.is_valid())
+    if (ecs::Scene *scene = scene_of(reg, entity))
         scene->record_field(reg, entity, info, field);
     wake_bodies(reg);
     return true;

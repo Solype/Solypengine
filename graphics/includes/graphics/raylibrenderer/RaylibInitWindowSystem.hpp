@@ -1,13 +1,14 @@
 #pragma once
 
 #include "ecs/BaseSystem.hpp"
+#include "graphics/TextMetrics.hpp"
 #include "graphics/WindowInfo.hpp"
 
 namespace renderer {
 
 class RaylibRenderer;
 
-class RaylibInitWindowSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<WindowInfo>> {
+class RaylibInitWindowSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<WindowInfo, TextMetrics>> {
 public:
     explicit RaylibInitWindowSystem(RaylibRenderer const& renderer);
 

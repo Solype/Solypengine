@@ -4,6 +4,7 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/EngineState.hpp"
 #include "ecs/Event.hpp"
+#include "graphics/TextMetrics.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "input/ButtonInput.hpp"
 #include "input/InputEvents.hpp"
@@ -40,6 +41,7 @@ class AsciiInputSystem : public ecs::BaseSystem<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,
         renderer::WindowInfo,
+        renderer::TextMetrics,
         ecs::EngineState
     >,
     ecs::Events<

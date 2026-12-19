@@ -2,7 +2,9 @@
 #include "components/GlobalTransform.hpp"
 #include "components/Name.hpp"
 #include "graphics/AssetStore.hpp"
+#include "graphics/EmbeddedFiles.hpp"
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <filesystem>
@@ -78,7 +80,8 @@ Json asset_to_json(registry& reg, renderer::AssetId id)
     }, found->second);
 }
 
-Json value_to_json(registry& reg, FieldInfo const& field, FieldValue const& value)
+// `scene`: the number of the one being written.
+Json value_to_json(registry& reg, std::uint32_t scene, FieldInfo const& field, FieldValue const& value)
 {
     return std::visit([&](auto const& v) -> Json {
         using T = std::decay_t<decltype(v)>;
@@ -99,7 +102,8 @@ Json value_to_json(registry& reg, FieldInfo const& field, FieldValue const& valu
         } else if constexpr (std::is_same_v<T, std::optional<entity>>) {
             // Its object's id: the entity's own means nothing in a file.
             auto& links = reg.get_components<SceneObject>();
-            return v && reg.is_entity_valid(*v) && links.contains(*v) ? Json(links[*v]->id) : Json(nullptr);
+            return v && reg.is_entity_valid(*v) && links.contains(*v) && links[*v]->scene == scene
+                ? Json(links[*v]->id) : Json(nullptr);
         } else {
             return v; // bool, string
         }
@@ -291,7 +295,8 @@ std::string problem_with(Json const& root)
             return which + "id " + id->dump() + " is already taken";
         if (auto const name = object.find("name"); name != object.end() && !name->is_string())
             return which + "\"name\" isn't text";
-        if (auto const parent = object.find("parent"); parent != object.end() && !parent->is_number_unsigned())
+        if (auto const parent = object.find("parent"); parent != object.end()
+            && (!parent->is_number_unsigned() || parent->get<std::uint64_t>() > 0xFFFFFFFEu))
             return which + "\"parent\" isn't an id";
         auto const components = object.find("components");
         if (components == object.end() || !components->is_object())
@@ -314,6 +319,10 @@ bool is_component_saved(ComponentInfo const& info)
 }
 
 struct Scene::Data {
+    std::uint32_t const number = [] {
+        static std::atomic<std::uint32_t> made{ 0 };
+        return ++made;
+    }();
     Json root = { { "version", kVersion }, { "entities", Json::array() } };
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     bool modified = false;
@@ -335,7 +344,7 @@ struct Scene::Data {
     Json *object_of(registry& reg, entity const& entity)
     {
         auto& links = reg.get_components<SceneObject>();
-        return links.contains(entity) ? find(links[entity]->id) : nullptr;
+        return links.contains(entity) && links[entity]->scene == number ? find(links[entity]->id) : nullptr;
     }
 #endif
 };
@@ -365,6 +374,8 @@ bool Scene::parse(std::string_view text, std::string& error)
 
 bool Scene::load(std::string const& file, std::string& error)
 {
+    if (auto const embedded = assets::find_embedded_file(file))
+        return parse({ reinterpret_cast<char const *>(embedded->data()), embedded->size() }, error);
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         error = "can't be opened";
@@ -415,23 +426,25 @@ bool Scene::modified() const { return _data->modified; }
 void Scene::keep(registry& reg) const
 {
     if (auto draft = reg.resource<SceneDraft>(); draft.is_valid() && !path.empty())
-        *draft.operator->().operator->() = { path, to_json(), _data->modified };
+        draft->drafts[path] = { to_json(), _data->modified };
 }
 
 bool Scene::resume(registry& reg)
 {
     auto resource = reg.resource<SceneDraft>();
-    if (!resource.is_valid() || path.empty() || resource->path != path)
+    if (!resource.is_valid())
         return false;
-    SceneDraft const draft = std::exchange(*resource.operator->().operator->(), {});
+    auto const draft = resource->drafts.extract(path);
     std::string error;
-    if (!parse(draft.text, error))
+    if (!draft || !parse(draft.mapped().text, error))
         return false;
-    _data->modified = draft.modified;
+    _data->modified = draft.mapped().modified;
     return true;
 }
 
 #endif
+
+std::uint32_t Scene::number() const { return _data->number; }
 
 std::size_t Scene::object_count() const { return _data->objects().size(); }
 
@@ -465,7 +478,7 @@ std::vector<std::string> Scene::instantiate(registry& reg, Filter const& accept)
         std::string const which = "entity " + std::to_string(id) + ": ";
         entity const e = reg.create_entity();
         made.emplace(id, e);
-        reg.emplace_component<SceneObject>(e, id);
+        reg.emplace_component<SceneObject>(e, _data->number, id);
         if (auto const name = object.find("name"); name != object.end())
             reg.emplace_component<Name>(e, Name{ name->get<std::string>() });
 
@@ -515,6 +528,17 @@ std::vector<std::string> Scene::instantiate(registry& reg, Filter const& accept)
             problems.push_back("entity " + std::to_string(child->first) + ": can't be attached to " + parent_id->dump());
             continue;
         }
+        // Up from the parent: in a loop, nothing would have a place.
+        bool loops = false;
+        for (std::optional<entity> at = parent->second; at && !loops; at = globals[*at]->_parent) {
+            loops = *at == child->second;
+            if (!globals.contains(*at))
+                break;
+        }
+        if (loops) {
+            problems.push_back("entity " + std::to_string(child->first) + ": its parents lead back to itself");
+            continue;
+        }
         globals[child->second]->_parent = parent->second;
     }
     for (Pointer const& pointer : pointers) {
@@ -528,7 +552,7 @@ std::vector<std::string> Scene::instantiate(registry& reg, Filter const& accept)
 
 std::optional<Transform> Scene::start_transform(SceneObject const& object) const
 {
-    Json const *data = _data->find(object.id);
+    Json const *data = object.scene == _data->number ? _data->find(object.id) : nullptr;
     if (!data)
         return std::nullopt;
     Json const& components = (*data)["components"];
@@ -577,7 +601,7 @@ std::vector<std::string> Scene::add(registry& reg, entity const& entity)
     object["components"] = Json::object();
     _data->objects().push_back(std::move(object));
     _data->modified = true;
-    reg.emplace_component<SceneObject>(entity, id);
+    reg.emplace_component<SceneObject>(entity, _data->number, id);
 
     std::vector<std::string> left_out;
     for (ComponentInfo const *info : reg.component_infos()) {
@@ -627,7 +651,7 @@ void Scene::remove(registry& reg, entity const& entity)
     auto& links = reg.get_components<SceneObject>();
     std::vector<std::size_t> const linked = links.used_indices(); // a copy: erased from below
     for (std::size_t const index : linked)
-        if (links.contains(index) && gone.contains(links[index]->id))
+        if (links.contains(index) && links[index]->scene == _data->number && gone.contains(links[index]->id))
             links.erase(index);
 }
 
@@ -653,7 +677,7 @@ void Scene::record_field(registry& reg, entity const& entity, ComponentInfo cons
     void const *component = info.find(reg, entity);
     if (!object || !component || !is_component_saved(info))
         return;
-    (*object)["components"][info.name][field.name] = value_to_json(reg, field, field.get(component));
+    (*object)["components"][info.name][field.name] = value_to_json(reg, _data->number, field, field.get(component));
     _data->modified = true;
 }
 
