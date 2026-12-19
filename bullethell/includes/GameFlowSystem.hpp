@@ -54,7 +54,6 @@ SYSTEM(GameFlowSystem,
     >,
     ecs::Events<net::PeerEvent>)
 {
-    static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
 
 private:

@@ -3,6 +3,8 @@
 // Run with `./build.sh test`, `ctest --test-dir build` or
 // ./build/engine/ecs_tests.
 #include "components/GlobalTransform.hpp"
+#include "components/Transform.hpp"
+#include "systems/TransformSystem.hpp"
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
 #include "ecs/Declare.hpp"
@@ -304,6 +306,82 @@ void test_render_interpolation()
     ecs::capture_previous_placements(globals);
     ecs::apply_interpolated_placements(globals, 0.5f);
     CHECK(!globals[1]->interpolated && near(globals[1]->matrix, to), "blended once it stopped");
+}
+
+// What the game writes: a Transform, its children; what is drawn of it.
+void test_drawn_placements()
+{
+    ecs::registry reg;
+    reg.register_component<ecs::Transform>();
+    auto& globals = reg.register_component<ecs::GlobalTransform>();
+    reg.register_component<components3d::AttachToBone>();
+    auto& rotations = reg.register_component<ecs::DrawnRotation>();
+    reg.systems().add_system(std::make_unique<TransformSystem>());
+    reg.systems().build_dependencies();
+
+    auto const player = reg.create_entity();
+    reg.emplace_component<ecs::Transform>(player).set_local_position({ 10.0f, 0.0f, 0.0f });
+    reg.emplace_component<ecs::GlobalTransform>(player);
+    auto const camera = reg.create_entity();
+    reg.emplace_component<ecs::Transform>(camera).set_local_position({ 0.0f, -4.0f, 2.0f });
+    reg.emplace_component<ecs::GlobalTransform>(camera)._parent = player;
+    auto const other = reg.create_entity();
+    reg.emplace_component<ecs::Transform>(other).set_local_position({ 5.0f, 5.0f, 5.0f });
+    reg.emplace_component<ecs::GlobalTransform>(other);
+    auto transform = [&]() -> ecs::Transform& { return *reg.get_components<ecs::Transform>()[player]; };
+    auto tick = [&] {
+        ecs::capture_previous_placements(globals);
+        reg.run_tick(0.016f);
+    };
+    auto at = [&](ecs::entity e, Vec3 expected) { return glm::length(globals[e]->get_position() - expected) < 1e-3f; };
+    auto draw = [&](float alpha) {
+        ecs::apply_interpolated_placements(globals, alpha);
+        ecs::apply_drawn_rotations(globals, rotations, [&](ecs::entity const& e) { return reg.is_entity_valid(e); });
+    };
+    tick();
+
+    // Walking: halfway. Teleported: there at once, its child too.
+    transform().set_local_position({ 20.0f, 0.0f, 0.0f });
+    tick();
+    draw(0.5f);
+    CHECK(at(player, { 15.0f, 0.0f, 0.0f }) && at(camera, { 15.0f, -4.0f, 2.0f }), "a step not blended");
+    ecs::restore_tick_placements(globals);
+    transform().teleport({ 500.0f, 0.0f, 0.0f });
+    CHECK(transform().has_teleported(), "teleport not seen");
+    tick();
+    CHECK(!transform().has_teleported(), "teleport seen twice");
+    draw(0.5f);
+    CHECK(at(player, { 500.0f, 0.0f, 0.0f }) && at(camera, { 500.0f, -4.0f, 2.0f }), "a teleport drawn on its way");
+    ecs::restore_tick_placements(globals);
+    transform().set_local_position({ 510.0f, 0.0f, 0.0f });
+    tick();
+    draw(0.5f);
+    CHECK(at(player, { 505.0f, 0.0f, 0.0f }), "no blend after a teleport");
+    ecs::restore_tick_placements(globals);
+
+    // Turned as drawn, around where it is drawn, and back.
+    reg.emplace_component<ecs::DrawnRotation>(player).rotation = glm::angleAxis(glm::radians(90.0f), Vec3{ 0.0f, 0.0f, 1.0f });
+    draw(0.5f);
+    CHECK(at(player, { 505.0f, 0.0f, 0.0f }) && at(camera, { 509.0f, 0.0f, 2.0f }), "the camera didn't turn with the player");
+    CHECK(at(other, { 5.0f, 5.0f, 5.0f }), "something else turned");
+    ecs::restore_tick_placements(globals);
+    CHECK(at(player, { 510.0f, 0.0f, 0.0f }) && at(camera, { 510.0f, -4.0f, 2.0f }), "the tick's placements are lost");
+    // Nothing moves: still turned, still put back.
+    tick();
+    draw(0.3f);
+    CHECK(at(camera, { 514.0f, 0.0f, 2.0f }), "not turned when still");
+    ecs::restore_tick_placements(globals);
+    CHECK(at(camera, { 510.0f, -4.0f, 2.0f }), "not put back when still");
+    rotations[player]->enabled = false;
+    draw(0.3f);
+    CHECK(at(camera, { 510.0f, -4.0f, 2.0f }), "turned while off");
+    ecs::restore_tick_placements(globals);
+
+    // Parents in a circle: it ends.
+    rotations[player]->enabled = true;
+    globals[player]->_parent = camera;
+    draw(0.5f);
+    ecs::restore_tick_placements(globals);
 }
 
 // Command::create_entity reserves ids from Game systems running in
@@ -788,6 +866,7 @@ int main()
         { "entity recycling", test_entity_recycling },
         { "entity generations", test_entity_generations },
         { "render interpolation", test_render_interpolation },
+        { "drawn placements", test_drawn_placements },
         { "concurrent reserve", test_concurrent_reserve },
         { "resources", test_resources },
         { "events", test_events },

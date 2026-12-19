@@ -264,6 +264,18 @@ Matrix bone_matrix(Model const &model, ModelAnimation const &anim, int frame, in
         MatrixScale(scale.x, scale.y, scale.z));
 }
 
+// What moves the vertices from where they are at rest, as bone_matrix, from a
+// Pose's bones.
+void skin_from_rest(anim::Model const& model, std::vector<glm::mat4> const& bones, std::vector<Matrix>& matrices)
+{
+    matrices.resize(model.joints.size());
+    for (std::size_t j = 0; j < matrices.size(); ++j) {
+        glm::mat4 const g = bones[static_cast<std::size_t>(model.joints[j])] * model.inverse_rests[j];
+        matrices[j] = { g[0][0], g[1][0], g[2][0], g[3][0], g[0][1], g[1][1], g[2][1], g[3][1],
+            g[0][2], g[1][2], g[2][2], g[3][2], g[0][3], g[1][3], g[2][3], g[3][3] };
+    }
+}
+
 // raylib bakes glTF and M3D animations at one frame per 17ms (its
 // GLTF_ANIMDELAY / M3D_ANIMDELAY), so this turns SkeletalAnimation::time
 // into a frame index for those. IQM clips come through at whatever rate
@@ -322,7 +334,7 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
             }
             else if constexpr (std::is_same_v<T, assets::SoundAsset>)
             {
-                _sounds.emplace(id, LoadSound(asset.get_path().c_str()));
+                _speaker.add(id, asset.get_path());
             }
             else if constexpr (std::is_same_v<T, assets::MusicAsset>)
             {
@@ -459,7 +471,7 @@ bool RaylibRenderer::model_bounds(AssetId id, glm::vec3& low, glm::vec3& high) c
 }
 
 void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
-    float specular, components3d::Material const* material) const
+    float specular, components3d::Material const* material, components3d::Pose const* pose) const
 {
     auto it = _models.find(id);
     if (it == _models.end())
@@ -487,10 +499,15 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
             // at the bind pose (identity, since raylib stores bind-inverse *
             // pose) for an unanimated entity. DrawMesh only reads them.
             int const offset = pose_offset(loaded, clip, time, looping);
-            Matrix const *pose = offset >= 0 ? &loaded.pose_cache[static_cast<std::size_t>(offset)] : loaded.bind_pose.data();
+            Matrix const *matrices = offset >= 0 ? &loaded.pose_cache[static_cast<std::size_t>(offset)] : loaded.bind_pose.data();
+            if (pose && pose->model && pose->model->joints.size() == static_cast<std::size_t>(loaded.bone_count)
+                && !pose->drawn.empty()) {
+                skin_from_rest(*pose->model, pose->drawn, _pose_matrices);
+                matrices = _pose_matrices.data();
+            }
             for (int m = 0; m < model.meshCount; ++m) {
                 if (loaded.own_bone_matrices[static_cast<std::size_t>(m)] != nullptr)
-                    model.meshes[m].boneMatrices = const_cast<Matrix *>(pose);
+                    model.meshes[m].boneMatrices = const_cast<Matrix *>(matrices);
             }
         } else {
             // CPU-skinning fallback: re-skins the shared vertex buffer per
@@ -721,12 +738,6 @@ const Font* RaylibRenderer::get_font(AssetId id) const
     return it != _fonts.end() ? &it->second : nullptr;
 }
 
-const Sound* RaylibRenderer::get_sound(AssetId id) const
-{
-    auto it = _sounds.find(id);
-    return it != _sounds.end() ? &it->second : nullptr;
-}
-
 const Music* RaylibRenderer::get_music(AssetId id) const
 {
     auto it = _musics.find(id);
@@ -739,7 +750,7 @@ void RaylibRenderer::unload_all()
     for (auto& [id, target] : _targets) UnloadRenderTexture(target);
     _targets.clear();
     for (auto& [id, font] : _fonts) UnloadFont(font);
-    for (auto& [id, sound] : _sounds) UnloadSound(sound);
+    _speaker.clear();
     for (auto& [id, music] : _musics) UnloadMusicStream(music);
     for (auto& [id, loaded] : _models) {
         // Draws repoint boneMatrices into pose_cache/bind_pose; UnloadMesh
@@ -757,7 +768,6 @@ void RaylibRenderer::unload_all()
 
     _textures.clear();
     _fonts.clear();
-    _sounds.clear();
     _musics.clear();
     _models.clear();
 }

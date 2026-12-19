@@ -484,6 +484,11 @@ void test_attached_bodies()
     ecs::entity const carrier = body({ 0.0f, 200.0f, 60.0f }, { 10.0f, 10.0f, 10.0f }, true, std::nullopt);
     ecs::entity const part = body({ 12.0f, 0.0f, 5.0f }, { 5.0f, 5.0f, 5.0f }, false, carrier);
 
+    // A hitbox on a bone of something: where the bone is, then its own place.
+    ecs::entity const limb = body({ 0.0f, 0.0f, 10.0f }, { 1.0f, 1.0f, 1.0f }, false, pivot);
+    reg.emplace_component<components3d::AttachToBone>(limb).socket
+        = glm::translate(glm::mat4(1.0f), { 300.0f, 0.0f, 0.0f }) * glm::mat4_cast(glm::angleAxis(glm::radians(180.0f), glm::vec3{ 1.0f, 0.0f, 0.0f }));
+
     for (int tick = 0; tick < 60 * 4; ++tick)
         reg.run_tick(1.0f / 60.0f);
 
@@ -498,6 +503,9 @@ void test_attached_bodies()
     CHECK(close(at, { 0.0f, 200.0f, 10.0f }), "pushed by its own part: %f %f %f", at.x, at.y, at.z);
     at = world(part);
     CHECK(close(at, { 12.0f, 200.0f, 15.0f }), "the part isn't carried: %f %f %f", at.x, at.y, at.z);
+    for (auto const& found : reg.resource<physics::PhysicsWorld3D>()->bodies)
+        if (found.id == static_cast<std::size_t>(limb))
+            CHECK(close(found.position, { 0.0f, 300.0f, 40.0f }), "the hitbox at %f %f %f", found.position.x, found.position.y, found.position.z);
     for (ecs::entity const e : { dropped, first, second, carrier })
         CHECK(reg.get_components<physics::RigidBody3D>()[e]->asleep, "#%zu never rests", static_cast<std::size_t>(e));
 }

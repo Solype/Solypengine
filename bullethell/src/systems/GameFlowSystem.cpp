@@ -1,16 +1,10 @@
 #include "GameFlowSystem.hpp"
-#include "CameraFollowSystem.hpp"
 #include "ecs/Command.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <string>
 #include <vector>
-
-void GameFlowSystem::setup(ecs::SystemSetup& setup)
-{
-    setup.after<CameraFollowSystem>();
-}
 
 void GameFlowSystem::go(Accessor &sys_con, std::string const& scene, bullethell::Phase phase)
 {

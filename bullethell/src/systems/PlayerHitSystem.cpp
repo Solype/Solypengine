@@ -75,7 +75,7 @@ void PlayerHitSystem::execute(float dt, Accessor sys_con, ecs::Command &command)
                 health->current = health->max;
                 health->invulnerable_timer = kRespawnInvulnerability;
                 if (auto &transform = sys_con.get<ecs::Transform>(player))
-                    transform->set_local_position(bullethell::spawn_point(owner));
+                    transform->teleport(bullethell::spawn_point(owner));
                 if (auto &body = sys_con.get<physics::RigidBody3D>(player))
                     body->linear_velocity = glm::vec3 { 0.0f };
             }

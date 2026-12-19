@@ -2,6 +2,8 @@
 #include "components/GlobalTransform.hpp"
 #include "glm/gtc/quaternion.hpp"
 #include "glm/trigonometric.hpp"
+#include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
 
 Vec3 ecs::GlobalTransform::get_position() const
 {
@@ -94,5 +96,46 @@ void ecs::restore_tick_placements(sparse_array<GlobalTransform>& globals)
             continue;
         global->matrix = global->tick_matrix;
         global->interpolated = false;
+    }
+}
+
+void ecs::apply_drawn_rotations(sparse_array<GlobalTransform>& globals, sparse_array<DrawnRotation> const& rotations,
+    std::function<bool(ecs::entity const&)> const& is_valid)
+{
+    auto const turns = [&](std::size_t index) {
+        return rotations.contains(index) && rotations[index]->enabled && globals.contains(index);
+    };
+    if (std::ranges::none_of(rotations.used_indices(), turns))
+        return;
+
+    // Found before anything turns: the owners' own rotations are still there.
+    std::vector<std::pair<std::size_t, Mat4>> turned;
+    for (std::size_t const index : globals.used_indices()) {
+        if (!globals.contains(index))
+            continue;
+        // Itself, or the first above it. Parents may go in circles.
+        std::size_t owner = index;
+        for (std::size_t steps = 0; !turns(owner) && steps < globals.used_indices().size(); ++steps) {
+            auto const& parent = globals[owner]->_parent;
+            if (!parent || !is_valid(*parent) || !globals.contains(*parent))
+                break;
+            owner = *parent;
+        }
+        if (!turns(owner))
+            continue;
+        GlobalTransform const& pivot = *globals[owner];
+        if (glm::any(glm::lessThan(pivot.get_scale(), Vec3(1e-6f))))
+            continue;
+        Mat4 const turn = glm::translate(Mat4(1.0f), pivot.get_position())
+            * glm::mat4_cast(rotations[owner]->rotation * glm::inverse(pivot.get_rotation_quat()))
+            * glm::translate(Mat4(1.0f), -pivot.get_position());
+        turned.emplace_back(index, turn * globals[index]->matrix);
+    }
+    for (auto const& [index, matrix] : turned) {
+        GlobalTransform& global = *globals[index];
+        if (!global.interpolated)
+            global.tick_matrix = global.matrix;
+        global.interpolated = true;
+        global.matrix = matrix;
     }
 }
