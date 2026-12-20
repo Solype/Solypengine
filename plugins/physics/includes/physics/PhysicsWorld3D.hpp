@@ -6,6 +6,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace physics {
@@ -50,6 +51,10 @@ struct Body3D {
     // collide with each other, nor do two bodies fixed to the same one.
     static constexpr std::uint64_t kNobody = ~std::uint64_t{0};
     std::uint64_t fixed_to = kNobody;
+
+    // Static, but moved by the game all the time (a hitbox on a bone): kept
+    // out of the resting bodies' grid, which would be rebuilt at every step.
+    bool restless = false;
 
     bool can_sleep = true;
     bool asleep = false;
@@ -341,7 +346,8 @@ private:
 
     // Set by remove_body() when the body could hold others up, consumed
     // by the next step.
-    bool _support_removed = false;
+    // Where those removed since the last step were: what slept there wakes.
+    std::vector<std::pair<glm::vec3, glm::vec3>> _left;
 };
 
 }

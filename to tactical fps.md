@@ -21,15 +21,18 @@ gros du code ira ensuite dans une DLL.
 
 ## Priorités
 
-| # | Chantier | Gravité sans lui | Taille |
-|---|---|---|---|
-| 1 | Entités avec génération | bugs fantômes en réseau et avec les débris | moyenne, mais touche tout |
-| 2 | Interpolation du rendu entre deux ticks | saccades visibles en vue FPS | petite |
-| 3 | Squelettes évalués dans le moteur | pas de hitbox par membre côté serveur, pas d'arme en main | grosse |
-| 4 | Audio 3D dans le contrat | pas de son positionnel (essentiel au genre) | moyenne |
-| 5 | Nouvelles primitives de rendu | destruction « en escalier », pas d'impacts ni de fumée | moyenne à grosse |
-| 6 | Données de modèle côté CPU | le serveur headless ignore la géométrie des modèles | moyenne |
-| 7 | Historique d'état générique | la compensation de latence doit tout réinventer | petite si 1 et 3 sont faits |
+| # | Chantier | Gravité sans lui | Taille | État |
+|---|---|---|---|---|
+| 1 | Entités avec génération | bugs fantômes en réseau et avec les débris | moyenne, mais touche tout | ✅ |
+| 2 | Interpolation du rendu entre deux ticks | saccades visibles en vue FPS | petite | ✅ |
+| 3 | Squelettes évalués dans le moteur | pas de hitbox par membre côté serveur, pas d'arme en main | grosse | ✅ |
+| 4 | Audio 3D dans le contrat | pas de son positionnel (essentiel au genre) | moyenne | ✅ |
+| 5 | Nouvelles primitives de rendu | destruction « en escalier », pas d'impacts ni de fumée | moyenne à grosse | ❌ |
+| 6 | Données de modèle côté CPU | le serveur headless ignore la géométrie des modèles | moyenne | ✅ |
+| 7 | Historique d'état générique | la compensation de latence doit tout réinventer | petite si 1 et 3 sont faits | ❌ |
+
+État au 20 décembre 2026, tout sur `main` ; le jeu commence dans
+`tactical/`.
 
 Ordre conseillé : **1 → 2 → 6 → 3 → 4 → 5 → 7**. Le 1 change l'API de
 l'ECS, donc il vaut mieux le faire avant d'écrire le jeu. Le 3 dépend du 6.
@@ -37,6 +40,9 @@ l'ECS, donc il vaut mieux le faire avant d'écrire le jeu. Le 3 dépend du 6.
 ---
 
 ## 1. Entités avec génération
+
+> **Fait** : index + génération (`engine/includes/ecs/Entity.hpp`), et les
+> scènes gardent leurs propres ids.
 
 **Aujourd'hui** : `ecs::entity` (`engine/includes/ecs/Entity.hpp`) n'est
 qu'un `size_t`. `Registry` remet les ids libérés dans une liste de
@@ -105,7 +111,8 @@ bouge vite (grenades, drones).
 
 > **Fait** (`engine/includes/animation/Pose.hpp`) : `Pose`, fondu,
 > `AnimationLayers`, `BoneRotations`, `AttachToBone`, colliders sur les os.
-> Reste : s'en servir dans un jeu, et répliquer couches et rotations.
+> `tactical/` s'en sert (hitbox par membre, corps qui plie à l'impact).
+> Reste : répliquer couches et rotations.
 
 **Aujourd'hui** : `SkeletalAnimationSystem` n'avance que l'horloge
 (`time += dt * speed`). Transformer le temps en pose, c'est le travail du
@@ -150,8 +157,8 @@ par le vertex shader. `SkeletalAnimation` = **un seul clip** à la fois.
 > **Fait** (`components/AudioSource.hpp`, `audio/SoundQueue.hpp`) : volume,
 > hauteur, boucle, distance, gauche / droite, `AudioListener`, plusieurs sons
 > par tick, coefficient d'occlusion.
-> Reste : calculer l'occlusion par raycast, les événements de son en réseau,
-> et des fichiers sons dans un jeu.
+> `tactical/` a ses sons, étouffés par les murs. Reste : les événements de
+> son en réseau, et de vrais enregistrements.
 
 **Aujourd'hui** : `audio::AudioSource` = un son + `play_requested`. Rien
 sur la position, le volume ou la distance.
@@ -276,7 +283,7 @@ Pour mémoire, à faire dans des plugins ou dans le jeu :
 
 | Où | Quoi |
 |---|---|
-| `plugins/physics` | capsules pour les joueurs, CCD pour les projectiles rapides, collisions contre des meshes (après le point 6), filtres de raycast par canal (balles, vue, son) |
+| `plugins/physics` | ✅ capsules pour les joueurs ; CCD pour les projectiles rapides, collisions contre des meshes (après le point 6) ; ✅ filtres de raycast par canal (balles, vue, son) |
 | `plugins/network` | étape 5 de `NetworkPlan.md` (prédiction du joueur local, réconciliation), compensation de latence (après 3 et 7), réplication des murs détruits (état compact : un bit par bloc) |
 | plugin `destruction` (nouveau) | découper un mur en blocs ou en morceaux, propager les dégâts, créer les débris physiques, signaler à la grille d'occlusion (`SceneOccluders`) que le mur a changé |
 | le jeu | rounds, phases préparation / action, attaque / défense, objectif, gadgets, caméras (render targets + UI diégétique déjà dispo), drones, HUD |
@@ -285,9 +292,10 @@ Pour mémoire, à faire dans des plugins ou dans le jeu :
 
 ## Proposition de jalons
 
-1. **Fondations** : points 1 et 2. Le jeu actuel (bullethell) doit tourner
+1. ✅ **Fondations** : points 1 et 2. Le jeu actuel (bullethell) doit tourner
    pareil, en plus fluide.
-2. **Un joueur, une carte** : vue FPS, arme en main (points 3 et 6), murs
+2. **Un joueur, une carte** (prototype dans `tactical/`, bâtiment fait à
+   partir d'une graine) : vue FPS, arme en main (points 3 et 6), murs
    en blocs de `Cuboid` (sans le point 5a), sons positionnels (point 4).
 3. **Deux joueurs en ligne** : prédiction locale, hitboxes par os,
    compensation de latence (point 7), murs détruits répliqués.

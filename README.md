@@ -6,7 +6,8 @@ A C++20 engine built around a parallel ECS, with the renderer and the game
 both loaded at runtime as plugins (`.so`, `.dll` on Windows). The showcase
 game, **bullethell**, is a third-person arena shooter: animated robots drop
 from the sky, crates topple, everything runs on the engine's own 3D
-rigid-body physics.
+rigid-body physics. A second one, **tactical**, is the solo beginning of a
+tactical FPS, in a building made from a seed whose walls break.
 
 > This README is also the working reference for the codebase (architecture,
 > conventions, pitfalls). Keep it up to date when one of those changes.
@@ -241,6 +242,11 @@ The suites run with no window and no plugin loading:
   seed's checksum is fixed, so that a compiler giving another dungeon is
   noticed.
 
+- `tactical/tests/building_tests.cpp` covers the building of the tactical
+  game: every room can be reached, shots, charges, what falls.
+  `tactical_tests.cpp` plays the real game without a window, in four parts
+  (`ctest -R tactical`), in the same builds as `game_tests`.
+
 ### Profiling systems (Debug only)
 
 Debug builds print a table every 5 s on stdout: the average and max time
@@ -254,6 +260,30 @@ compile it out (`NDEBUG`).
 
 Debug timings are inflated by ASan and `-O0`, and not evenly across
 systems: read them as relative weights and spikes, then confirm in Release.
+
+## Playing tactical
+
+`./solypengine --game=tactical` (without `--game`, the engine asks which
+one), with `--seed=<n>` for a given building. Bring every robot down: one
+bullet in the head, three in the body; in the legs, it sits down.
+
+| Input | Action |
+|---|---|
+| Mouse, left / right click | Look, shoot / aim down the sights |
+| ZQSD (WASD), Shift, Space | Move, walk, jump |
+| R | Reload |
+| F | Stick a charge on a light wall: a doorway, 1.5 s later |
+| B / N | The same building again / another one |
+| Escape | Pause (then A, Q on QWERTY, quits) |
+
+1 unit is 1 cm. Light walls (`Material::Soft`) lose the block a bullet
+hits, which goes on weaker, through two of them at most; dark ones stop
+it. `Building` (`tactical/includes/Building.hpp`) holds the blocks, knows
+nothing of entities, and answers bullets itself (`trace`): no physics body
+per block. `BuildingSystem` shows it as a few boxes per square of 8 x 8
+blocks, put together again when one changes. What no longer holds to the
+ground falls (`take_loose`). `build_level` (`Level.hpp`) starts another
+building over: everything in it has a `LevelPiece`.
 
 ## Playing bullethell
 
@@ -299,6 +329,7 @@ graphics/     Renderer plugin (raylib): render, input, audio, asset loading syst
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
+tactical/     Game plugin: Building (the blocks), Level, systems, sounds/ (made by make_sounds.py), tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/

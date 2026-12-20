@@ -26,6 +26,9 @@ add_library(graphics ${SOLYPENGINE_LIBRARY_TYPE}
     ${GRAPHICS_SOURCES}
 )
 
+solypengine_hot(src/raylibrenderer/RaylibRenderSystem.cpp src/raylibrenderer/RaylibRenderer.cpp
+    src/raylibrenderer/ShaderLibrary.cpp)
+
 target_include_directories(graphics
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/includes

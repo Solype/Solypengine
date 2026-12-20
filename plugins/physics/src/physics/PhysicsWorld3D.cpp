@@ -281,13 +281,12 @@ void PhysicsWorld3D::remove_body(std::size_t index)
 {
     if (index >= bodies.size())
         return;
-    // A body that disappeared may have been holding others up: wake
-    // everyone rather than track who rested on what. Only bodies something
-    // can rest on count — bullets (kinematic triggers) come and go all the
-    // time and never hold anything up.
+    // A body that disappeared may have been holding others up: those around
+    // it wake, and those around them (prepare_bodies). Only bodies something
+    // can rest on count, not bullets (kinematic triggers).
     Body3D const& removed = bodies[index];
     if (!removed.is_trigger && removed.type != Body3D::Type::Kinematic)
-        _support_removed = true;
+        _left.emplace_back(removed.position - bounds_extent(removed), removed.position + bounds_extent(removed));
     if (index + 1 != bodies.size())
         bodies[index] = std::move(bodies.back());
     bodies.pop_back();
@@ -295,7 +294,23 @@ void PhysicsWorld3D::remove_body(std::size_t index)
 
 void PhysicsWorld3D::prepare_bodies()
 {
-    bool const someone_left = std::exchange(_support_removed, false);
+    // From one to the next: all that rests, directly or not, on what left.
+    for (std::size_t next = 0; next < _left.size(); ++next) {
+        // What rests on something isn't quite against it.
+        constexpr float kAround = 2.0f;
+        auto const [low, high] = _left[next];
+        for (auto &body : bodies) {
+            if (!body.is_dynamic() || !body.asleep)
+                continue;
+            glm::vec3 const extent = bounds_extent(body);
+            if (glm::any(glm::greaterThan(body.position - extent, high + kAround))
+                || glm::any(glm::lessThan(body.position + extent, low - kAround)))
+                continue;
+            wake(body);
+            _left.emplace_back(body.position - extent, body.position + extent);
+        }
+    }
+    _left.clear();
 
     for (auto &body : bodies) {
         if (body.shape == Body3D::Shape::Plane)
@@ -328,7 +343,7 @@ void PhysicsWorld3D::prepare_bodies()
         // Sleeping bodies keep a zero velocity; anything else means the
         // game set one.
         bool const pushed = body.linear_velocity != glm::vec3{0.0f} || body.angular_velocity != glm::vec3{0.0f};
-        if (body.asleep && (someone_left || pushed || !body.can_sleep))
+        if (body.asleep && (pushed || !body.can_sleep))
             wake(body);
     }
 }
@@ -530,7 +545,7 @@ void PhysicsWorld3D::rebuild_resting_grid()
         glm::vec3 const extent = bounds_extent(body);
         diameter_sum += diameter(extent);
         ++count;
-        if (body.is_moving())
+        if (body.is_moving() || body.restless)
             continue;
         _resting_snapshot.push_back({ i, body.shape, body.position, body.rotation, body.half_extents, body.radius,
             body.half_height });
@@ -566,6 +581,11 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
     std::vector<std::size_t> &planes = _planes;
     moving.clear();
     planes.clear();
+    // A restless body only matters to those.
+    std::uint32_t moving_channels = 0;
+    for (Body3D const& body : bodies)
+        if (body.is_moving())
+            moving_channels |= body.channels;
     float moving_diameter_sum = 0.0f;
     bool resting_changed = false;
     std::size_t resting_count = 0;
@@ -575,7 +595,9 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
             planes.push_back(i);
             continue;
         }
-        if (body.is_moving()) {
+        if (body.restless && !body.is_moving() && (body.channels & moving_channels) == 0)
+            continue;
+        if (body.is_moving() || body.restless) {
             glm::vec3 const extent = bounds_extent(body);
             moving.push_back({ body.position - extent, body.position + extent, i, false });
             moving_diameter_sum += diameter(extent);
@@ -717,6 +739,8 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
     auto by_key = [](GridEntry const& l, GridEntry const& r) { return l.key < r.key; };
     for (std::size_t k = 0; k < moving.size(); ++k) {
         BoundsEntry const& m = moving[k];
+        if (!bodies[m.index].is_moving())
+            continue;
         if (m.oversized) {
             for (auto const& r : _resting_bounds)
                 if (bounds_overlap(m, r))
@@ -750,7 +774,7 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
         glm::vec3 const normal = bodies[plane].axes[2];
         float const offset = glm::dot(normal, bodies[plane].position);
         for (auto const& entry : moving)
-            if (lowest_along(bodies[entry.index], normal) <= offset)
+            if (bodies[entry.index].is_moving() && lowest_along(bodies[entry.index], normal) <= offset)
                 consider(entry.index, plane);
     }
 }

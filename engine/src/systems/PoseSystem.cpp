@@ -1,6 +1,7 @@
 #include "systems/PoseSystem.hpp"
 #include "ecs/Command.hpp"
 #include <cstdio>
+#include <optional>
 
 void PoseSystem::execute(float dt, Accessor sys_con, ecs::Command&)
 {
@@ -31,16 +32,28 @@ void PoseSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         anim::evaluate(pose, mesh, optional(sys_con.get<components3d::SkeletalAnimation>(entity)), layers, rotations, dt);
     }
 
+    // Several in a row on the same one: its hitboxes.
+    std::optional<ecs::entity> last;
+    Mat4 base(1.0f);
     for (auto [entity, attached, global, transform] : sys_con.query<components3d::AttachToBone, ecs::GlobalTransform, ecs::Transform>()) {
         Mat4 socket(1.0f);
         if (global._parent && sys_con.is_entity_valid(*global._parent)) {
             auto& pose = sys_con.get<components3d::Pose>(*global._parent);
             auto& mesh = sys_con.get<components3d::MeshRenderer>(*global._parent);
             if (pose && mesh && pose->model && !pose->bones.empty()) {
-                if (int const bone = pose->model->find_bone(attached.bone); bone >= 0)
-                    socket = anim::bone_socket(pose->bones, *mesh, bone);
-                else
+                auto const& bones = pose->model->bones;
+                if (attached.found < 0 || static_cast<std::size_t>(attached.found) >= bones.size()
+                    || bones[static_cast<std::size_t>(attached.found)].name != attached.bone)
+                    attached.found = pose->model->find_bone(attached.bone);
+                if (attached.found >= 0) {
+                    if (last != global._parent) {
+                        last = global._parent;
+                        base = anim::socket_base(*mesh);
+                    }
+                    socket = anim::bone_socket(base, pose->bones[static_cast<std::size_t>(attached.found)]);
+                } else {
                     warn_missing(*pose->model, attached.bone);
+                }
             }
         }
         if (socket == attached.socket)
