@@ -73,6 +73,8 @@ struct AttachToBone {
     std::string bone;
     // The bone in the parent's space, filled by PoseSystem.
     Mat4 socket{ 1.0f };
+    // PoseSystem's: the last bone found, looked at first.
+    int found = -1;
 };
 
 }
@@ -82,6 +84,9 @@ namespace anim {
 // Bone `bone` (Model::find_bone) in the space of the entity showing the
 // model: its place and its rotation, without any scale. `bones`: Pose's.
 Mat4 bone_socket(std::vector<glm::mat4> const& bones, components3d::MeshRenderer const& mesh, int bone);
+// The same in two steps, for several bones: the first depends on the mesh only.
+Mat4 socket_base(components3d::MeshRenderer const& mesh);
+Mat4 bone_socket(Mat4 const& base, glm::mat4 const& bone);
 // In the world, at the last tick: a hitbox, the end of a barrel. Nothing if
 // the model isn't read or has no such bone.
 std::optional<Mat4> bone_placement(components3d::Pose const& pose, components3d::MeshRenderer const& mesh,
