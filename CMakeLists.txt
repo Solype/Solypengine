@@ -190,6 +190,9 @@ endfunction()
 # against plugins.
 add_subdirectory(plugins)
 add_subdirectory(bullethell)
+# A package holds one game, bullethell.
+if(NOT SOLYPENGINE_PACKAGE)
+endif()
 add_subdirectory(engine)
 if(SOLYPENGINE_GRAPHICS)
     add_subdirectory(graphics)

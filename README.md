@@ -241,6 +241,7 @@ The suites run with no window and no plugin loading:
   seed's checksum is fixed, so that a compiler giving another dungeon is
   noticed.
 
+
 ### Profiling systems (Debug only)
 
 Debug builds print a table every 5 s on stdout: the average and max time
