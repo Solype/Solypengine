@@ -1,6 +1,7 @@
 #include "animation/Pose.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include <algorithm>
+#include <utility>
 
 namespace anim {
 
@@ -46,7 +47,19 @@ void turn_bone(Model const& model, LocalPose& pose, int bone, glm::quat const& t
 
 Mat4 bone_socket(std::vector<glm::mat4> const& bones, components3d::MeshRenderer const& mesh, int bone)
 {
-    glm::mat4 const placed = kSwap * import_fixup(mesh) * bones[static_cast<std::size_t>(bone)] * kSwap;
+    return bone_socket(socket_base(mesh), bones[static_cast<std::size_t>(bone)]);
+}
+
+Mat4 socket_base(components3d::MeshRenderer const& mesh)
+{
+    return kSwap * import_fixup(mesh);
+}
+
+Mat4 bone_socket(Mat4 const& base, glm::mat4 const& bone)
+{
+    // The swap on this side: two columns exchanged.
+    glm::mat4 placed = base * bone;
+    std::swap(placed[1], placed[2]);
     glm::mat4 socket = glm::mat4_cast(rotation_of(placed));
     socket[3] = glm::vec4(glm::vec3(placed[3]), 1.0f);
     return socket;

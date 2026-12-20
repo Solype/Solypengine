@@ -3,6 +3,7 @@
 # RigidBody3D). Games link against it to use its components (see
 # bullethell/CMakeLists.txt).
 solypengine_add_plugin(physics)
+solypengine_hot(src/physics/PhysicsWorld3D.cpp src/physics/Narrowphase3D.cpp src/systems/PhysicsSystem3D.cpp)
 
 # Headless tests of the 3D physics core (no window, no ECS, no plugin
 # loading): `ctest --test-dir build` (or build-release), or run the binary

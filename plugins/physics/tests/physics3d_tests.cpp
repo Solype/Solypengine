@@ -592,6 +592,67 @@ void test_resting_grid_kept()
     CHECK(rebuilds == 0, "%d rebuilds while nothing moved", rebuilds);
 }
 
+void test_support_removed()
+{
+    // A pile of three on a block, and a box far away: the block goes, the
+    // pile comes down, the other one sleeps on.
+    PhysicsWorld3D world;
+    world.bodies = { ground() };
+    Body3D block = box(1, {0, 0, 25}, {20, 20, 25});
+    block.type = Body3D::Type::Static;
+    world.bodies.push_back(block);
+    for (int i = 0; i < 3; ++i)
+        world.bodies.push_back(box(static_cast<std::uint64_t>(i + 2), {0, 0, 60 + i * 20.0f}, {10, 10, 10}));
+    world.bodies.push_back(box(9, {500, 0, 10}, {10, 10, 10}));
+    run(world, 3.0f);
+    CHECK(world.stats.awake == 0, "%zu bodies awake", world.stats.awake);
+    for (std::size_t i = 0; i < world.bodies.size(); ++i)
+        if (world.bodies[i].id == 1) {
+            world.remove_body(i);
+            break;
+        }
+    run(world, 0.1f);
+    CHECK(!find(world, 2).asleep && find(world, 9).asleep, "the wrong ones wake");
+    run(world, 2.0f);
+    for (std::uint64_t id : { 2, 3, 4 })
+        CHECK(near(find(world, id).position.z, 10.0f + static_cast<float>(id - 2) * 20.0f, 1.5f), "box at z %.2f", find(world, id).position.z);
+}
+
+void test_restless_bodies()
+{
+    // Static ones the game moves at every step: no rebuild for them, and
+    // they're still met.
+    PhysicsWorld3D world;
+    world.bodies = { ground() };
+    for (int i = 0; i < 20; ++i)
+        world.bodies.push_back(box(static_cast<std::uint64_t>(i + 1), {i * 40.0f, 0, 10}, {10, 10, 10}));
+    run(world, 2.0f);
+    for (std::uint64_t id : { 50, 51 }) {
+        Body3D moved = box(id, {0, 300, 50}, {10, 10, 10});
+        moved.type = Body3D::Type::Static;
+        moved.restless = true;
+        moved.channels = id == 50 ? 0xFFFFFFFFu : 0u;
+        world.bodies.push_back(moved);
+    }
+    int rebuilds = 0;
+    float t = 0.0f;
+    run(world, 1.0f, 1.0f / 60.0f, [&]() {
+        rebuilds += world.stats.resting_rebuilds;
+        t += 0.1f;
+        find(world, 50).position.x = find(world, 51).position.x = std::sin(t) * 3.0f;
+    });
+    CHECK(rebuilds <= 1, "%d rebuilds for what moves apart", rebuilds);
+
+    // A ball falls on it and stays there.
+    Body3D ball = box(60, {0, 300, 90}, {10, 10, 10});
+    world.bodies.push_back(ball);
+    run(world, 1.0f);
+    CHECK(near(find(world, 60).position.z, 70.0f, 1.5f), "at z %.2f, expected on it (70)", find(world, 60).position.z);
+    // Raycasts see both.
+    auto const hit = world.raycast({ 0, 200, 50 }, { 0, 1, 0 }, 500.0f);
+    CHECK(hit && hit->id == 50, "the ray misses it");
+}
+
 void test_oversized_static_platform()
 {
     // A platform far bigger than the grid's cells (sized after the small
@@ -642,6 +703,8 @@ int main()
         { "moving body wakes a resting pile", test_moving_wakes_resting_pile },
         { "static body moved by the game", test_static_body_moved_by_game },
         { "resting grid kept while still", test_resting_grid_kept },
+        { "restless bodies", test_restless_bodies },
+        { "support removed", test_support_removed },
         { "oversized static platform", test_oversized_static_platform },
     };
     for (auto const& test : tests) {

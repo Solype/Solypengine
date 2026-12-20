@@ -131,6 +131,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
     _links.assign(world.bodies.size(), Link{});
     _attachments.clear();
     sparse_array<physics::RigidBody3D> &rigid_bodies = sys_con.components<physics::RigidBody3D>();
+    sparse_array<components3d::AttachToBone> &on_bones = sys_con.components<components3d::AttachToBone>();
     for (auto [entity, transform, collider] : sys_con.query<ecs::Transform, physics::Collider3D>()) {
         std::size_t const id = static_cast<std::size_t>(entity);
         if (id >= _body_of.size())
@@ -155,6 +156,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
         body.rotation = transform.get_local_rotation();
         body.position = transform.get_local_position();
         body.fixed_to = physics::Body3D::kNobody;
+        body.restless = !rigid_bodies.contains(id) && on_bones.contains(id);
         std::uint32_t attachment_index = kNoBody;
         auto attachment = attachment_of(entity, sys_con);
         if (attachment) {
