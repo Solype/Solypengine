@@ -7,6 +7,9 @@ add_executable(engine
     ${ENGINE_SOURCES}
 )
 
+solypengine_hot(src/animation/Pose.cpp src/animation/Model.cpp src/systems/PoseSystem.cpp src/systems/TransformSystem.cpp
+    src/components/Transform.cpp src/components/GlobalTransform.cpp)
+
 target_include_directories(engine
 PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/includes

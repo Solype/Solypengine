@@ -173,6 +173,19 @@ function(solypengine_claim_output target)
     add_dependencies(${target} ${target}_claim)
 endfunction()
 
+# In Debug too, what does the most arithmetic is optimized (ASan stays): with
+# -O0, glm alone made a game with a dozen skeletons run at 5 fps. Turn it off
+# to step through those files.
+option(SOLYPENGINE_FAST_DEBUG "Optimize the hottest files in Debug" ON)
+# solypengine_hot(<source>...): from the directory their target is made in.
+function(solypengine_hot)
+    if(SOLYPENGINE_FAST_DEBUG)
+        set_source_files_properties(${ARGN} PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>"
+            # Else the linker may keep the slow copy, made by another file.
+            COMPILE_DEFINITIONS "$<$<CONFIG:Debug>:GLM_FORCE_INLINE>")
+    endif()
+endfunction()
+
 # Before the games: defines solypengine_add_plugin, and games may link
 # against plugins.
 add_subdirectory(plugins)
