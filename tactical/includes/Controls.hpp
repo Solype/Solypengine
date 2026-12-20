@@ -1,0 +1,69 @@
+#pragma once
+
+#include "input/InputBindings.hpp"
+#include "input/PlayerInput.hpp"
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <numbers>
+
+// What the bits and axes of the player's input::PlayerInput mean.
+namespace tactical::controls {
+
+inline constexpr std::uint32_t kForward = 1u << 0;
+inline constexpr std::uint32_t kBack = 1u << 1;
+inline constexpr std::uint32_t kLeft = 1u << 2;
+inline constexpr std::uint32_t kRight = 1u << 3;
+inline constexpr std::uint32_t kJump = 1u << 4;
+inline constexpr std::uint32_t kWalk = 1u << 5;
+inline constexpr std::uint32_t kFire = 1u << 6;
+inline constexpr std::uint32_t kAim = 1u << 7;
+inline constexpr std::uint32_t kReload = 1u << 8;
+inline constexpr std::uint32_t kCharge = 1u << 9;
+
+// Radians on the ground, forward = (cos, sin). At first toward -y.
+inline constexpr std::size_t kYawAxis = 0;
+inline constexpr float kStartYaw = -std::numbers::pi_v<float> / 2.0f;
+// Degrees, downward (components3d::Camera::pitch).
+inline constexpr std::size_t kPitchAxis = 1;
+inline constexpr float kMaxPitch = 85.0f;
+
+// The keys are named after where they are on a QWERTY keyboard: ZQSD.
+inline input::InputBindings bindings()
+{
+    input::InputBindings bindings;
+    bindings.keys = {
+        { input::KeyCode::W, kForward },
+        { input::KeyCode::S, kBack },
+        { input::KeyCode::A, kLeft },
+        { input::KeyCode::D, kRight },
+        { input::KeyCode::Space, kJump },
+        { input::KeyCode::LeftShift, kWalk },
+        { input::KeyCode::R, kReload },
+        { input::KeyCode::F, kCharge },
+    };
+    bindings.mouse_buttons = { { input::MouseButton::Left, kFire }, { input::MouseButton::Right, kAim } };
+    bindings.mouse_axes = {
+        { input::InputBindings::MouseAxis::MotionX, kYawAxis, 0.0022f },
+        { input::InputBindings::MouseAxis::MotionY, kPitchAxis, 0.126f },
+    };
+    bindings.axis_ranges[kPitchAxis] = { -kMaxPitch, kMaxPitch };
+    return bindings;
+}
+
+inline glm::vec3 look_direction(input::PlayerInput const& input)
+{
+    float const yaw = input.axes[kYawAxis];
+    float const pitch = glm::radians(input.axes[kPitchAxis]);
+    return { std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), -std::sin(pitch) };
+}
+// What turns an entity's forward (-y) there.
+inline glm::quat look_rotation(input::PlayerInput const& input)
+{
+    return glm::angleAxis(input.axes[kYawAxis] + std::numbers::pi_v<float> / 2.0f, glm::vec3(0.0f, 0.0f, 1.0f))
+        * glm::angleAxis(glm::radians(input.axes[kPitchAxis]), glm::vec3(1.0f, 0.0f, 0.0f));
+}
+
+}
