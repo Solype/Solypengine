@@ -243,8 +243,8 @@ The suites run with no window and no plugin loading:
   noticed.
 
 - `tactical/tests/building_tests.cpp` covers the building of the tactical
-  game: every room can be reached, shots, charges, what falls.
-  `tactical_tests.cpp` plays the real game without a window, in six parts
+  game: every room can be reached, shots, charges, what falls, ways through.
+  `tactical_tests.cpp` plays the real game without a window, in parts
   (`ctest -R tactical`), in the same builds as `game_tests`.
 
 ### Profiling systems (Debug only)
@@ -265,15 +265,15 @@ systems: read them as relative weights and spikes, then confirm in Release.
 
 `./solypengine --game=tactical` (without `--game`, the engine asks which
 one), with `--seed=<n>` for a given building. Bring every robot down: one
-bullet in the head, three in the body; in the legs, it sits down. They
-shoot back, and 100 points of health have to last the whole building.
+bullet in the head, three in the body; in the legs, it stays down on
+them. They shoot back, and 100 points of health have to last the whole building.
 
 | Input | Action |
 |---|---|
 | Mouse, left / right click | Look, shoot / aim down the sights |
 | ZQSD (WASD), Shift, Space | Move, walk, jump, or climb through a window and over low furniture |
 | Ctrl or C | Crouch: slower, silent, hidden behind a counter |
-| A / E (Q / E) | Lean to the left, to the right: only the head shows |
+| A / E (Q / E) | Lean to the left, to the right, from the hips: only the head shows, a bit lower |
 | R | Reload |
 | V | Strike: a hole in a light wall, or half a robot's health; from behind one that knows nothing, take it down without a noise |
 | F | Stick a charge on a light wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
@@ -304,7 +304,12 @@ walls and crates let it, hears shots, charges and running (not walking:
 `Level::noises`), turns there and, after half a second or so, shoots. Its
 bullets break light walls too. One that nothing alerted looks around, and
 takes a while to notice somebody: longer from far away, twice as long if
-they are crouched. They don't move yet.
+they are crouched. Calm, they stroll from room to room, but for one in four
+that keeps its own. After a noise, or once they lose somebody, three at most
+run there and look around; the others wait, turned that way. They go by the
+doors and by what was blown up high enough to stand in (`Building::path`),
+not through hatches. Hit in the legs, one doesn't walk any more. They look
+like three of `tactical/models/`, the other players like the robot.
 
 Several can play the same building (`tactical/includes/Net.hpp`), 4 clients
 at most unless `--max-clients` says more:

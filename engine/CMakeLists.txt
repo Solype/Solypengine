@@ -7,7 +7,7 @@ add_executable(engine
     ${ENGINE_SOURCES}
 )
 
-solypengine_hot(src/animation/Pose.cpp src/animation/Model.cpp src/systems/PoseSystem.cpp src/systems/TransformSystem.cpp
+solypengine_hot(src/animation/Pose.cpp src/animation/Model.cpp src/animation/Gltf.cpp src/systems/PoseSystem.cpp src/systems/TransformSystem.cpp
     src/components/Transform.cpp src/components/GlobalTransform.cpp)
 
 target_include_directories(engine

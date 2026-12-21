@@ -89,6 +89,7 @@ bool read_soldier(net::ByteReader& in, Soldier& soldier)
 void write_target(Target const& target, net::ByteWriter& out)
 {
     out.u8(static_cast<std::uint8_t>((target.down ? 1 : 0) | (target.crippled ? 2 : 0)));
+    out.u8(target.look);
     out.u8(small(target.raised));
     out.u8(small(target.flinch));
     write_way(out, target.push);
@@ -96,11 +97,13 @@ void write_target(Target const& target, net::ByteWriter& out)
 bool read_target(net::ByteReader& in, Target& target)
 {
     std::uint8_t const flags = in.u8();
+    std::uint8_t const look = in.u8();
     float const raised = large(in.u8());
     float const flinch = large(in.u8());
     glm::vec3 const push = read_way(in);
-    if (!done(in))
+    if (!done(in) || look >= enemy::kModelPaths.size())
         return false;
+    target.look = look;
     target.down = (flags & 1) != 0;
     target.crippled = (flags & 2) != 0;
     target.raised = raised;

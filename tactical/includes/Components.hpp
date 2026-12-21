@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <glm/glm.hpp>
+#include <vector>
 
 namespace tactical {
 
@@ -57,10 +58,16 @@ COMPONENT(Stance) {
     float climb_height = 0.0f;
 };
 inline float eye_height(Stance const& stance) { return glm::mix(165.0f, 92.0f, stance.crouch); }
+// Leaning turns what is above the hips: the head goes to the side, and down.
+inline constexpr float kLeanAngle = 0.61f; // radians, about 35 degrees
+inline float hip_height(Stance const& stance) { return glm::mix(95.0f, 45.0f, stance.crouch); }
+// How far to the side the head may go.
+inline float lean_reach(Stance const& stance) { return (eye_height(stance) - hip_height(stance)) * glm::sin(kLeanAngle); }
 // Of the eyes, from the feet.
 inline glm::vec3 eyes_of(Stance const& stance)
 {
-    return { stance.leaned, eye_height(stance) - 6.0f * glm::abs(stance.lean) };
+    float const hips = hip_height(stance);
+    return { stance.leaned, hips + (eye_height(stance) - hips) * glm::cos(stance.lean * kLeanAngle) };
 }
 inline float chest_height(Stance const& stance) { return glm::mix(115.0f, 60.0f, stance.crouch); }
 inline float body_height(Stance const& stance) { return glm::mix(180.0f, 108.0f, stance.crouch); }
@@ -160,7 +167,7 @@ COMPONENT(Charge) {
 COMPONENT(Target) {
     FIELD(float, health, 100.0f)
     READ_ONLY_FIELD(bool, down, false)
-    // Hit in the legs: it sits.
+    // Hit in the legs: it crouches, and stays there.
     READ_ONLY_FIELD(bool, crippled, false)
     // Seconds left to its start when hit, and which way it was pushed.
     float flinch = 0.0f;
@@ -181,6 +188,24 @@ COMPONENT(Target) {
     float cooldown = 0.0f;
     // Its arm, 0 to 1.
     float raised = 0.0f;
+    // Which of Level::enemies it looks like.
+    std::uint8_t look = 0;
+    // Never leaves its place.
+    FIELD(bool, stays, false)
+    // Gone to see what it heard, or where it last saw somebody.
+    READ_ONLY_FIELD(bool, hunts, false)
+    // The way it follows (Building::path), where that leads, and the seconds
+    // left to get there.
+    std::vector<glm::vec2> path;
+    glm::vec2 goal{ 0.0f };
+    float trip = 0.0f;
+    // Seconds before it goes somewhere.
+    float rest = 2.0f;
+};
+
+// The weapon in a robot's hand, for the eyes only.
+COMPONENT(HeldWeapon) {
+    ecs::entity by{ 0, 0 };
 };
 
 enum class BodyPart { Head, Torso, Arm, Leg };

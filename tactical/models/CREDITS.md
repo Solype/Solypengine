@@ -35,7 +35,8 @@ title and licence. The others are CC0: nothing is owed.
 | `door.glb` | Door, Quaternius | `a948jjnuaL` | CC0 | 65 |
 
 Scale: what `MeshRenderer::scale` should be for a believable size in
-centimetres, worked out from each model's dimensions, not yet seen in the game.
+centimetres, worked out from each model's dimensions. In the game so far:
+`punk.glb`, `hoodie.glb`, `worker.glb` and `pistol.glb`.
 
 CC-BY 3.0: <https://creativecommons.org/licenses/by/3.0/>
 

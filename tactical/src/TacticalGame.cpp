@@ -1,4 +1,5 @@
 #include "TacticalGame.hpp"
+#include "animation/Model.hpp"
 #include "Controls.hpp"
 #include "Level.hpp"
 #include "Net.hpp"
@@ -141,6 +142,13 @@ void TacticalGame::on_init(ecs::registry& reg)
     }
     if (auto store = reg.resource<assets::AssetStore>(); store.is_valid()) {
         level.robot = store->register_asset<assets::ModelAsset>(tactical::robot::kModelPath);
+        // Read now: at the first tick, it would freeze the game.
+        auto models = reg.resource<anim::Models>();
+        for (std::size_t i = 0; i < level.enemies.size(); ++i) {
+            level.enemies[i] = store->register_asset<assets::ModelAsset>(tactical::enemy::kModelPaths[i]);
+            models->load(tactical::enemy::kModelPaths[i]);
+        }
+        level.enemy_weapon = store->register_asset<assets::ModelAsset>(tactical::enemy::kWeaponPath);
         auto const sound = [&store](char const *name) {
             return store->register_asset<assets::SoundAsset>(std::string("./games/tactical/") + name + ".wav");
         };

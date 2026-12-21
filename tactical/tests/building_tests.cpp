@@ -223,6 +223,42 @@ void check_falls()
     CHECK(building.take_loose().empty(), 0u);
 }
 
+// From one target to each other: a way that goes through nothing.
+void check_paths(std::uint32_t seed)
+{
+    Building const building(seed);
+    glm::vec2 const from(on_floor(building.targets().front().block));
+    for (auto const& target : building.targets()) {
+        auto way = building.path(from, glm::vec2(on_floor(target.block)));
+        CHECK(!way.empty() && glm::distance(way.front(), glm::vec2(on_floor(target.block))) < 1.0f, seed);
+        glm::vec2 at = from;
+        for (; !way.empty(); at = way.back(), way.pop_back())
+            for (int i = 0; i <= 200; ++i)
+                CHECK(building.walkable(block_under(glm::mix(at, way.back(), static_cast<float>(i) / 200.0f))), seed);
+    }
+}
+
+// A wall across: no way, then one through a hole high enough, not a hatch.
+void check_way_through()
+{
+    Building building;
+    for (int x = 0; x < kBlocks.x; ++x)
+        for (int z = 0; z < kBlocks.z; ++z)
+            building.set({ x, 50, z }, Material::Soft);
+    glm::vec2 const from(on_floor({ 40, 40 }));
+    glm::vec2 const to(on_floor({ 40, 60 }));
+    CHECK(building.path(from, to).empty(), 0u);
+    CHECK(!building.breach({ 60, 50, 2 }, { 0.0f, 1.0f, 0.0f }).empty(), 0u);
+    CHECK(building.path(from, to).empty(), 0u);
+    CHECK(!building.breach({ 60, 50, 6 }, { 0.0f, 1.0f, 0.0f }).empty(), 0u);
+    CHECK(building.path(from, to).size() >= 2, 0u);
+    // A crate in it.
+    CHECK(building.path(from, to, { glm::vec2(on_floor({ 60, 50 })) }).empty(), 0u);
+    // Already there, or nowhere near.
+    CHECK(building.path(from, from).size() == 1, 0u);
+    CHECK(building.path(from, { 0.0f, 90000.0f }).empty(), 0u);
+}
+
 }
 
 int main(int argc, char **argv)
@@ -239,6 +275,9 @@ int main(int argc, char **argv)
     for (std::uint32_t seed = 1; seed <= 40; ++seed)
         check_plan(seed);
     CHECK(g_above >= 30, 0u);
+    for (std::uint32_t seed = 1; seed <= 40; ++seed)
+        check_paths(seed);
+    check_way_through();
     check_shots();
     check_falls();
     std::printf("%s building, %d failed\n", g_failures == 0 ? "[ ok ]" : "[FAIL]", g_failures);

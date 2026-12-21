@@ -24,13 +24,28 @@ inline constexpr float kEyeHeight = 165.0f;
 inline constexpr float kPlayerRadius = 30.0f;
 inline constexpr float kPlayerHeight = 180.0f;
 
-// The model: 4.54 units tall, its feet at its origin, facing the other way.
+// The other players: 4.54 units tall, its feet at its origin, facing the
+// other way.
 namespace robot {
 inline constexpr char const *kModelPath = "./games/Robot.glb";
 inline constexpr float kScale = 36.0f;
 inline constexpr int kDeath = 1;
 inline constexpr int kIdle = 2;
-inline constexpr int kSitting = 7;
+}
+// Those to bring down: models/, on one skeleton with the same clips, 1.85
+// units tall. They need a Pose, see models/CREDITS.md.
+namespace enemy {
+inline constexpr std::array<char const *, 3> kModelPaths{ "./games/tactical/punk.glb", "./games/tactical/hoodie.glb", "./games/tactical/worker.glb" };
+inline constexpr char const *kWeaponPath = "./games/tactical/pistol.glb";
+inline constexpr float kScale = 98.0f;
+inline constexpr int kDeath = 0;
+inline constexpr int kIdle = 4;
+inline constexpr int kGuard = 5;
+inline constexpr int kPointing = 6;
+inline constexpr int kRun = 16;
+inline constexpr int kWalk = 22;
+// Hit in the legs: held there in kDeath, crouched; it falls from there.
+inline constexpr float kCrippledTime = 0.3f;
 }
 
 struct Sounds {
@@ -86,6 +101,8 @@ struct Level {
     glm::vec3 ear{ 0.0f }; // where it hears from
     ecs::entity view{ 0, 0 }; // at the eyes, with the camera
     renderer::AssetId robot{0};
+    std::array<renderer::AssetId, enemy::kModelPaths.size()> enemies{ renderer::AssetId{0}, renderer::AssetId{0}, renderer::AssetId{0} };
+    renderer::AssetId enemy_weapon{0};
     Sounds sounds;
     float time = 0.0f;
     int targets = 0;
@@ -130,10 +147,15 @@ glm::vec3 start_of(Building const& building, net::ClientId client);
 // What a player is made of, on the side that plays or simulates it.
 void add_soldier(ecs::registry& reg, ecs::entity entity);
 
-// What shows and stops a robot or a crate, for its copy on a client too.
+// What shows a player to the others.
 components3d::MeshRenderer robot_mesh(Level const& level);
-physics::Collider3D robot_collider();
-components3d::BoneRotations robot_turns();
+// What shows and stops an enemy or a crate, for its copy on a client too.
+components3d::MeshRenderer enemy_mesh(Level const& level, std::uint8_t look);
+physics::Collider3D enemy_collider();
+// Its arm pointing, over the rest.
+components3d::AnimationLayers enemy_layers();
+// Its back, or a player's: see TargetSystem and AppearanceSystem.
+components3d::BoneRotations bent_back();
 components3d::Cuboid crate_look();
 physics::Collider3D crate_collider();
 components3d::Cuboid charge_look(glm::vec3 normal);

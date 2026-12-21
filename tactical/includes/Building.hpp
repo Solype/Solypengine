@@ -30,6 +30,8 @@ inline constexpr int kDoorHeight = 9;
 inline constexpr int kWindowFrom = 4;
 // An opening at the bottom of a wall, high enough for somebody crouched.
 inline constexpr int kHatchHeight = 5;
+// What somebody standing needs above the floor, in blocks.
+inline constexpr int kWalkHeight = 8;
 
 // Walls, then furniture.
 enum class Material : std::uint8_t { None, Soft, Hard, Wood, Fabric, Ceramic, Metal };
@@ -56,6 +58,12 @@ inline glm::vec3 cell_center(glm::ivec2 cell)
     glm::vec3 center = block_center({ cell.x * kCell + kCell / 2, cell.y * kCell + kCell / 2, 0 });
     center.z = 0.0f;
     return center;
+}
+
+// The one a point is over.
+inline glm::ivec2 block_under(glm::vec2 position)
+{
+    return glm::ivec2(glm::floor((position - glm::vec2(block_corner({ 0, 0, 0 }))) / kBlock));
 }
 
 // The middle of a block, on the floor.
@@ -96,7 +104,8 @@ public:
     static constexpr int kChunksX = kCellsX + 1;
     static constexpr int kChunksY = kCellsY + 1;
 
-    Building() : _blocks(static_cast<std::size_t>(kBlocks.x) * kBlocks.y * kBlocks.z, Material::None) {}
+    Building() : _blocks(static_cast<std::size_t>(kBlocks.x) * kBlocks.y * kBlocks.z, Material::None),
+        _in_the_way(static_cast<std::size_t>(kBlocks.x) * kBlocks.y, 0) {}
     // Plan.cpp.
     explicit Building(std::uint32_t seed);
 
@@ -125,6 +134,12 @@ public:
     std::vector<Block> smash(glm::ivec3 block, glm::vec3 normal);
     // No block in that box, in units.
     bool empty(glm::vec3 low, glm::vec3 high) const;
+    // Room to stand in the middle of that block of the floor, inside.
+    bool walkable(glm::ivec2 block) const;
+    // The points to go through, one straight line after the other, the first
+    // one last (pop_back). From and to the nearest places one can stand at;
+    // empty if there is no way. `crates`: where they are, to go around.
+    std::vector<glm::vec2> path(glm::vec2 from, glm::vec2 to, std::vector<glm::vec2> const& crates = {}) const;
     // Takes out what nothing links to the ground any more.
     std::vector<Block> take_loose();
 
@@ -138,6 +153,8 @@ private:
     static std::size_t index(glm::ivec3 block);
 
     std::vector<Material> _blocks;
+    // How many blocks each place of the floor has below kWalkHeight.
+    std::vector<std::uint8_t> _in_the_way;
     std::vector<Room> _rooms;
     std::vector<Place> _targets;
     std::vector<glm::ivec2> _crates;

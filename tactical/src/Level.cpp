@@ -20,18 +20,19 @@ struct Part {
     glm::vec3 center;
 };
 constexpr Part kParts[] = {
-    { "Head", BodyPart::Head, { 1.25f, 1.25f, 0.80f }, { 0.0f, 0.0f, 0.66f } },
-    { "Hips", BodyPart::Torso, { 0.72f, 0.66f, 0.80f }, { 0.0f, 0.05f, 0.74f } },
-    { "UpperArm.L", BodyPart::Arm, { 0.14f, 0.14f, 0.38f }, { 0.0f, 0.0f, 0.36f } },
-    { "UpperArm.R", BodyPart::Arm, { 0.14f, 0.14f, 0.38f }, { 0.0f, 0.0f, 0.36f } },
-    { "LowerArm.L", BodyPart::Arm, { 0.33f, 0.37f, 0.60f }, { 0.0f, 0.0f, 0.68f } },
-    { "LowerArm.R", BodyPart::Arm, { 0.33f, 0.37f, 0.60f }, { 0.0f, 0.0f, 0.68f } },
-    { "UpperLeg.L", BodyPart::Leg, { 0.13f, 0.14f, 0.35f }, { 0.0f, 0.03f, 0.40f } },
-    { "UpperLeg.R", BodyPart::Leg, { 0.13f, 0.14f, 0.35f }, { 0.0f, 0.03f, 0.40f } },
-    { "LowerLeg.L", BodyPart::Leg, { 0.28f, 0.27f, 0.38f }, { 0.0f, -0.05f, 0.50f } },
-    { "LowerLeg.R", BodyPart::Leg, { 0.28f, 0.27f, 0.38f }, { 0.0f, -0.05f, 0.50f } },
-    { "Foot.L", BodyPart::Leg, { 0.25f, 0.14f, 0.47f }, { 0.0f, 0.09f, 0.37f } },
-    { "Foot.R", BodyPart::Leg, { 0.25f, 0.14f, 0.47f }, { 0.0f, 0.09f, 0.37f } },
+    { "Head", BodyPart::Head, { 0.105f, 0.125f, 0.180f }, { 0.0f, 0.0f, 0.116f } },
+    { "Torso", BodyPart::Torso, { 0.167f, 0.124f, 0.269f }, { 0.0f, 0.027f, 0.130f } },
+    { "Hips", BodyPart::Torso, { 0.115f, 0.115f, 0.101f }, { 0.0f, 0.004f, 0.065f } },
+    { "UpperArm.L", BodyPart::Arm, { 0.054f, 0.061f, 0.113f }, { -0.008f, 0.010f, 0.068f } },
+    { "UpperArm.R", BodyPart::Arm, { 0.054f, 0.061f, 0.115f }, { 0.008f, 0.010f, 0.068f } },
+    { "LowerArm.L", BodyPart::Arm, { 0.060f, 0.037f, 0.217f }, { 0.004f, 0.0f, 0.260f } },
+    { "LowerArm.R", BodyPart::Arm, { 0.060f, 0.037f, 0.217f }, { -0.004f, 0.0f, 0.260f } },
+    { "UpperLeg.L", BodyPart::Leg, { 0.095f, 0.077f, 0.252f }, { 0.0f, 0.017f, 0.177f } },
+    { "UpperLeg.R", BodyPart::Leg, { 0.095f, 0.077f, 0.252f }, { 0.0f, 0.017f, 0.177f } },
+    { "LowerLeg.L", BodyPart::Leg, { 0.060f, 0.072f, 0.260f }, { 0.0f, 0.020f, 0.280f } },
+    { "LowerLeg.R", BodyPart::Leg, { 0.060f, 0.072f, 0.260f }, { 0.0f, 0.020f, 0.280f } },
+    { "Foot.L", BodyPart::Leg, { 0.055f, 0.057f, 0.119f }, { 0.013f, -0.030f, 0.103f } },
+    { "Foot.R", BodyPart::Leg, { 0.055f, 0.057f, 0.119f }, { -0.013f, -0.030f, 0.103f } },
 };
 
 }
@@ -44,14 +45,26 @@ components3d::MeshRenderer robot_mesh(Level const& level)
     mesh.scale = robot::kScale;
     return mesh;
 }
-physics::Collider3D robot_collider()
+components3d::MeshRenderer enemy_mesh(Level const& level, std::uint8_t look)
 {
-    physics::Collider3D body = physics::Collider3D::capsule(30.0f, 80.0f);
-    body.offset = { 0.0f, 0.0f, 80.0f };
+    components3d::MeshRenderer mesh;
+    mesh.model = level.enemies[look % level.enemies.size()];
+    mesh.rotation = { 0.0f, 180.0f, 0.0f };
+    mesh.scale = enemy::kScale;
+    return mesh;
+}
+physics::Collider3D enemy_collider()
+{
+    physics::Collider3D body = physics::Collider3D::capsule(30.0f, 90.0f);
+    body.offset = { 0.0f, 0.0f, 90.0f };
     body.channels = channel::kSolid;
     return body;
 }
-components3d::BoneRotations robot_turns() { return { { { "Abdomen", {} }, { "UpperArm.R", {} } } }; }
+components3d::AnimationLayers enemy_layers()
+{
+    return { { { .clip = enemy::kPointing, .from_bone = "Shoulder.R", .weight = 0.0f } } };
+}
+components3d::BoneRotations bent_back() { return { { { "Abdomen", {} } } }; }
 
 constexpr float kCrateSide = 80.0f;
 components3d::Cuboid crate_look()
@@ -73,21 +86,25 @@ components3d::Cuboid charge_look(glm::vec3 normal)
 
 namespace {
 
-void add_target(ecs::registry& reg, Level const& level, Building::Place const& place)
+void add_target(ecs::registry& reg, Level const& level, Building::Place const& place, std::size_t index)
 {
     ecs::Transform transform = at(on_floor(place.block),
         glm::angleAxis(static_cast<float>(place.turn) * std::numbers::pi_v<float> / 4.0f, glm::vec3(0.0f, 0.0f, 1.0f)));
     components3d::SkeletalAnimation animation;
-    animation.clip = robot::kIdle;
+    animation.clip = enemy::kIdle;
     animation.time = random_between(0.0f, 3.0f);
     animation.fade = 0.15f;
     ecs::GlobalTransform global = placed(transform);
-    ecs::entity const target = reg.create_entity(std::move(global), std::move(transform), robot_mesh(level), std::move(animation),
-        components3d::Pose{}, robot_turns(), robot_collider(), net::Replicated{}, Target{ .home = static_cast<float>(place.turn) * std::numbers::pi_v<float> / 4.0f, .scan = 0.7f }, LevelPiece{});
+    float const home = static_cast<float>(place.turn) * std::numbers::pi_v<float> / 4.0f;
+    auto const look = static_cast<std::uint8_t>(index % enemy::kModelPaths.size());
+    // One in four keeps its room, the others go around.
+    Target target_state{ .home = home, .scan = 0.7f, .look = look, .stays = index % 4 == 3, .rest = random_between(2.0f, 8.0f) };
+    ecs::entity const target = reg.create_entity(std::move(global), std::move(transform), enemy_mesh(level, look), std::move(animation),
+        components3d::Pose{}, enemy_layers(), bent_back(), enemy_collider(), net::Replicated{}, std::move(target_state), LevelPiece{});
 
     for (Part const& part : kParts) {
-        physics::Collider3D box = physics::Collider3D::box(part.half * robot::kScale);
-        box.offset = part.center * robot::kScale;
+        physics::Collider3D box = physics::Collider3D::box(part.half * enemy::kScale);
+        box.offset = part.center * enemy::kScale;
         box.channels = channel::kHitbox;
         box.is_trigger = true;
         ecs::GlobalTransform attached;
@@ -187,8 +204,8 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     level.gone.clear();
     level.predicted.fill({});
     if (level.simulates()) {
-        for (auto const& place : level.building.targets())
-            add_target(reg, level, place);
+        for (std::size_t i = 0; i < level.building.targets().size(); ++i)
+            add_target(reg, level, level.building.targets()[i], i);
         for (glm::ivec2 const block : level.building.crates())
             add_crate(reg, block);
     }

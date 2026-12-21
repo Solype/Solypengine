@@ -197,14 +197,16 @@ void WeaponSystem::damage(Context& context, ecs::entity entity, BodyPart part, f
     if (target->health > 0.0f) {
         if (part == BodyPart::Leg && !target->crippled) {
             target->crippled = true;
-            play_once(robot::kSitting);
+            play_once(enemy::kDeath);
         }
         return;
     }
 
     target->down = true;
     ++context.level.targets_down;
-    play_once(robot::kDeath);
+    // Crippled, it is already falling: TargetSystem lets go.
+    if (!target->crippled)
+        play_once(enemy::kDeath);
     if (context.soldier)
         context.soldier->tell(part == BodyPart::Head ? Notice::HeadShot : Notice::Down);
     // Nothing stops on it any more.
