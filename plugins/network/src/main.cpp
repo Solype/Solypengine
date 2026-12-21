@@ -16,6 +16,15 @@ void NetworkReceiveSystem::execute(float, Accessor sys, ecs::Command&)
         return;
     double const now = clock_seconds();
     network->update(now);
+    if (network->is_client()) {
+        // Every tick, when a frame has several.
+        auto state = sys.resource<ecs::EngineState>();
+        for (auto [entity, avatar, buffer, input] : sys.query<LocalAvatar, InputBuffer, input::PlayerInput>()) {
+            input::PlayerInput sampled = input;
+            sampled.tick = state.is_valid() ? state->tick : input.tick;
+            buffer.sample(sampled);
+        }
+    }
     auto events = network->take_events();
     auto messages = network->take_messages();
 
@@ -54,6 +63,12 @@ void NetworkReceiveSystem::execute(float, Accessor sys, ecs::Command&)
             std::uint32_t tick = 0;
             if (read_snapshot_ack(message.data, tick))
                 replication->acknowledge(message.client, tick);
+        } else if (kind == kInputsMessage && server) {
+            std::vector<input::PlayerInput> received;
+            if (read_inputs(message.data, received))
+                for (auto [entity, owner, buffer] : sys.query<Owner, InputBuffer>())
+                    if (owner.client == message.client && owner.client != 0)
+                        buffer.receive(received);
         } else if (kind == kInputMessage && server) {
             input::PlayerInput input;
             std::uint32_t tick = 0;
@@ -76,6 +91,16 @@ void NetworkReceiveSystem::execute(float, Accessor sys, ecs::Command&)
             player_input.tick = it->second.first;
         }
     }
+    if (server)
+        for (auto [entity, owner, buffer, player_input] : sys.query<Owner, InputBuffer, input::PlayerInput>()) {
+            if (owner.client == 0)
+                continue;
+            if (auto const next = buffer.next()) {
+                player_input.buttons = next->buttons;
+                player_input.axes = next->axes;
+                player_input.tick = next->tick;
+            }
+        }
     for (auto const& event : events) {
         if (event.kind != PeerEvent::Kind::Connected)
             _last_input_tick.erase(event.client);
@@ -140,7 +165,13 @@ void ReplicationSystem::execute(float, Accessor sys, ecs::Command&)
     for (auto index : avatars.used_indices()) {
         if (!inputs.contains(index))
             continue;
-        network->send(Channel::Unreliable, write_input(*inputs[index], static_cast<std::uint32_t>(tick)));
+        auto& buffers = _reg.get_components<InputBuffer>();
+        if (buffers.contains(index)) {
+            if (!buffers[index]->inputs.empty())
+                network->send(Channel::Unreliable, write_inputs(buffers[index]->inputs));
+        } else {
+            network->send(Channel::Unreliable, write_input(*inputs[index], static_cast<std::uint32_t>(tick)));
+        }
         break;
     }
     // Every tick, though it may not have changed: a lost ack is covered by
@@ -201,6 +232,7 @@ struct NetworkPlugin : PluginInterface {
         reg.register_component<net::Replicated>();
         reg.register_component<net::Owner>();
         reg.register_component<net::LocalAvatar>();
+        reg.register_component<net::InputBuffer>();
         reg.describe_component<net::Replicated>().read_only("id", &net::Replicated::id);
         reg.describe_component<net::Owner>().read_only("client", &net::Owner::client);
         reg.describe_component<net::LocalAvatar>();

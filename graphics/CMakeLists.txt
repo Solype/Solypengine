@@ -69,6 +69,10 @@ set(GRAPHICS_SHADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit.fs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth.fs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lighting.glsl
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/surface.glsl
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.fs
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/occlusion.fs
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post.fs
 )
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GRAPHICS_SHADERS})
 

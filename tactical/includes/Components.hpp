@@ -3,6 +3,7 @@
 #include "ecs/Declare.hpp"
 #include "ecs/Entity.hpp"
 #include <cstdint>
+#include <deque>
 #include <glm/glm.hpp>
 
 namespace tactical {
@@ -28,7 +29,7 @@ COMPONENT(Weapon) {
     static constexpr int kMagazine = 30;
 
     FIELD(int, ammo, kMagazine)
-    FIELD(int, charges, 3)
+    FIELD(int, charges, 4)
     READ_ONLY_FIELD(float, cooldown, 0.0f)
     // Seconds left. 0: not reloading.
     READ_ONLY_FIELD(float, reloading, 0.0f)
@@ -38,6 +39,109 @@ COMPONENT(Weapon) {
     READ_ONLY_FIELD(float, kick, 0.0f)
     // Pulled back for what is right in front, 0 to 1.
     READ_ONLY_FIELD(float, tucked, 0.0f)
+    // A blow with it: 1 at its start, then down to 0.
+    READ_ONLY_FIELD(float, swing, 0.0f)
+};
+
+// A player's: 0 standing, 1 crouched.
+COMPONENT(Stance) {
+    READ_ONLY_FIELD(float, crouch, 0.0f)
+    // -1 to the left, 1 to the right, and how far that moves the head.
+    READ_ONLY_FIELD(float, lean, 0.0f)
+    glm::vec2 leaned{ 0.0f };
+    // Climbing over something: 1 at its start, then down to 0. From where to
+    // where, and how high in between.
+    READ_ONLY_FIELD(float, climb, 0.0f)
+    glm::vec3 climb_from{ 0.0f };
+    glm::vec3 climb_to{ 0.0f };
+    float climb_height = 0.0f;
+};
+inline float eye_height(Stance const& stance) { return glm::mix(165.0f, 92.0f, stance.crouch); }
+// Of the eyes, from the feet.
+inline glm::vec3 eyes_of(Stance const& stance)
+{
+    return { stance.leaned, eye_height(stance) - 6.0f * glm::abs(stance.lean) };
+}
+inline float chest_height(Stance const& stance) { return glm::mix(115.0f, 60.0f, stance.crouch); }
+inline float body_height(Stance const& stance) { return glm::mix(180.0f, 108.0f, stance.crouch); }
+
+// What a player is told under the crosshair. As sent: add at the end.
+enum class Notice : std::uint8_t { None, HeadShot, Down, Silent, NoCharge, NoWall, Armored, TooHard };
+
+// What the others must know of a player, as sent to them at every tick; and
+// to its own, who corrects what it predicted (NetReceiveSystem).
+struct SoldierState {
+    std::uint32_t round = 0;
+    // Its last input taken into account: the rest is as of then.
+    std::uint32_t input_tick = 0;
+    glm::vec3 position{ 0.0f };
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    float crouch = 0.0f;
+    float lean = 0.0f;
+    float health = 100.0f;
+    std::uint8_t ammo = 0;
+    std::uint8_t charges = 0;
+    std::uint8_t pace = 0; // 0 still, 1 walking, 2 running
+    std::uint8_t stealth = 0;
+    bool can_take_down = false;
+    Notice notice = Notice::None;
+    std::uint8_t notices = 0;
+};
+
+// A player, whoever it is played by (net::Owner).
+struct Moved {
+    std::uint32_t round = 0;
+    std::uint32_t tick = 0;
+    glm::vec3 position{ 0.0f };
+};
+
+COMPONENT(Soldier) {
+    // What the robots know of it.
+    enum class Stealth { Hidden, Searched, Seen };
+    ENUM_FIELD(Stealth, stealth, Stealth::Hidden, "Hidden", "Searched", "Seen")
+    // A robot is close enough, and doesn't know.
+    READ_ONLY_FIELD(bool, can_take_down, false)
+    // A window or something low is right in front.
+    READ_ONLY_FIELD(bool, can_climb, false)
+    // The last one, and how many there were.
+    Notice notice = Notice::None;
+    std::uint8_t notices = 0;
+    SoldierState state;
+    // Server: where its player says it was, after each of its last inputs.
+    std::deque<Moved> moves;
+
+    void tell(Notice what) { notice = what; ++notices; }
+};
+
+// What shows a player to the others: its body, and the weapon in its hands.
+COMPONENT(SoldierBody) {
+    ecs::entity soldier{ 0, 0 };
+    bool weapon = false;
+};
+
+// One pushes it around.
+COMPONENT(Crate) {
+};
+
+// What everybody plays, sent to the clients: an entity of its own.
+COMPONENT(Mission) {
+    // Another one at each building, the same one started again included.
+    READ_ONLY_FIELD(std::uint32_t, round, 0u)
+    READ_ONLY_FIELD(std::uint32_t, seed, 0u)
+    READ_ONLY_FIELD(float, time, 0.0f)
+    READ_ONLY_FIELD(int, targets, 0)
+    READ_ONLY_FIELD(int, targets_down, 0)
+    READ_ONLY_FIELD(int, shots, 0)
+    READ_ONLY_FIELD(int, shots_hit, 0)
+    READ_ONLY_FIELD(bool, lost, false)
+};
+
+// A player's.
+COMPONENT(Health) {
+    FIELD(float, left, 100.0f)
+    // 1 when just hit, then down to 0.
+    READ_ONLY_FIELD(float, hurt, 0.0f)
 };
 
 // The weapon as seen, in front of the camera.
@@ -49,6 +153,7 @@ COMPONENT(Charge) {
     FIELD(float, left, 1.5f)
     glm::ivec3 block{ 0 };
     glm::vec3 normal{ 0.0f };
+    ecs::entity by{ 0, 0 }; // who put it there
 };
 
 // A robot to bring down.
@@ -60,6 +165,22 @@ COMPONENT(Target) {
     // Seconds left to its start when hit, and which way it was pushed.
     float flinch = 0.0f;
     glm::vec3 push{ 0.0f };
+    // EnemySystem's. Seconds left on its guard, and what it turns to then.
+    READ_ONLY_FIELD(float, alarm, 0.0f)
+    glm::vec3 watched{ 0.0f };
+    // Where it looks when nothing happens, radians, and how far to each side
+    // it turns from time to time.
+    float home = 0.0f;
+    float scan = 0.0f;
+    float until_turn = 2.0f;
+    float heading = 0.0f;
+    // For how long it has seen the player.
+    READ_ONLY_FIELD(float, seen, 0.0f)
+    // 1: it knows that is somebody.
+    READ_ONLY_FIELD(float, noticed, 0.0f)
+    float cooldown = 0.0f;
+    // Its arm, 0 to 1.
+    float raised = 0.0f;
 };
 
 enum class BodyPart { Head, Torso, Arm, Leg };
@@ -68,6 +189,10 @@ enum class BodyPart { Head, Torso, Arm, Leg };
 COMPONENT(Hitbox) {
     ENUM_FIELD(BodyPart, part, BodyPart::Torso, "Head", "Torso", "Arm", "Leg")
     ecs::entity target{ 0, 0 };
+};
+
+// Over the whole screen, red when hit.
+COMPONENT(HurtOverlay) {
 };
 
 // Hidden when aiming down the sights.

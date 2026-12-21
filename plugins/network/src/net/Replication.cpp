@@ -96,6 +96,13 @@ Replication::Entry const* Replication::entry(std::uint16_t id) const
 
 // --- Server --- //
 
+void Replication::keep_local(std::uint16_t id)
+{
+    for (Entry& entry : _entries)
+        if (entry.id == id)
+            entry.local = true;
+}
+
 void Replication::assign_ids(ecs::registry& reg)
 {
     auto& replicated = reg.get_components<Replicated>();
@@ -629,7 +636,10 @@ void Replication::apply_state(ecs::registry& reg, ClientId me, State const& stat
             reg.emplace_component<Owner>(e, Owner { entity.owner });
 
         auto const components = state.components_of(entity);
+        bool const avatar = reg.get_components<LocalAvatar>().contains(e);
         for (auto const& registered : _entries) {
+            if (avatar && registered.local)
+                continue;
             State::Component const* found = nullptr;
             for (auto const& component : components)
                 if (component.type == registered.id)
@@ -683,7 +693,10 @@ void Replication::blend(ecs::registry& reg, State const& from, State const& to, 
         auto local = _entities.find(entity.id);
         if (!next || local == _entities.end() || !reg.is_entity_valid(local->second))
             continue;
+        bool const avatar = reg.get_components<LocalAvatar>().contains(local->second);
         for (Entry const* e : blended) {
+            if (avatar && e->local)
+                continue;
             auto const a = bytes_of(from, entity, e->id);
             auto const b = bytes_of(to, *next, e->id);
             if (a && b)
@@ -855,6 +868,90 @@ bool read_input(std::span<std::uint8_t const> message, input::PlayerInput& input
     input.buttons = buttons;
     input.axes = axes;
     return true;
+}
+
+Bytes write_inputs(std::deque<input::PlayerInput> const& inputs)
+{
+    Bytes message;
+    ByteWriter out(message);
+    out.u8(kInputsMessage);
+    out.u8(static_cast<std::uint8_t>(inputs.size()));
+    out.u32(inputs.empty() ? 0 : static_cast<std::uint32_t>(inputs.front().tick));
+    for (input::PlayerInput const& input : inputs) {
+        out.u32(input.buttons);
+        for (float axis : input.axes)
+            out.f32(axis);
+    }
+    return message;
+}
+
+bool read_inputs(std::span<std::uint8_t const> message, std::vector<input::PlayerInput>& inputs)
+{
+    ByteReader in(message);
+    if (in.u8() != kInputsMessage)
+        return false;
+    std::size_t const count = in.u8();
+    std::uint32_t const first = in.u32();
+    if (count == 0 || count > InputBuffer::kRepeated)
+        return false;
+    std::vector<input::PlayerInput> read(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        read[i].tick = first + static_cast<std::uint32_t>(i);
+        read[i].buttons = in.u32();
+        for (float& axis : read[i].axes) {
+            axis = in.f32();
+            if (!finite(axis))
+                return false;
+        }
+    }
+    if (!in.ok() || in.remaining() != 0)
+        return false;
+    inputs = std::move(read);
+    return true;
+}
+
+void InputBuffer::sample(input::PlayerInput const& input)
+{
+    // A gap (a tick not sampled): what came before can't go with it.
+    if (!inputs.empty() && inputs.back().tick + 1 != input.tick)
+        inputs.clear();
+    inputs.push_back(input);
+    if (inputs.size() > kRepeated)
+        inputs.pop_front();
+}
+
+void InputBuffer::receive(std::vector<input::PlayerInput> const& received)
+{
+    for (input::PlayerInput const& input : received) {
+        auto const tick = static_cast<std::uint32_t>(input.tick);
+        if (tick <= newest)
+            continue;
+        newest = tick;
+        inputs.push_back(input);
+    }
+    // Silent, then everything at once: only the last ones matter.
+    while (inputs.size() > kMost * 2)
+        inputs.pop_front();
+}
+
+std::optional<input::PlayerInput> InputBuffer::next()
+{
+    if (inputs.empty())
+        flowing = false;
+    else if (inputs.size() >= kCushion)
+        flowing = true;
+    if (!flowing)
+        return std::nullopt;
+    input::PlayerInput taken = inputs.front();
+    inputs.pop_front();
+    if (inputs.size() >= kMost) {
+        // Late: two at once, no press lost.
+        std::uint32_t const pressed = taken.buttons;
+        taken = inputs.front();
+        taken.buttons |= pressed;
+        inputs.pop_front();
+    }
+    return taken;
 }
 
 Bytes write_snapshot_ack(std::uint32_t tick)

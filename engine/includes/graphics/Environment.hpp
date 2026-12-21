@@ -26,6 +26,28 @@ struct Environment {
     // sharper spots).
     float specular_strength = 0.25f;
     float shininess = 32.0f;
+
+    // Light added up as light, not as colors, then brought back to the
+    // screen the way film does: deeper shadows, highlights that don't burn.
+    // `exposure`: how bright that comes out. For lights of about 1 to 4.
+    bool filmic = false;
+    float exposure = 1.0f;
+    // The ambient light that comes from below, as a part of the one from
+    // above: 1, the same from everywhere.
+    Color ground_light = Color::White;
+
+    // A sky behind the world, from fog_color at the horizon to this above,
+    // with the first directional Light as its sun.
+    bool sky = false;
+    Color sky_color = Color::Blue;
+
+    // On the screen's picture of the world (not render targets'): corners
+    // and contacts darkened (0 to 1), as far as that many world units;
+    // jagged edges smoothed; the corners of the picture darkened (0 to 1).
+    float ambient_occlusion = 0.0f;
+    float occlusion_radius = 60.0f;
+    bool antialias = false;
+    float vignette = 0.0f;
 };
 
 }

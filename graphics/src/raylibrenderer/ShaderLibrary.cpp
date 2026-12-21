@@ -46,6 +46,14 @@ char const *embedded_file(std::string const &name)
         return embedded_shaders::lit_fs;
     if (name == "depth.fs")
         return embedded_shaders::depth_fs;
+    if (name == "surface.glsl")
+        return embedded_shaders::surface_glsl;
+    if (name == "sky.fs")
+        return embedded_shaders::sky_fs;
+    if (name == "occlusion.fs")
+        return embedded_shaders::occlusion_fs;
+    if (name == "post.fs")
+        return embedded_shaders::post_fs;
     return nullptr;
 }
 
@@ -266,6 +274,24 @@ void ShaderLibrary::shutdown()
     _custom.clear();
 }
 
+Shader ShaderLibrary::load_screen_shader(std::string const &name) const
+{
+    // The file, then the embedded copy if it doesn't compile.
+    for (std::string const &dir : { _dir, std::string("/nonexistent") }) {
+        bool found = false;
+        std::string source = read_text(dir + "/" + name, found);
+        if (!found)
+            source = embedded_file(name);
+        std::vector<std::pair<std::string, long>> includes;
+        std::set<std::string> seen;
+        Shader const shader = LoadShaderFromMemory(nullptr, preprocess(source, dir, dir, includes, seen, 0).c_str());
+        if (compiled(shader))
+            return shader;
+        TraceLog(LOG_WARNING, "SHADER: [%s/%s] failed to compile (see above)", dir.c_str(), name.c_str());
+    }
+    return Shader{};
+}
+
 void ShaderLibrary::add_custom(AssetId id, std::string const &vertex_path, std::string const &fragment_path)
 {
     Program &program = _custom[id];
@@ -329,6 +355,10 @@ void ShaderLibrary::find_locations(Program &program)
     loc.specular_scale = GetShaderLocation(s, "specularScale");
     loc.instance_extras = GetShaderLocation(s, "instanceExtras");
     loc.bone_texture = GetShaderLocation(s, "boneTexture");
+    loc.ground_ambient = GetShaderLocation(s, "groundAmbient");
+    loc.exposure = GetShaderLocation(s, "exposure");
+    loc.shadow_world_texel = GetShaderLocation(s, "shadowWorldTexel");
+    loc.surface = GetShaderLocation(s, "surfaceKind");
     // Set once: nothing else ever binds a texture to that unit.
     set_int(s, loc.bone_texture, kBoneTextureSlot);
 
@@ -338,6 +368,7 @@ void ShaderLibrary::find_locations(Program &program)
     program.current_checker_tile = -1.0f;
     program.current_specular_scale = -1.0f;
     program.current_instance_extras = -1;
+    program.current_surface = -1;
     program.param_locations.clear();
 }
 
@@ -384,6 +415,8 @@ void ShaderLibrary::upload_scene(Program &program)
     }
 
     set_vec3(s, loc.ambient, _scene.ambient);
+    set_vec3(s, loc.ground_ambient, Vector3Multiply(_scene.ambient, _scene.ground_light));
+    set_float(s, loc.exposure, _scene.exposure);
     set_int(s, loc.light_count, count);
     if (count > 0) {
         auto set_array = [&](int location, void const *data, int uniform_type) {
@@ -416,11 +449,12 @@ void ShaderLibrary::upload_scene(Program &program)
             SetShaderValueMatrix(s, loc.light_view_proj, _scene.light_view_projection);
         set_int(s, loc.shadow_map, kShadowMapSlot);
         set_float(s, loc.shadow_texel, _scene.shadow_texel);
+        set_float(s, loc.shadow_world_texel, _scene.shadow_world_texel);
     }
 }
 
 void ShaderLibrary::prepare(Program &program, bool skinning, float checker_tile, ::Color checker_color,
-    float specular_scale, components3d::Material const *material)
+    float specular_scale, components3d::Material const *material, components3d::Surface surface)
 {
     Shader const &s = program.shader;
     int const use_skinning = skinning ? 1 : 0;
@@ -443,6 +477,12 @@ void ShaderLibrary::prepare(Program &program, bool skinning, float checker_tile,
     if (program.loc.specular_scale >= 0 && specular_scale != program.current_specular_scale) {
         set_float(s, program.loc.specular_scale, specular_scale);
         program.current_specular_scale = specular_scale;
+    }
+
+    int const kind = static_cast<int>(surface);
+    if (program.loc.surface >= 0 && kind != program.current_surface) {
+        set_int(s, program.loc.surface, kind);
+        program.current_surface = kind;
     }
 
     if (material == nullptr)

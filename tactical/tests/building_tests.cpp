@@ -13,6 +13,8 @@ using namespace tactical;
 namespace {
 
 int g_failures = 0;
+// Buildings with walls on a hard base.
+int g_above = 0;
 
 #define CHECK(condition, seed)                                                                   \
     do {                                                                                         \
@@ -53,17 +55,26 @@ std::vector<bool> reached(Building const& building)
 
 void print(Building const& building)
 {
-    std::set<std::pair<int, int>> targets;
+    std::set<std::pair<int, int>> targets, crates;
     for (auto const& target : building.targets())
-        targets.insert({ target.cell.x * kCell + kCell / 2, target.cell.y * kCell + kCell / 2 });
-    for (int y = 0; y < kBlocks.y; y += 2) {
+        targets.insert({ target.block.x, target.block.y });
+    for (glm::ivec2 const crate : building.crates())
+        for (int i = 0; i < 16; ++i)
+            crates.insert({ crate.x + i % 4, crate.y + i / 4 });
+    for (int y = 0; y < kBlocks.y; ++y) {
         for (int x = 0; x < kBlocks.x; ++x) {
-            Material const low = building.at({ x, y, 0 });
-            bool const window = low != Material::None && building.at({ x, y, 5 }) == Material::None;
-            std::putchar(targets.contains({ x, y }) ? 'T' : window ? 'o' : low == Material::Hard ? '#' : low == Material::Soft ? '+' : ' ');
+            Material seen = Material::None;
+            for (int z = 0; z < kDoorHeight && seen == Material::None; ++z)
+                seen = building.at({ x, y, z });
+            bool const wall = seen == Material::Hard || seen == Material::Soft;
+            bool const window = wall && building.at({ x, y, 5 }) == Material::None;
+            bool const base = seen == Material::Hard && building.at({ x, y, 6 }) == Material::Soft;
+            std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : " +#wfcm"[static_cast<int>(seen)]);
         }
         std::putchar('\n');
     }
+    for (auto const& room : building.rooms())
+        std::printf("%2d-%2d, %2d-%2d: %s\n", room.low.x, room.high.x, room.low.y, room.high.y, name_of(room.kind));
 }
 
 void check_plan(std::uint32_t seed)
@@ -83,10 +94,49 @@ void check_plan(std::uint32_t seed)
     CHECK(building.targets().size() >= 5, seed);
 
     auto const seen = reached(building);
-    for (int cy = 0; cy < kCellsY; ++cy)
-        for (int cx = 0; cx < kCellsX; ++cx)
-            CHECK(seen[static_cast<std::size_t>((cy * kCell + 4) * kBlocks.x + cx * kCell + 4)], seed);
+    std::set<RoomKind> kinds;
+    int cells = 0;
+    for (auto const& room : building.rooms()) {
+        // Furnished, and still walked in, over a good part of it.
+        int walked = 0;
+        int furniture = 0;
+        for (int y = room.low.y * kCell + 1; y < room.high.y * kCell; ++y)
+            for (int x = room.low.x * kCell + 1; x < room.high.x * kCell; ++x) {
+                walked += seen[static_cast<std::size_t>(y * kBlocks.x + x)];
+                furniture += building.at({ x, y, 0 }) != Material::None;
+            }
+        int const size = (room.high.x - room.low.x) * (room.high.y - room.low.y);
+        CHECK(walked >= size * 4, seed);
+        CHECK(furniture > 0, seed);
+        kinds.insert(room.kind);
+        cells += size;
+    }
+    CHECK(cells == kCellsX * kCellsY, seed);
+    CHECK(kinds.size() >= 6, seed);
+    for (auto const& target : building.targets()) {
+        CHECK(seen[static_cast<std::size_t>(target.block.y * kBlocks.x + target.block.x)], seed);
+        CHECK(building.room_at(on_floor(target.block)) != nullptr, seed);
+    }
     CHECK(building.take_loose().empty(), seed);
+
+    // Walls in part hard, in part soft: side by side, and one above the other.
+    int beside = 0;
+    int above = 0;
+    for (int y = 1; y < kBlocks.y - 1; ++y)
+        for (int x = 1; x < kBlocks.x - 1; ++x) {
+            glm::ivec3 const at{ x, y, 0 };
+            above += building.at(at) == Material::Hard && building.at({ x, y, 6 }) == Material::Soft;
+            for (glm::ivec3 const way : { glm::ivec3{ 1, 0, 0 }, glm::ivec3{ 0, 1, 0 } }) {
+                // Three of each: not only where walls meet.
+                bool whole = true;
+                for (int i = 0; i < 3; ++i)
+                    whole = whole && at.x + way.x * 3 < kBlocks.x && at.y + way.y * 3 < kBlocks.y && building.at(at + way * i) == Material::Soft
+                        && building.at(at - way * (i + 1)) == Material::Hard;
+                beside += whole;
+            }
+        }
+    CHECK(beside > 0, seed);
+    g_above += above > 0;
 
     // Every block in one box, of its own material.
     std::set<std::tuple<int, int, int>> covered;
@@ -147,12 +197,29 @@ void check_falls()
         building.shoot_out({ x, 12, 4 });
     CHECK(building.take_loose().empty(), 0u);
     building.shoot_out({ 19, 12, 4 });
-    CHECK(building.take_loose().size() == 50, 0u);
+    CHECK(building.take_loose().size() == 10u * static_cast<std::size_t>(kBlocks.z - 5), 0u);
     CHECK(building.at({ 12, 12, 7 }) == Material::None && building.at({ 12, 12, 3 }) == Material::Soft, 0u);
 
-    // A charge: a doorway, and nothing else falls.
+    // A charge: a window or the way below, and nothing else falls.
     building = one_wall();
-    CHECK(building.breach({ 14, 12, 6 }, { 0.0f, 1.0f, 0.0f }).size() == 5u * kDoorHeight, 0u);
+    CHECK(building.breach({ 14, 12, 6 }, { 0.0f, 1.0f, 0.0f }).size() == 5u * (kDoorHeight - kWindowFrom), 0u);
+    CHECK(building.at({ 14, 12, kWindowFrom - 1 }) == Material::Soft && building.at({ 14, 12, kWindowFrom }) == Material::None, 0u);
+    CHECK(building.take_loose().empty(), 0u);
+    building = one_wall();
+    CHECK(building.breach({ 14, 12, 2 }, { 0.0f, 1.0f, 0.0f }).size() == 5u * kHatchHeight, 0u);
+    CHECK(building.at({ 14, 12, 0 }) == Material::None && building.at({ 14, 12, kHatchHeight }) == Material::Soft, 0u);
+    CHECK(building.take_loose().empty(), 0u);
+    CHECK(building.smash({ 18, 12, 7 }, { 0.0f, 1.0f, 0.0f }).size() == 5, 0u);
+    CHECK(building.take_loose().empty(), 0u);
+
+    // Only what is above its hard base, and only up to its hard part.
+    building = one_wall();
+    for (int x = 10; x < 20; ++x)
+        for (int z = 0; z < kBlocks.z; ++z)
+            if (z < 4 || x >= 16)
+                building.set({ x, 12, z }, Material::Hard);
+    CHECK(building.breach({ 14, 12, 6 }, { 0.0f, 1.0f, 0.0f }).size() == 4u * (kDoorHeight - kWindowFrom), 0u);
+    CHECK(building.at({ 14, 12, 3 }) == Material::Hard && building.at({ 16, 12, 6 }) == Material::Hard, 0u);
     CHECK(building.take_loose().empty(), 0u);
 }
 
@@ -162,7 +229,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s [--plan <seed>]\nTests the buildings of tactical, or prints the plan of one:\n"
-            "# hard wall, + soft wall, o window, T target.\nExample: %s --plan 7\n", argv[0], argv[0]);
+            "# hard wall, + soft wall, = soft above a hard base, o window, w wood, f fabric, c ceramic, m metal, x crate, T target.\nExample: %s --plan 7\n", argv[0], argv[0]);
         return 0;
     }
     if (argc > 2 && !std::strcmp(argv[1], "--plan")) {
@@ -171,6 +238,7 @@ int main(int argc, char **argv)
     }
     for (std::uint32_t seed = 1; seed <= 40; ++seed)
         check_plan(seed);
+    CHECK(g_above >= 30, 0u);
     check_shots();
     check_falls();
     std::printf("%s building, %d failed\n", g_failures == 0 ? "[ ok ]" : "[FAIL]", g_failures);

@@ -29,6 +29,8 @@ struct SceneUniforms {
     };
 
     Vector3 ambient{ 1.0f, 1.0f, 1.0f };
+    Vector3 ground_light{ 1.0f, 1.0f, 1.0f }; // of `ambient`, from below
+    float exposure = 0.0f; // 0: not filmic
     std::vector<Light> lights; // at most kMaxLights used
     Vector3 view_position{};
     float time = 0.0f;
@@ -46,6 +48,7 @@ struct SceneUniforms {
     Matrix light_view_projection{};
     unsigned int shadow_map = 0;
     float shadow_texel = 0.0f;
+    float shadow_world_texel = 0.0f; // in world units
 };
 
 // Every shader the 3D pass uses: the engine's lit shader, the depth-only
@@ -116,6 +119,10 @@ public:
             int specular_scale = -1;
             int instance_extras = -1;
             int bone_texture = -1;
+            int ground_ambient = -1;
+            int exposure = -1;
+            int shadow_world_texel = -1;
+            int surface = -1;
         } loc;
 
         // Last per-draw values set on this program.
@@ -123,6 +130,7 @@ public:
         float current_checker_tile = -1.0f;
         float current_specular_scale = -1.0f;
         int current_instance_extras = -1;
+        int current_surface = -1;
         std::unordered_map<std::string, int> param_locations;
     };
 
@@ -148,6 +156,11 @@ public:
     // material maps to (0..11), below the shadow map's (15).
     static constexpr int kBoneTextureSlot = 14;
 
+    // One of the engine's fragment shaders that draw over a whole picture
+    // (ScreenEffects), its file or its embedded copy. Not hot-reloaded. Id 0
+    // if it doesn't compile.
+    Shader load_screen_shader(std::string const &name) const;
+
     // A game's shader (assets::ShaderAsset). An empty vertex path uses the
     // engine's lit vertex stage — most effects only need a fragment one.
     void add_custom(AssetId id, std::string const &vertex_path, std::string const &fragment_path);
@@ -162,7 +175,7 @@ public:
     // Per-draw state on `program` before a draw with it.
     // specular_scale: the surface's highlight strength (0 = matte).
     void prepare(Program &program, bool skinning, float checker_tile, ::Color checker_color,
-        float specular_scale, components3d::Material const *material);
+        float specular_scale, components3d::Material const *material, components3d::Surface surface = components3d::Surface::Flat);
     // On an instanced program, after prepare: whether the instances'
     // matrices carry a pose and a tint (models) or not (cubes, spheres),
     // see lit_instanced.vs.

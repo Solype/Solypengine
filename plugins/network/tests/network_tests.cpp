@@ -1340,6 +1340,77 @@ void test_input_messages()
     CHECK(!net::read_snapshot_ack(message, acked), "input taken for an ack");
 }
 
+// Every input, once each, whatever is lost.
+void test_input_buffer()
+{
+    net::InputBuffer client;
+    net::InputBuffer server;
+    std::uint32_t taken = 0;
+    int steps = 0;
+    for (std::uint32_t tick = 100; tick < 400; ++tick) {
+        input::PlayerInput input;
+        input.buttons = tick;
+        input.axes[0] = static_cast<float>(tick);
+        input.tick = tick;
+        client.sample(input);
+        // One in two lost, and five in a row from time to time.
+        if (tick % 2 == 0 && tick % 50 > 5) {
+            std::vector<input::PlayerInput> received;
+            CHECK(net::read_inputs(net::write_inputs(client.inputs), received) && received.back().buttons == tick, "inputs not read back");
+            server.receive(received);
+        }
+        if (auto const next = server.next()) {
+            CHECK(taken == 0 || next->tick == taken + 1 || next->tick == taken + 2, "%u after %u", unsigned(next->tick), taken);
+            CHECK(next->axes[0] == static_cast<float>(next->tick), "another tick's axis");
+            taken = static_cast<std::uint32_t>(next->tick);
+            ++steps;
+        }
+    }
+    CHECK(steps > 250 && server.inputs.size() <= net::InputBuffer::kMost, "%d steps, %zu waiting", steps, server.inputs.size());
+
+    Bytes const message = net::write_inputs(client.inputs);
+    std::vector<input::PlayerInput> received;
+    for (std::size_t length = 0; length < message.size(); ++length)
+        CHECK(!net::read_inputs(std::span(message.data(), length), received), "truncated inputs (%zu) accepted", length);
+    Bytes many = message;
+    many[1] = 200;
+    CHECK(!net::read_inputs(many, received), "200 inputs accepted");
+}
+
+// What the client predicts isn't written over, on its own player only.
+void test_keep_local()
+{
+    ecs::registry from, to;
+    for (ecs::registry *reg : { &from, &to }) {
+        reg->register_component<ecs::Transform>();
+        reg->register_component<net::Replicated>();
+        reg->register_component<net::Owner>();
+        reg->register_component<net::LocalAvatar>();
+    }
+    net::Replication sent, shown;
+    for (net::Replication *replication : { &sent, &shown }) {
+        replication->add<ecs::Transform>(1, net::write_transform, net::read_transform);
+        replication->keep_local(1);
+    }
+    for (net::ClientId const owner : { net::ClientId(1), net::ClientId(2) }) {
+        ecs::entity const e = from.create_entity();
+        from.emplace_component<ecs::Transform>(e).set_local_position({ 5.0f, 0.0f, 0.0f });
+        from.emplace_component<net::Owner>(e, net::Owner { owner });
+        from.emplace_component<net::Replicated>(e);
+    }
+    ecs::entity const avatar = to.create_entity();
+    to.emplace_component<ecs::Transform>(avatar).set_local_position({ 9.0f, 0.0f, 0.0f });
+    to.emplace_component<net::LocalAvatar>(avatar);
+    for (auto const& message : sent.write_snapshot(from, 1))
+        shown.receive_snapshot(message);
+    CHECK(shown.apply(to, 1), "nothing applied");
+    CHECK(to.get_components<ecs::Transform>()[avatar]->get_local_position().x == 9.0f, "the prediction is written over");
+    int others = 0;
+    for (auto const id : to.get_components<ecs::Transform>().used_indices())
+        others += to.get_components<ecs::Transform>()[id]->get_local_position().x == 5.0f;
+    CHECK(others == 1, "%d others", others);
+}
+
 // --- Real sockets --- //
 
 void test_udp_loopback()
@@ -1430,6 +1501,8 @@ int main()
         { "delta snapshots", test_delta_snapshots },
         { "playback", test_playback },
         { "input messages", test_input_messages },
+        { "input buffer", test_input_buffer },
+        { "kept local", test_keep_local },
         { "UDP loopback", test_udp_loopback },
     };
     for (auto const& test : tests) {

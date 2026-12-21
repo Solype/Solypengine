@@ -1,6 +1,7 @@
 #include "TacticalGame.hpp"
 #include "Controls.hpp"
 #include "Level.hpp"
+#include "Net.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
 #include "components/components2d.hpp"
@@ -20,7 +21,7 @@ namespace {
 
 using renderer::Color;
 
-Color const kSky = Color::from_rgba8(150, 176, 204);
+Color const kSky = Color::from_rgba8(196, 210, 222);
 
 ecs::entity add_child(ecs::registry& reg, ecs::entity parent, glm::vec3 position)
 {
@@ -59,7 +60,7 @@ void add_weapon(ecs::registry& reg, ecs::entity view)
     }
 }
 
-void add_label(ecs::registry& reg, glm::vec2 anchor, glm::vec2 offset, float size, std::string const& text)
+void add_label(ecs::registry& reg, renderer::AssetId font, glm::vec2 anchor, glm::vec2 offset, float size, std::string const& text)
 {
     ecs::entity const entity = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(entity);
@@ -69,9 +70,23 @@ void add_label(ecs::registry& reg, glm::vec2 anchor, glm::vec2 offset, float siz
     box.offset = offset;
     reg.emplace_component<ui::Box>(entity, box);
     components2d::Text label;
+    label.font = font;
     label.size = size;
     reg.emplace_component<components2d::Text>(entity, label);
     reg.emplace_component<ui::Label>(entity, ui::Label{ text });
+}
+
+void add_hurt_overlay(ecs::registry& reg)
+{
+    ecs::entity const entity = reg.create_entity();
+    reg.emplace_component<ecs::GlobalTransform>(entity);
+    reg.emplace_component<ecs::Transform>(entity);
+    ui::Box box;
+    box.width = box.height = ui::Box::Size::Percent;
+    box.layer = -1;
+    reg.emplace_component<ui::Box>(entity, box);
+    reg.emplace_component<components2d::Rect>(entity, glm::vec2(0.0f), Color(0.0f, 0.0f, 0.0f, 0.0f));
+    reg.emplace_component<tactical::HurtOverlay>(entity);
 }
 
 void add_crosshair(ecs::registry& reg)
@@ -96,6 +111,10 @@ void add_crosshair(ecs::registry& reg)
 void TacticalGame::on_init(ecs::registry& reg)
 {
     auto& level = reg.emplace_resource<tactical::Level>();
+    if (auto network = reg.resource<net::Network>(); network.is_valid())
+        level.mode = network->mode();
+    if (auto state = reg.resource<ecs::EngineState>(); state.is_valid())
+        level.headless = state->headless;
 
     if (auto window = reg.resource<renderer::WindowInfo>(); window.is_valid()) {
         // It's the pause key.
@@ -109,31 +128,49 @@ void TacticalGame::on_init(ecs::registry& reg)
         environment->fog_end = 7000.0f;
         environment->shadows = true;
         environment->shadow_area = 2400.0f;
-        environment->specular_strength = 0.2f;
+        environment->specular_strength = 0.5f;
+        environment->filmic = true;
+        environment->exposure = 0.62f;
+        environment->ground_light = Color::from_rgba8(190, 165, 140);
+        environment->sky = true;
+        environment->sky_color = Color::from_rgba8(70, 120, 186);
+        environment->ambient_occlusion = 0.9f;
+        environment->occlusion_radius = 70.0f;
+        environment->antialias = true;
+        environment->vignette = 0.35f;
     }
     if (auto store = reg.resource<assets::AssetStore>(); store.is_valid()) {
         level.robot = store->register_asset<assets::ModelAsset>(tactical::robot::kModelPath);
         auto const sound = [&store](char const *name) {
             return store->register_asset<assets::SoundAsset>(std::string("./games/tactical/") + name + ".wav");
         };
-        level.sounds = { sound("shot"), sound("impact"), sound("hit"), sound("breach"), sound("reload") };
+        level.sounds = { sound("shot"), sound("impact"), sound("hit"), sound("breach"), sound("reload"), sound("hurt"), sound("smash") };
     }
+
+    renderer::AssetId font{ 0 };
+    if (auto store = reg.resource<assets::AssetStore>(); store.is_valid())
+        font = store->register_asset<assets::FontAsset>("./games/tactical/LiberationSans-Bold.ttf");
 
     level.player = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(level.player);
     reg.emplace_component<ecs::Transform>(level.player);
-    auto& collider = reg.emplace_component<physics::Collider3D>(level.player,
-        physics::Collider3D::capsule(tactical::kPlayerRadius, tactical::kPlayerHeight * 0.5f));
-    collider.offset = { 0.0f, 0.0f, tactical::kPlayerHeight * 0.5f };
-    collider.friction = 0.0f;
-    collider.channels = tactical::channel::kSolid;
-    auto& body = reg.emplace_component<physics::RigidBody3D>(level.player);
-    body.mass = 10.0f;
-    body.lock_rotation = true;
-    body.can_sleep = false;
-    reg.emplace_component<input::PlayerInput>(level.player);
-    reg.emplace_component<input::InputBindings>(level.player, tactical::controls::bindings());
-    reg.emplace_component<tactical::Weapon>(level.player);
+    // A dedicated server has nobody at it.
+    if (!level.headless || level.mode != net::Mode::Server) {
+        tactical::add_soldier(reg, level.player);
+        reg.emplace_component<input::InputBindings>(level.player, tactical::controls::bindings());
+        if (level.mode == net::Mode::Server)
+            reg.emplace_component<net::Replicated>(level.player);
+        if (level.mode == net::Mode::Client) {
+            reg.emplace_component<net::LocalAvatar>(level.player);
+            reg.emplace_component<net::InputBuffer>(level.player);
+        }
+    }
+    tactical::register_replication(reg.emplace_resource<net::Replication>());
+    if (level.simulates()) {
+        ecs::entity const mission = reg.create_entity();
+        reg.emplace_component<tactical::Mission>(mission);
+        reg.emplace_component<net::Replicated>(mission);
+    }
 
     // ViewSystem turns it, at every frame.
     level.view = add_child(reg, level.player, { 0.0f, 0.0f, tactical::kEyeHeight });
@@ -154,31 +191,47 @@ void TacticalGame::on_init(ecs::registry& reg)
     floor.friction = 0.8f;
     auto& plane = reg.emplace_component<components3d::Plane>(ground);
     plane.size = { 16000.0f, 16000.0f };
-    plane.color = Color::from_rgba8(112, 118, 112);
-    plane.checker_color = Color::from_rgba8(104, 110, 105);
-    plane.tile_size = 200.0f;
+    plane.color = Color::from_rgba8(128, 130, 124);
+    plane.surface = components3d::Surface::Concrete;
     plane.infinite = true;
+
+    // Tiles inside, on the ground: nothing to collide with.
+    glm::vec3 const low = tactical::block_corner({ 0, 0, 0 });
+    glm::vec3 const high = tactical::block_corner(tactical::kBlocks);
+    ecs::entity const inside = reg.create_entity();
+    reg.emplace_component<ecs::GlobalTransform>(inside);
+    reg.emplace_component<ecs::Transform>(inside).set_local_position({ (low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f, 0.8f });
+    auto& tiles = reg.emplace_component<components3d::Plane>(inside);
+    tiles.size = glm::vec2(high - low) - glm::vec2(tactical::kBlock);
+    tiles.color = Color::from_rgba8(150, 142, 130);
+    tiles.surface = components3d::Surface::Tiles;
+    tiles.specular = 0.5f;
 
     ecs::entity const ambient = reg.create_entity();
     auto& sky = reg.emplace_component<components3d::Light>(ambient);
     sky.type = components3d::Light::Type::Ambient;
     sky.color = Color::from_rgba8(190, 205, 230);
-    sky.intensity = 0.5f;
+    sky.intensity = 0.8f;
     ecs::entity const sun = reg.create_entity();
     auto& light = reg.emplace_component<components3d::Light>(sun);
     light.color = Color::from_rgba8(255, 240, 214);
-    light.intensity = 0.8f;
+    light.intensity = 2.6f;
     light.direction = { 0.45f, -0.3f, -1.0f };
 
-    add_label(reg, { 0.0f, 0.0f }, { 20.0f, 16.0f }, 22.0f, "{objective}");
-    add_label(reg, { 0.0f, 1.0f }, { 20.0f, -16.0f }, 16.0f, "{help}");
-    add_label(reg, { 1.0f, 1.0f }, { -20.0f, -16.0f }, 30.0f, "{ammo}");
-    add_label(reg, { 0.5f, 0.58f }, { 0.0f, 0.0f }, 22.0f, "{message}");
-    add_label(reg, { 0.5f, 0.35f }, { 0.0f, 0.0f }, 36.0f, "{banner}");
+    add_label(reg, font, { 0.0f, 0.0f }, { 20.0f, 16.0f }, 22.0f, "{objective}");
+    add_label(reg, font, { 0.0f, 1.0f }, { 20.0f, -16.0f }, 15.0f, "{help}");
+    add_label(reg, font, { 1.0f, 1.0f }, { -20.0f, -16.0f }, 30.0f, "{ammo}");
+    add_label(reg, font, { 1.0f, 1.0f }, { -20.0f, -56.0f }, 30.0f, "{health}");
+    add_label(reg, font, { 1.0f, 0.0f }, { -20.0f, 16.0f }, 22.0f, "{stealth}");
+    add_label(reg, font, { 0.5f, 0.58f }, { 0.0f, 0.0f }, 22.0f, "{message}");
+    add_label(reg, font, { 0.5f, 0.35f }, { 0.0f, 0.0f }, 36.0f, "{banner}");
     add_crosshair(reg);
+    add_hurt_overlay(reg);
 
     std::vector<std::string> arguments;
     if (auto state = reg.resource<ecs::EngineState>(); state.is_valid())
         arguments = state->arguments;
-    tactical::build_level(reg, tactical::first_seed(arguments));
+    // A client waits for the server's.
+    if (level.simulates())
+        tactical::build_level(reg, tactical::first_seed(arguments));
 }

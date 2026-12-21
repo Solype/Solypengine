@@ -6,6 +6,6 @@ std::unique_ptr<GameInterface> starter()
 {
     auto game = std::make_unique<TacticalGame>();
     game->name = "Tactical";
-    game->plugins = { "physics", "ui" };
+    game->plugins = { "physics", "network", "ui" };
     return game;
 }

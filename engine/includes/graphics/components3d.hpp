@@ -148,6 +148,21 @@ private:
     }
 };
 
+// What a Cuboid or a Plane looks made of: joints, grain, dents, over its
+// color, with no texture (graphics/shaders/surface.glsl). At the world's
+// scale in centimeters, and in its place: what is in contact lines up.
+enum class Surface : std::uint8_t {
+    Flat,
+    Brick,
+    Concrete,
+    Wood,
+    Fabric,
+    Metal,
+    Tiles,
+    // Boards, which move with it: for what doesn't stay in place.
+    Planks,
+};
+
 // A flat rectangle lying on the ground (at the entity's altitude),
 // centered on the entity — a floor. `size` spans gameplay x and y.
 //
@@ -166,6 +181,7 @@ struct Plane {
     // Specular highlight scale (see MeshRenderer::specular) — matte by
     // default: a large flat floor catching the sun reads as glare.
     float specular = 0.0f;
+    Surface surface = Surface::Flat;
 };
 
 // A box, placed from the entity's own GlobalTransform like every other 3d
@@ -178,6 +194,7 @@ struct Cuboid {
     glm::vec3 size{1.0f, 1.0f, 1.0f};
     renderer::Color color = renderer::Color::White;
     float specular = 1.0f; // see MeshRenderer::specular
+    Surface surface = Surface::Flat;
 };
 
 // Static scenery made of many boxes (dungeon walls, a level's blocks),
@@ -263,6 +280,8 @@ struct Camera {
     float pitch = 41.0f;
     bool active = true;
     renderer::AssetId target{0};
+    // Degrees, the head tilted to the right.
+    float roll = 0.0f;
 };
 
 // Which way a Billboard or Text3D faces.

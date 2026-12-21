@@ -22,6 +22,10 @@ inline constexpr std::uint32_t kFire = 1u << 6;
 inline constexpr std::uint32_t kAim = 1u << 7;
 inline constexpr std::uint32_t kReload = 1u << 8;
 inline constexpr std::uint32_t kCharge = 1u << 9;
+inline constexpr std::uint32_t kCrouch = 1u << 10;
+inline constexpr std::uint32_t kLeanLeft = 1u << 11;
+inline constexpr std::uint32_t kMelee = 1u << 12;
+inline constexpr std::uint32_t kLeanRight = 1u << 13;
 
 // Radians on the ground, forward = (cos, sin). At first toward -y.
 inline constexpr std::size_t kYawAxis = 0;
@@ -43,6 +47,11 @@ inline input::InputBindings bindings()
         { input::KeyCode::LeftShift, kWalk },
         { input::KeyCode::R, kReload },
         { input::KeyCode::F, kCharge },
+        { input::KeyCode::LeftControl, kCrouch },
+        { input::KeyCode::C, kCrouch },
+        { input::KeyCode::Q, kLeanLeft },
+        { input::KeyCode::E, kLeanRight },
+        { input::KeyCode::V, kMelee },
     };
     bindings.mouse_buttons = { { input::MouseButton::Left, kFire }, { input::MouseButton::Right, kAim } };
     bindings.mouse_axes = {
