@@ -121,7 +121,7 @@ inline ::Camera3D to_raylib_camera(CameraView const& view)
     ::Camera3D camera{};
     camera.position = to_vector3(view.eye);
     camera.target = to_vector3(view.target);
-    camera.up = { 0.0f, 1.0f, 0.0f };
+    camera.up = to_vector3(view.up);
     camera.fovy = view.fov;
     camera.projection = CAMERA_PERSPECTIVE;
     return camera;
@@ -289,6 +289,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     base_scene.time = static_cast<float>(GetTime());
     base_scene.specular_strength = any_light ? environment.specular_strength : 0.0f;
     base_scene.shininess = environment.shininess;
+    base_scene.exposure = environment.filmic && any_light ? environment.exposure : 0.0f;
+    base_scene.ground_light = { environment.ground_light.r(), environment.ground_light.g(), environment.ground_light.b() };
     base_scene.fog = environment.fog;
     base_scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };
     base_scene.fog_start = environment.fog_start;
@@ -331,10 +333,13 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // Opaque cuboids and spheres without a Material, gathered by look
     // (color, specular) and drawn a batch at a time (instanced), see
     // flush_batches in render_world.
-    auto batch_key = [](::Color color, float specular) {
+    auto batch_key = [](::Color color, float specular, components3d::Surface surface = components3d::Surface::Flat) {
         std::uint32_t specular_bits = 0;
         static_assert(sizeof(specular_bits) == sizeof(specular));
         std::memcpy(&specular_bits, &specular, sizeof(specular));
+        // The surface in place of its last bits, which nobody sees.
+        static_assert(static_cast<int>(components3d::Surface::Planks) == 7);
+        specular_bits = (specular_bits & ~7u) | static_cast<std::uint32_t>(surface);
         return (static_cast<std::uint64_t>(color.r) << 56) | (static_cast<std::uint64_t>(color.g) << 48)
             | (static_cast<std::uint64_t>(color.b) << 40) | (static_cast<std::uint64_t>(color.a) << 32)
             | specular_bits;
@@ -349,6 +354,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         Matrix light_view_projection{};
         unsigned int shadow_map = 0;
         float shadow_texel = 0.0f;
+        float shadow_world_texel = 0.0f;
     } shared_shadows;
 
     auto material_of = [&sys_con](ecs::entity entity) -> components3d::Material const* {
@@ -537,11 +543,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 MatrixScale(plane.size.x, 1.0f, plane.size.y),
                 MatrixTranslate(center.x, center.y, center.z));
             _renderer.draw_plane(transform, to_raylib_color(plane.color),
-                to_raylib_color(plane.checker_color), plane.tile_size, plane.specular, material);
+                to_raylib_color(plane.checker_color), plane.tile_size, plane.specular, material, plane.surface);
         };
         auto draw_cuboid = [&](components3d::Cuboid const& cuboid, ecs::GlobalTransform const& global,
             components3d::Material const* material) {
-            _renderer.draw_cube(raylib_cuboid_matrix(global, cuboid), to_raylib_color(cuboid.color), cuboid.specular, material);
+            _renderer.draw_cube(raylib_cuboid_matrix(global, cuboid), to_raylib_color(cuboid.color), cuboid.specular, material, cuboid.surface);
         };
         auto sphere_radius = [](components3d::Sphere3D const& sphere, ecs::GlobalTransform const& global) {
             Vec3 const scale = global.get_scale();
@@ -616,7 +622,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     continue;
                 components3d::Material const* material = material_of(entity);
                 if (!defer(entity, material, 1))
-                    _cube_batches[batch_key(to_raylib_color(cuboid.color), cuboid.specular)].push_back(to_raylib_matrix(box));
+                    _cube_batches[batch_key(to_raylib_color(cuboid.color), cuboid.specular, cuboid.surface)].push_back(to_raylib_matrix(box));
             }
             // Static chunks: their bounds tested once, against the view (or
             // the shadow area), then every box into the cube batches.
@@ -697,17 +703,18 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                         continue;
                     ::Color const color{ static_cast<unsigned char>(key >> 56), static_cast<unsigned char>(key >> 48),
                         static_cast<unsigned char>(key >> 40), static_cast<unsigned char>(key >> 32) };
-                    std::uint32_t const specular_bits = static_cast<std::uint32_t>(key);
+                    std::uint32_t const specular_bits = static_cast<std::uint32_t>(key) & ~7u;
+                    auto const surface = static_cast<components3d::Surface>(key & 7u);
                     float specular = 0.0f;
                     std::memcpy(&specular, &specular_bits, sizeof(specular));
                     int const count = static_cast<int>(matrices.size());
                     bool const instanced = count > 1 && (cubes
-                        ? _renderer.draw_cubes_instanced(matrices.data(), count, color, specular)
+                        ? _renderer.draw_cubes_instanced(matrices.data(), count, color, specular, surface)
                         : _renderer.draw_spheres_instanced(matrices.data(), count, color, specular));
                     if (!instanced) {
                         for (Matrix const& m : matrices) {
                             if (cubes)
-                                _renderer.draw_cube(m, color, specular);
+                                _renderer.draw_cube(m, color, specular, nullptr, surface);
                             else
                                 _renderer.draw_sphere({ m.m12, m.m13, m.m14 }, m.m0, color, specular);
                         }
@@ -789,6 +796,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 shared_shadows.light_view_projection = rendered.light_view_projection;
                 shared_shadows.shadow_map = rendered.shadow_map;
                 shared_shadows.shadow_texel = rendered.shadow_texel;
+                shared_shadows.shadow_world_texel = rendered.shadow_world_texel;
             }
         }
         if (shadows_only)
@@ -799,6 +807,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             scene.light_view_projection = shared_shadows.light_view_projection;
             scene.shadow_map = shared_shadows.shadow_map;
             scene.shadow_texel = shared_shadows.shadow_texel;
+            scene.shadow_world_texel = shared_shadows.shadow_world_texel;
         }
         _renderer.set_scene(scene);
         _renderer.set_current_target(AssetId(target_id));
@@ -806,6 +815,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         if (target != nullptr) {
             BeginTextureMode(*target);
             ClearBackground(clear_color);
+        } else {
+            _renderer.effects().draw_sky(environment, scene, view);
         }
         rlSetClipPlanes(view.near_plane, view.far_plane);
         BeginMode3D(to_raylib_camera(view));
@@ -1124,7 +1135,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     ClearBackground(clear_color);
 
     if (screen_view.active) {
+        bool const effects = _renderer.effects().begin(environment, clear_color);
         render_world(screen_view, 0, nullptr, false);
+        if (effects)
+            _renderer.effects().finish(environment, screen_view);
     }
 
     // A Camera2D only drives a 2D world when no 3D camera took over.

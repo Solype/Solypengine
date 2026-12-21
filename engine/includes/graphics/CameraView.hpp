@@ -122,6 +122,12 @@ inline CameraView camera_view(components3d::Camera const& camera, ecs::GlobalTra
     view.forward = glm::normalize(view.target - view.eye);
     view.right = glm::normalize(glm::cross(view.forward, glm::vec3{ 0.0f, 1.0f, 0.0f }));
     view.up = glm::cross(view.right, view.forward);
+    if (camera.roll != 0.0f) {
+        float const roll = glm::radians(camera.roll);
+        glm::vec3 const up = view.up * std::cos(roll) + view.right * std::sin(roll);
+        view.right = view.right * std::cos(roll) - view.up * std::sin(roll);
+        view.up = up;
+    }
     return view;
 }
 

@@ -296,6 +296,23 @@ constexpr const char *kShaderDir = SOLYPENGINE_SHADER_DIR;
 // Shadow map resolution (square). 2048 over the default 800-unit area is
 // ~0.4 units per texel: crisp enough for characters, cheap enough to
 // render every frame.
+// An outline font (.ttf, .otf) with the accents of western languages, large
+// enough to be shown smaller; LoadFont has neither.
+Font load_font(std::string const& path)
+{
+    if (!IsFileExtension(path.c_str(), ".ttf;.otf"))
+        return LoadFont(path.c_str());
+    std::vector<int> characters;
+    for (int c = 32; c < 384; ++c)
+        characters.push_back(c);
+    for (int const c : { 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC })
+        characters.push_back(c);
+    Font font = LoadFontEx(path.c_str(), 64, characters.data(), static_cast<int>(characters.size()));
+    GenTextureMipmaps(&font.texture);
+    SetTextureFilter(font.texture, TEXTURE_FILTER_TRILINEAR);
+    return font;
+}
+
 constexpr int kShadowMapSize = 2048;
 // How far back along the light's direction the shadow camera sits from
 // the point it's centered on — must clear the tallest thing that should
@@ -330,7 +347,7 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
             }
             else if constexpr (std::is_same_v<T, assets::FontAsset>)
             {
-                _fonts.emplace(id, LoadFont(asset.get_path().c_str()));
+                _fonts.emplace(id, load_font(asset.get_path()));
             }
             else if constexpr (std::is_same_v<T, assets::SoundAsset>)
             {
@@ -647,7 +664,7 @@ ShaderLibrary::Program* RaylibRenderer::program_for(components3d::Material const
 }
 
 void RaylibRenderer::draw_primitive(Mesh const& mesh, Matrix const& transform, ::Color color,
-    ::Color checker_color, float tile_size, float specular, components3d::Material const* material) const
+    ::Color checker_color, float tile_size, float specular, components3d::Material const* material, components3d::Surface surface) const
 {
     if (!_meshes_loaded)
         return;
@@ -667,7 +684,7 @@ void RaylibRenderer::draw_primitive(Mesh const& mesh, Matrix const& transform, :
     if (program == nullptr)
         return;
     _mesh_material.shader = program->shader;
-    _library.prepare(*program, false, tile_size, checker_color, specular, material);
+    _library.prepare(*program, false, tile_size, checker_color, specular, material, surface);
     Texture2D const* texture = material_texture(material);
     if (texture == nullptr) {
         DrawMesh(mesh, _mesh_material, transform);
@@ -807,6 +824,7 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     }
     if (!_library.init(kShaderDir))
         TraceLog(LOG_WARNING, "SHADER: no lit shader could be compiled — drawing unlit");
+    _effects.init(_library);
 }
 
 void RaylibRenderer::set_scene(SceneUniforms const& scene) const
@@ -877,6 +895,7 @@ bool RaylibRenderer::begin_shadow_pass(Vector3 focus, Vector3 light_direction, f
     light_camera.position = Vector3Subtract(focus, Vector3Scale(direction, kShadowCameraDistance));
     // Any up vector not parallel to the light's direction.
     light_camera.up = std::abs(direction.y) > 0.99f ? Vector3{ 0.0f, 0.0f, 1.0f } : Vector3{ 0.0f, 1.0f, 0.0f };
+    _shadow_area = area;
     light_camera.fovy = area; // orthographic: the view's height, in world units
     light_camera.projection = CAMERA_ORTHOGRAPHIC;
 
@@ -905,6 +924,7 @@ void RaylibRenderer::end_shadow_pass(SceneUniforms& scene, int shadow_light) con
     scene.light_view_projection = _light_view_projection;
     scene.shadow_map = _shadow_target.depth.id;
     scene.shadow_texel = 1.0f / static_cast<float>(kShadowMapSize);
+    scene.shadow_world_texel = _shadow_area * scene.shadow_texel;
 }
 
 bool RaylibRenderer::begin_shadow_cutout() const
@@ -937,13 +957,13 @@ void RaylibRenderer::draw_sphere(Vector3 center, float radius, ::Color color, fl
 }
 
 void RaylibRenderer::draw_cube(Matrix const& transform, ::Color color, float specular,
-    components3d::Material const* material) const
+    components3d::Material const* material, components3d::Surface surface) const
 {
-    draw_primitive(_cube_mesh, transform, color, ::WHITE, 0.0f, specular, material);
+    draw_primitive(_cube_mesh, transform, color, ::WHITE, 0.0f, specular, material, surface);
 }
 
 bool RaylibRenderer::draw_instanced(Mesh const& mesh, Matrix const* transforms, int count, ::Color color,
-    float specular) const
+    float specular, components3d::Surface surface) const
 {
     if (!_meshes_loaded || !_library.ok())
         return false;
@@ -954,15 +974,16 @@ bool RaylibRenderer::draw_instanced(Mesh const& mesh, Matrix const* transforms, 
         return true;
     _mesh_material.maps[MATERIAL_MAP_DIFFUSE].color = color;
     _mesh_material.shader = program.shader;
-    _library.prepare(program, false, 0.0f, ::WHITE, specular, nullptr);
+    _library.prepare(program, false, 0.0f, ::WHITE, specular, nullptr, surface);
     _library.prepare_instanced(program, false);
     DrawMeshInstanced(mesh, _mesh_material, transforms, count);
     return true;
 }
 
-bool RaylibRenderer::draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular) const
+bool RaylibRenderer::draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular,
+    components3d::Surface surface) const
 {
-    return draw_instanced(_cube_mesh_instanced, transforms, count, color, specular);
+    return draw_instanced(_cube_mesh_instanced, transforms, count, color, specular, surface);
 }
 
 bool RaylibRenderer::draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular) const
@@ -971,9 +992,9 @@ bool RaylibRenderer::draw_spheres_instanced(Matrix const* transforms, int count,
 }
 
 void RaylibRenderer::draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
-    float specular, components3d::Material const* material) const
+    float specular, components3d::Material const* material, components3d::Surface surface) const
 {
-    draw_primitive(_plane_mesh, transform, color, checker_color, tile_size, specular, material);
+    draw_primitive(_plane_mesh, transform, color, checker_color, tile_size, specular, material, surface);
 }
 
 void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
@@ -1078,6 +1099,7 @@ void RaylibRenderer::close_window()
         rlUnloadFramebuffer(_shadow_target.id);
         _shadow_target = RenderTexture2D{};
     }
+    _effects.shutdown();
     _library.shutdown();
     CloseAudioDevice();
     CloseWindow();

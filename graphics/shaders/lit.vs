@@ -23,6 +23,7 @@ out vec3 fragPosition;
 out vec3 fragNormal;
 out vec2 fragTexCoord;
 out vec4 fragColor;
+out vec3 fragLocal; // in the model's own axes, at its size (surface.glsl)
 void main()
 {
     vec4 position = vec4(vertexPosition, 1.0);
@@ -38,6 +39,7 @@ void main()
     }
     fragPosition = vec3(matModel*position);
     fragNormal = vec3(matNormal*normal);
+    fragLocal = position.xyz*vec3(length(matModel[0].xyz), length(matModel[1].xyz), length(matModel[2].xyz));
     fragTexCoord = vertexTexCoord;
     fragColor = vertexColor;
     gl_Position = mvp*position;
