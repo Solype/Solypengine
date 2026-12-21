@@ -167,6 +167,16 @@ void play_at(Accessor& sys, Level const& level, renderer::AssetId sound, glm::ve
         .max_distance = reach, .occlusion = muffled ? 0.55f : 0.0f });
 }
 
+// A player, by an enemy or another player. The server's to say.
+template<typename Accessor>
+void wound(Accessor& sys, Level const& level, ecs::entity player, Health& health, float amount)
+{
+    health.left = std::max(health.left - amount, 0.0f);
+    health.hurt = 1.0f;
+    if (auto sounds = sys.template resource<audio::SoundQueue>(); sounds.is_valid() && player == level.player)
+        sounds->play(level.sounds.hurt, { .volume = 0.8f, .pitch = random_between(0.95f, 1.05f) });
+}
+
 inline void sparks(auto& spawner, glm::vec3 point, glm::vec3 normal)
 {
     for (int i = 0; i < 4; ++i)

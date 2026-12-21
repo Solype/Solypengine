@@ -310,22 +310,13 @@ float EnemySystem::walk(Accessor& sys, Level const& level, Target& target, ecs::
 void EnemySystem::shoot(Accessor& sys, ecs::Command& command, Level& level, glm::vec3 muzzle, Prey const& prey, glm::vec3 aimed)
 {
     glm::vec3 const feet = prey.feet;
-    Stance const& stance = prey.stance;
     glm::vec3 const direction = glm::normalize(
         glm::normalize(feet + aimed - muzzle) + random_in_cube(kSpread));
     play_at(sys, level, level.sounds.shot, muzzle, 0.9f, 5000.0f);
     flash(command, muzzle, 400.0f, 0.05f);
 
-    // Where it passes the player: their capsule, seen from the side.
-    float const flat = glm::length(glm::vec2(direction));
-    float const reach = glm::distance(glm::vec2(muzzle), glm::vec2(feet)) / std::max(flat, 0.01f);
-    glm::vec3 const passes = muzzle + direction * reach - feet;
-    // Leaning, its top is to the side.
-    float const height = body_height(stance);
-    glm::vec2 const middle = stance.leaned * glm::smoothstep(0.4f * height, 0.85f * height, passes.z);
-    bool const on_player = glm::length(glm::vec2(passes) - middle) < kPlayerRadius && passes.z > 0.0f && passes.z < height;
-
-    float length = on_player ? reach : kSight * 2.0f;
+    auto const on_player = pass_through(prey.stance, feet, muzzle, direction);
+    float length = on_player ? glm::distance(muzzle, feet + *on_player) : kSight * 2.0f;
     auto const wall = level.building.trace(muzzle, direction, length);
     if (wall)
         length = wall->distance;
@@ -348,10 +339,7 @@ void EnemySystem::shoot(Accessor& sys, ecs::Command& command, Level& level, glm:
             shown.normal = wall->normal;
         }
     } else if (on_player) {
-        prey.health.left = std::max(prey.health.left - kDamage, 0.0f);
-        prey.health.hurt = 1.0f;
-        if (auto sounds = sys.resource<audio::SoundQueue>(); sounds.is_valid() && prey.entity == level.player)
-            sounds->play(level.sounds.hurt, { .volume = 0.8f, .pitch = random_between(0.95f, 1.05f) });
+        wound(sys, level, prey.entity, prey.health, kDamage);
     }
     level.effects.push_back(shown);
 }

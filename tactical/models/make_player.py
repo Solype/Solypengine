@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Makes what the players look like, out of the files of poly.pizza (CREDITS.md):
+
+  rifle.glb   the rifle and its holographic sight, in one, the lens open and at
+              the origin
+  player.glb  swat.glb and more clips: Rifle, Rifle_Crouch (the upper body, both
+              hands on the rifle), Rifle_Walk, Rifle_Run, Crouch, Crouch_Walk
+              (the legs, under hips that don't swing the rifle)
+  arms.glb    the arms of Rifle, for one's own view, in the axes of the rifle
+
+usage: make_player.py SWAT.glb RIFLE.glb SIGHT.glb OUTDIR
+Needs numpy. No environment variable.
+example, from tactical/models: make_player.py swat.glb rifle_west.glb holographic.glb ."""
+import json
+import struct
+import sys
+
+import numpy as np
+
+SCALE = 0.98  # of the character, for one of the rifle (Level.hpp)
+# In the axes of the rifle: it points at -z, y up. In meters.
+GRIP = np.array([0.0, -0.075, 0.112])
+GUARD = np.array([0.0, -0.004, -0.125])
+# The middle of the sight's lens: the origin of rifle.glb and arms.glb.
+LENS = np.array([0.0, 0.079, 0.02])
+# The rifle in the character's axes: it points at +z.
+STANDING = np.array([-0.08, 1.47, 0.505])
+CROUCHED = np.array([-0.08, 1.31, 0.72])
+
+TYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def matrix_of(q):
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def quaternion_of(m):
+    k = np.array([[m[0, 0] - m[1, 1] - m[2, 2], 0, 0, 0],
+                  [m[0, 1] + m[1, 0], m[1, 1] - m[0, 0] - m[2, 2], 0, 0],
+                  [m[0, 2] + m[2, 0], m[1, 2] + m[2, 1], m[2, 2] - m[0, 0] - m[1, 1], 0],
+                  [m[2, 1] - m[1, 2], m[0, 2] - m[2, 0], m[1, 0] - m[0, 1], m[0, 0] + m[1, 1] + m[2, 2]]])
+    values, vectors = np.linalg.eigh(k)
+    return vectors[:, values.argmax()]
+
+
+def turn(axis, degrees):
+    a = np.radians(degrees) / 2
+    return matrix_of([*(np.array(axis, float) / np.linalg.norm(axis) * np.sin(a)), np.cos(a)])
+
+
+def unit(v):
+    return v / np.linalg.norm(v)
+
+
+def between(a, b):
+    """The shortest turn from a to b."""
+    a, b = unit(a), unit(b)
+    axis = np.cross(a, b)
+    s = np.linalg.norm(axis)
+    return np.eye(3) if s < 1e-9 else turn(axis, np.degrees(np.arctan2(s, a @ b)))
+
+
+class File:
+    def __init__(self, path):
+        data = open(path, "rb").read()
+        length = struct.unpack("<I", data[12:16])[0]
+        self.json = json.loads(data[20:20 + length])
+        self.data = bytearray(data[28 + length:])
+        self.nodes = self.json["nodes"]
+        self.parent = {c: i for i, n in enumerate(self.nodes) for c in n.get("children", [])}
+        self.named = {n.get("name"): i for i, n in enumerate(self.nodes)}
+
+    def read(self, index):
+        a = self.json["accessors"][index]
+        view = self.json["bufferViews"][a["bufferView"]]
+        kind = np.dtype(TYPES[a["componentType"]])
+        width = WIDTHS[a["type"]]
+        start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+        stride = view.get("byteStride", kind.itemsize * width)
+        rows = np.lib.stride_tricks.as_strided(np.frombuffer(self.data, np.uint8, offset=start),
+                                               (a["count"], kind.itemsize * width), (stride, 1))
+        return np.ascontiguousarray(rows).view(kind).reshape(a["count"], width).copy()
+
+    def add(self, values, kind, target=None):
+        values = np.asarray(values)
+        self.data += b"\0" * (-len(self.data) % 4)
+        view = {"buffer": 0, "byteOffset": len(self.data), "byteLength": values.nbytes}
+        if target:
+            view["target"] = target
+        self.data += values.tobytes()
+        self.json["bufferViews"].append(view)
+        code = next(c for c, t in TYPES.items() if np.dtype(t) == values.dtype)
+        a = {"bufferView": len(self.json["bufferViews"]) - 1, "componentType": code, "count": len(values), "type": kind}
+        if values.dtype == np.float32:
+            flat = values.reshape(len(values), -1)
+            a["min"], a["max"] = flat.min(0).tolist(), flat.max(0).tolist()
+        self.json["accessors"].append(a)
+        return len(self.json["accessors"]) - 1
+
+    def save(self, path):
+        self.data += b"\0" * (-len(self.data) % 4)
+        self.json["buffers"] = [{"byteLength": len(self.data)}]
+        text = json.dumps(self.json, separators=(",", ":")).encode()
+        text += b" " * (-len(text) % 4)
+        with open(path, "wb") as out:
+            out.write(b"glTF" + struct.pack("<II", 2, 28 + len(text) + len(self.data)) + struct.pack("<I", len(text))
+                      + b"JSON" + text + struct.pack("<I", len(self.data)) + b"BIN\0" + self.data)
+
+
+class Pose:
+    """The nodes at a moment of a clip, turned and moved in the model's axes."""
+
+    def __init__(self, file, clip=None, time=0.0):
+        self.file = file
+        self.local = [[np.array(n.get("translation", [0, 0, 0]), float), np.array(n.get("rotation", [0, 0, 0, 1]), float),
+                       np.array(n.get("scale", [1, 1, 1]), float)] for n in file.nodes]
+        for channel, times, values in curves(file, clip) if clip else ():
+            k = int(np.clip(np.searchsorted(times, time) - 1, 0, len(times) - 1))
+            n = min(k + 1, len(times) - 1)
+            f = 0 if n == k else np.clip((time - times[k]) / (times[n] - times[k]), 0, 1)
+            a, b = values[k].astype(float), values[n].astype(float)
+            part = ("translation", "rotation", "scale").index(channel["path"])
+            if part == 1 and a @ b < 0:
+                b = -b
+            v = a + (b - a) * f
+            self.local[channel["node"]][part] = unit(v) if part == 1 else v
+
+    def world(self, node):
+        if isinstance(node, str):
+            node = self.file.named[node]
+        t, r, s = self.local[node]
+        m = np.eye(4)
+        m[:3, :3] = matrix_of(r) * s
+        m[:3, 3] = t
+        return self.world(self.file.parent[node]) @ m if node in self.file.parent else m
+
+    def place(self, bone):
+        return self.world(bone)[:3, 3]
+
+    def axes(self, bone):
+        m = self.world(bone)[:3, :3]
+        return m / np.linalg.norm(m, axis=0)
+
+    def set_axes(self, bone, axes):
+        node = self.file.named[bone]
+        self.local[node][1] = quaternion_of(self.axes(self.file.parent[node]).T @ axes)
+
+    def turn(self, bone, by):
+        self.set_axes(bone, by @ self.axes(bone))
+
+    def move(self, bone, to):
+        node = self.file.named[bone]
+        self.local[node][0] = (np.linalg.inv(self.world(self.file.parent[node])) @ np.append(to, 1))[:3]
+
+    def reach(self, upper, lower, end, to, toward, length=None):
+        """Bends a limb so that `end` is there, its elbow or knee `toward`."""
+        a, b, c = self.place(upper), self.place(lower), self.place(end)
+        first = np.linalg.norm(b - a)
+        second = length or np.linalg.norm(c - b)
+        way = to - a
+        away = np.linalg.norm(way)
+        if away > (first + second) * 0.999:
+            print(f"  {end}: {(away - first - second) * 100:.1f} cm too far")
+            away = (first + second) * 0.999
+        along = (first ** 2 - second ** 2 + away ** 2) / (2 * away)
+        aside = unit(toward - unit(way) * (toward @ unit(way)))
+        joint = a + unit(way) * along + aside * np.sqrt(max(first ** 2 - along ** 2, 0))
+        self.turn(upper, between(b - a, joint - a))
+        b = self.place(lower)
+        # The bone points at its end, also when that isn't its child (a foot).
+        self.turn(lower, between(self.axes(lower)[:, 1], a + unit(way) * away - b))
+
+
+def curves(file, clip):
+    animation = next(a for a in file.json["animations"] if a["name"] == "CharacterArmature|" + clip)
+    for c in animation["channels"]:
+        s = animation["samplers"][c["sampler"]]
+        yield c["target"], file.read(s["input"])[:, 0], file.read(s["output"])
+
+
+def skinned(file, pose):
+    """Of each primitive: vertices, normals, triangles, material, and the bone each vertex follows."""
+    for i, node in enumerate(file.nodes):
+        if "mesh" not in node:
+            continue
+        for p in file.json["meshes"][node["mesh"]]["primitives"]:
+            v = file.read(p["attributes"]["POSITION"]).astype(float)
+            n = file.read(p["attributes"]["NORMAL"]).astype(float)
+            if "skin" in node:
+                skin = file.json["skins"][node["skin"]]
+                binds = file.read(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+                moves = np.stack([pose.world(j) @ b for j, b in zip(skin["joints"], binds)])
+                joints = file.read(p["attributes"]["JOINTS_0"]).astype(int)
+                weights = file.read(p["attributes"]["WEIGHTS_0"]).astype(float)
+                m = np.einsum("vk,vkab->vab", weights / weights.sum(1, keepdims=True), moves[joints])
+                follows = np.array(skin["joints"])[joints[np.arange(len(v)), weights.argmax(1)]]
+                follows = np.array([file.nodes[f]["name"] for f in follows])
+            else:
+                m = np.repeat(pose.world(i)[None], len(v), 0)
+                follows = np.array([""] * len(v))
+            v = np.einsum("vab,vb->va", m, np.c_[v, np.ones(len(v))])[:, :3]
+            n = np.einsum("vab,vb->va", m[:, :3, :3], n)
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+            yield v, n, file.read(p["indices"]).reshape(-1, 3).astype(int), file.json["materials"][p["material"]], follows
+
+
+def save_still(path, parts):
+    """`parts`: vertices, normals, triangles, material name, color."""
+    out = File.__new__(File)
+    out.data = bytearray()
+    out.json = {"asset": {"version": "2.0", "generator": "make_player.py"}, "scene": 0, "scenes": [{"nodes": [0]}],
+                "nodes": [{"mesh": 0, "name": "Model"}], "meshes": [{"primitives": []}], "materials": [], "bufferViews": [], "accessors": []}
+    by_color = {}
+    for v, n, triangles, name, color in parts:
+        by_color.setdefault((name, tuple(color)), []).append((v, n, triangles))
+    for (name, color), pieces in by_color.items():
+        start = np.cumsum([0] + [len(v) for v, _, _ in pieces])
+        used, triangles = np.unique(np.concatenate([t + s for (_, _, t), s in zip(pieces, start)]), return_inverse=True)
+        v = np.concatenate([p[0] for p in pieces])[used].astype(np.float32)
+        n = np.concatenate([p[1] for p in pieces])[used].astype(np.float32)
+        out.json["meshes"][0]["primitives"].append({
+            "attributes": {"POSITION": out.add(v, "VEC3", 34962), "NORMAL": out.add(n, "VEC3", 34962)},
+            "indices": out.add(triangles.reshape(-1, 1).astype(np.uint16), "SCALAR", 34963), "material": len(out.json["materials"])})
+        out.json["materials"].append({"name": name, "pbrMetallicRoughness": {"baseColorFactor": list(color), "metallicFactor": 0.0, "roughnessFactor": 0.6}})
+    out.save(path)
+
+
+# Lighter than they are: all black once in the game.
+COLORS = {
+    "M_PCL_Flat_Black_Lighter": (0.13, 0.135, 0.145, 1), "M_PCL_Flat_Black": (0.075, 0.078, 0.085, 1),
+    "M_PCL_Flat_Grey_Darker": (0.24, 0.215, 0.17, 1), "M_PCL_Flat_Grey_Dark": (0.3, 0.3, 0.31, 1),
+    "Swat": (0.17, 0.205, 0.27, 1), "Swat_Black": (0.085, 0.088, 0.095, 1),
+}
+
+
+def make_rifle(rifle, sight, path):
+    parts = []
+    pose = Pose(rifle)
+    for v, n, triangles, material, follows in skinned(rifle, pose):
+        # The sight takes the place of the others.
+        kept = ~np.isin(follows, ["Rear Sights", "Front Sights"])[triangles].any(1)
+        name = material["name"]
+        parts.append((v - LENS, n, triangles[kept], name, COLORS.get(name, material["pbrMetallicRoughness"]["baseColorFactor"])))
+    on_rail = pose.place("Attach_Scope")
+    for v, n, triangles, material, _ in skinned(sight, Pose(sight)):
+        name = material["name"]
+        # Nor its own marks, in blue: the game draws them (Reticle).
+        if name not in ("M_PCL_Flat_Glass", "M_PCL_Flat_Blue.Cerulean"):
+            parts.append((v + on_rail - LENS, n, triangles, name, COLORS.get(name, material["pbrMetallicRoughness"]["baseColorFactor"])))
+    save_still(path, parts)
+
+
+FLIP = np.diag([-1.0, 1.0, -1.0])  # the rifle's axes in the character's
+
+
+def on_rifle(origin, point):
+    return origin + FLIP @ point / SCALE
+
+
+def hold(file, crouched):
+    """Both hands on the rifle, the left shoulder ahead."""
+    pose = Pose(file, "Idle_Gun_Pointing")
+    hand = pose.axes("Wrist.R")  # around a grip
+    head = pose.axes("Head")
+    origin = CROUCHED if crouched else STANDING
+    for bone, yaw, bend in ("Abdomen", -12, 22), ("Torso", -12, 14), ("Chest", -11, 4):
+        pose.turn(bone, turn([0, 1, 0], yaw))
+        if crouched:
+            pose.turn(bone, turn([1, 0, 0], bend))
+    pose.set_axes("Head", turn([0, 0, 1], 6) @ turn([1, 0, 0], 6) @ head)
+    pose.turn("Shoulder.L", turn([0, 1, 0], -18))
+
+    pose.reach("UpperArm.R", "LowerArm.R", "Wrist.R", on_rifle(origin, GRIP) + np.array([-0.012, 0.012, -0.072]), np.array([-0.75, -0.9, -0.2]))
+    pose.set_axes("Wrist.R", turn([1, 0, 0], 12) @ hand)
+    # The left one is the right one in a mirror: its fingers closed the same, its palm up.
+    mirror = np.diag([-1.0, 1.0, 1.0])
+    for finger in "Index", "Middle", "Ring", "Pinky", "Thumb":
+        for k in "1234":
+            right, left = file.named.get(finger + k + ".R"), file.named.get(finger + k + ".L")
+            if right is not None and left is not None:
+                x, y, z, w = pose.local[right][1]
+                pose.local[left][1] = np.array([x, -y, -z, w])
+    palm = mirror @ (hand.T @ np.array([1.0, 0.0, 0.0]))
+    fingers = unit(np.array([-0.45, 0.12, 0.88]))
+    up = unit(np.array([-0.25, 1.0, 0.0]))
+    pose.reach("UpperArm.L", "LowerArm.L", "Wrist.L", on_rifle(origin, GUARD) + np.array([0.035, -0.05, -0.055]), np.array([0.55, -1.0, 0.0]))
+    axes = between(pose.axes("Wrist.L")[:, 1], fingers) @ pose.axes("Wrist.L")
+    now = axes @ palm
+    wanted = unit(up - fingers * (up @ fingers))
+    now = unit(now - fingers * (now @ fingers))
+    angle = np.degrees(np.arctan2(np.cross(now, wanted) @ fingers, now @ wanted))
+    pose.set_axes("Wrist.L", turn(fingers, angle) @ axes)
+    return pose
+
+
+def steady(file, clip, time):
+    """The clip, its hips turned as when it stands: they only carry the back."""
+    pose = Pose(file, clip, time)
+    pose.set_axes("Hips", Pose(file, "Idle_Gun").axes("Hips"))
+    return pose
+
+
+def crouch(file, clip, time):
+    """The clip's feet, the hips low and back, the knees ahead."""
+    pose = steady(file, clip, time)
+    feet = {side: pose.place("Foot" + side) for side in (".L", ".R")}
+    lengths = {side: np.linalg.norm(feet[side] - pose.place("LowerLeg" + side)) for side in feet}
+    if clip == "Idle_Gun":
+        # One foot ahead.
+        feet[".L"] = feet[".L"] + np.array([0.02, 0.0, 0.22])
+        feet[".R"] = feet[".R"] + np.array([-0.02, 0.0, -0.2])
+    else:
+        middle = np.array([0.0, 0.0, 0.05])
+        feet = {s: middle + (f - middle) * np.array([1.1, 1.0, 0.7]) for s, f in feet.items()}
+    for side, foot in feet.items():
+        delta = foot - pose.place("Foot" + side)
+        pose.move("Foot" + side, foot)
+        if "PT" + side in file.named:
+            pose.move("PT" + side, pose.place("PT" + side) + delta)
+    pose.move("Body", pose.place("Body") * np.array([1.0, 1.0, 1.0]) + np.array([0.0, -0.4, -0.12]))
+    for side, x in (".L", 0.35), (".R", -0.35):
+        pose.reach("UpperLeg" + side, "LowerLeg" + side, "Foot" + side, feet[side], np.array([x, 0.3, 1.0]), lengths[side])
+    return pose
+
+
+def add_clip(file, name, times, poses, bones):
+    samplers, channels = [], []
+    keys = file.add(np.array(times, np.float32).reshape(-1, 1), "SCALAR")
+    for bone in bones:
+        node = file.named[bone]
+        for part, path, kind in (0, "translation", "VEC3"), (1, "rotation", "VEC4"), (2, "scale", "VEC3"):
+            values = np.array([p.local[node][part] for p in poses], np.float32)
+            if part == 1:
+                for k in range(1, len(values)):
+                    if values[k] @ values[k - 1] < 0:
+                        values[k] = -values[k]
+            channels.append({"sampler": len(samplers), "target": {"node": node, "path": path}})
+            samplers.append({"input": keys, "output": file.add(values, kind), "interpolation": "LINEAR"})
+    file.json["animations"].append({"name": "CharacterArmature|" + name, "samplers": samplers, "channels": channels})
+
+
+def main():
+    if len(sys.argv) != 5 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        sys.exit(0 if sys.argv[1:2] in (["-h"], ["--help"]) else 2)
+    swat, rifle, sight, out = File(sys.argv[1]), File(sys.argv[2]), File(sys.argv[3]), sys.argv[4]
+    make_rifle(rifle, sight, out + "/rifle.glb")
+    for material in swat.json["materials"]:
+        if material["name"] in COLORS:
+            material["pbrMetallicRoughness"]["baseColorFactor"] = list(COLORS[material["name"]])
+
+    joints = [swat.nodes[j]["name"] for j in swat.json["skins"][0]["joints"]]
+    standing, low = hold(swat, False), hold(swat, True)
+    kept = ("UpperArm", "LowerArm", "Wrist", "Index", "Middle", "Ring", "Pinky", "Thumb")
+    arms = []
+    for v, n, triangles, material, follows in skinned(swat, standing):
+        mine = np.char.startswith(follows[:, None].astype(str), kept)[triangles.reshape(-1)].any(1).reshape(-1, 3).all(1)
+        color = material["pbrMetallicRoughness"]["baseColorFactor"]
+        arms.append(((v - STANDING) @ FLIP * SCALE - LENS, n @ FLIP, triangles[mine], material["name"], color))
+    save_still(out + "/arms.glb", [a for a in arms if len(a[2])])
+
+    walk = np.linspace(0, max(t[-1] for _, t, _ in curves(swat, "Walk")), 25)
+    run = np.linspace(0, max(t[-1] for _, t, _ in curves(swat, "Run")), 20)
+    new = [("Rifle", [0.0, 1.0], [standing] * 2), ("Rifle_Crouch", [0.0, 1.0], [low] * 2),
+           ("Rifle_Walk", walk, [steady(swat, "Walk", t) for t in walk]), ("Rifle_Run", run, [steady(swat, "Run", t) for t in run]),
+           ("Crouch", [0.0, 1.0], [crouch(swat, "Idle_Gun", 0.0)] * 2), ("Crouch_Walk", walk, [crouch(swat, "Walk", t) for t in walk])]
+    for name, times, poses in new:
+        add_clip(swat, name, times, poses, joints)
+    swat.save(out + "/player.glb")
+
+    # kRifleInHands and kRifleInHandsTurn, AppearanceSystem.cpp: y and z
+    # exchanged, which also turns the other way.
+    for name, pose, origin in ("Rifle", standing, STANDING), ("Rifle_Crouch", low, CROUCHED):
+        wrist = pose.axes("Wrist.R")
+        x, y, z = wrist.T @ (origin + FLIP @ LENS / SCALE - pose.place("Wrist.R")) * SCALE * 100
+        a, b, c, w = quaternion_of(wrist.T @ FLIP)
+        print(f"{name}: from Wrist.R {x:.2f}, {z:.2f}, {y:.2f}, turned (wxyz) {w:.4f}, {-a:.4f}, {-c:.4f}, {-b:.4f}")
+
+
+main()

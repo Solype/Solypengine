@@ -335,7 +335,13 @@ void test_keys(Game& g)
     float const usual = speed(kForward), slow = speed(kForward | kWalk), sprint = speed(kForward | kSprint);
     CHECK(slow < usual * 0.7f && sprint > usual * 1.3f, "%.0f slowly, %.0f, %.0f at most", static_cast<double>(slow), static_cast<double>(usual), static_cast<double>(sprint));
     CHECK(speed(kForward | kWalk | kSprint) == sprint, "the slow walk stops the sprint");
-    CHECK(speed(kBack | kSprint) == usual && speed(kForward | kSprint | kLeanLeft) == slow && speed(kForward | kSprint | kAim) == slow, "it sprints when it can't");
+    CHECK(speed(kBack | kSprint) == usual && speed(kForward | kSprint | kLeanLeft) == slow, "it sprints when it can't");
+    // Aiming: the same whatever else, and from its first moments.
+    float const aiming = speed(kForward | kAim);
+    CHECK(aiming > 0.0f && aiming < slow, "%.0f aiming", static_cast<double>(aiming));
+    for (std::uint32_t const others : { kSprint, kWalk, kCrouch, kLeanLeft, kCrouch | kLeanRight, kSprint | kCrouch })
+        CHECK(std::abs(speed(kForward | kAim | others) - aiming) < 0.5f, "another speed aiming with %u", others);
+    CHECK(std::abs(speed(kForward | kAim, 6) - aiming) < 0.5f && std::abs(speed(kLeft | kAim) - aiming) < 0.5f, "its speed changes as it aims");
     CHECK(speed(kForward | kSprint | kCrouch) < slow, "it sprints crouched");
 
     // The keys, through the engine: AZERTY's A is Q here.
@@ -391,6 +397,83 @@ void test_targets(Game& g)
     float const sitting = g.middle(g.hitbox_of(targets[2], BodyPart::Head)).z;
     CHECK(sitting < standing - 5.0f, "its head goes from %.0f to %.0f", static_cast<double>(standing), static_cast<double>(sitting));
     CHECK(g.level().shots == g.level().shots_hit && g.level().shots == 5, "%d hits of %d", g.level().shots_hit, g.level().shots);
+}
+
+// Another player: what they look like, and that they get hurt.
+void test_friends(Game& g)
+{
+    glm::vec3 const me(0.0f, 900.0f, 0.0f);
+    glm::vec3 const there = me + glm::vec3(0.0f, 100.0f, 0.0f);
+    ecs::Transform transform;
+    transform.set_local_position(there);
+    ecs::entity const mate = g.reg.create_entity(std::move(transform), Soldier{}, Stance{}, Health{});
+    SoldierState& state = g.reg.get_components<Soldier>()[mate]->state;
+    // Whatever they do, their rifle points where they look.
+    struct { float yaw, pitch, crouch, lean; } const poses[] = { { 0.5f, 0.0f, 0.0f, 0.0f }, { 2.0f, -40.0f, 0.0f, 0.0f }, { -1.0f, 30.0f, 1.0f, 0.0f }, { 3.0f, 20.0f, 0.0f, 1.0f }, { 3.0f, -20.0f, 1.0f, -1.0f } };
+    for (auto const& pose : poses) {
+        state.yaw = pose.yaw;
+        state.pitch = pose.pitch;
+        state.crouch = pose.crouch;
+        state.lean = pose.lean;
+        for (std::uint8_t const pace : { 0, 1, 2 }) {
+            state.pace = pace;
+            g.frame(40);
+            std::vector<std::size_t> held;
+            for (std::size_t const id : g.reg.get_components<HeldWeapon>().used_indices())
+                if (g.reg.get_components<SoldierBody>()[g.reg.get_components<HeldWeapon>()[id]->by])
+                    held.push_back(id);
+            CHECK(g.count<SoldierBody>() == 1 && held.size() == 1, "%zu bodies, %zu rifles", g.count<SoldierBody>(), held.size());
+            if (held.size() != 1)
+                return;
+            glm::mat4 const& rifle = g.reg.get_components<ecs::GlobalTransform>()[held.front()]->matrix;
+            float const up = -glm::radians(pose.pitch);
+            glm::vec3 const look(std::cos(pose.yaw) * std::cos(up), std::sin(pose.yaw) * std::cos(up), std::sin(up));
+            float const off = glm::degrees(std::acos(std::min(glm::dot(glm::normalize(glm::vec3(rifle * glm::vec4(0.0f, -1.0f, 0.0f, 0.0f))), look), 1.0f)));
+            float const high = rifle[3].z;
+            CHECK(off < 4.0f && high > (pose.crouch > 0.0f ? 60.0f : 110.0f) && high < 190.0f, "%.1f degrees off, %.0f high, at pitch %.0f, crouch %.0f, lean %.0f, pace %d",
+                static_cast<double>(off), static_cast<double>(high), static_cast<double>(pose.pitch), static_cast<double>(pose.crouch), static_cast<double>(pose.lean), pace);
+        }
+    }
+
+    Health& health = *g.reg.get_components<Health>()[mate];
+    Stance& stance = *g.reg.get_components<Stance>()[mate];
+    auto const shoot = [&](glm::vec3 point) {
+        g.player<ecs::Transform>().teleport(me - glm::vec3(0.0f, 200.0f, 0.0f));
+        g.player<physics::RigidBody3D>().linear_velocity = {};
+        g.player<Weapon>().aim = 1.0f;
+        g.player<Weapon>().cooldown = 0.0f;
+        g.player<Weapon>().swing = 0.0f;
+        g.look_at(there + point);
+        float const before = health.left;
+        g.hold(controls::kFire | controls::kAim, 1);
+        return before - health.left;
+    };
+    CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
+    CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
+    CHECK(shoot({ 0.0f, 0.0f, 40.0f }) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
+    CHECK(shoot({ 60.0f, 0.0f, 120.0f }) == 0.0f && shoot({ 24.0f, 0.0f, 170.0f }) == 0.0f, "hurt by a bullet beside");
+    stance.crouch = 1.0f;
+    CHECK(shoot({ 0.0f, 0.0f, 150.0f }) == 0.0f, "hurt by a bullet over the head");
+    stance.crouch = 0.0f;
+    // The blow, close.
+    health.left = 100.0f;
+    g.player<ecs::Transform>().teleport(me);
+    g.look_at(there + glm::vec3(0.0f, 0.0f, 120.0f));
+    g.hold(controls::kMelee, 1);
+    CHECK(health.left == 50.0f, "at %.0f after a blow", static_cast<double>(health.left));
+    CHECK(shoot({ 0.0f, 0.0f, 165.0f }) == 50.0f && health.left == 0.0f, "at %.0f, hit in the head", static_cast<double>(health.left));
+    CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 0.0f && g.player<Health>().left == 100.0f, "a bullet still stops on the body");
+
+    // A charge, not on whoever placed it.
+    health.left = 100.0f;
+    glm::vec3 const wall = me + glm::vec3(0.0f, 0.0f, 100.0f);
+    glm::ivec3 const block(glm::floor((wall - block_corner(glm::ivec3(0))) / kBlock));
+    ecs::Transform charge;
+    charge.set_local_position(wall);
+    g.player<ecs::Transform>().teleport(me - glm::vec3(0.0f, 100.0f, 0.0f));
+    g.reg.create_entity(std::move(charge), Charge{ .left = 0.01f, .block = block, .normal = { 0.0f, 1.0f, 0.0f }, .by = g.level().player });
+    g.frame(2);
+    CHECK(health.left == 0.0f && g.player<Health>().left == 100.0f, "the blast leaves the other at %.0f", static_cast<double>(health.left));
 }
 
 // A soft wall, seen from the middle of a cell: where to stand, where to look.
@@ -1000,7 +1083,7 @@ void test_net(Libraries const& libraries)
             looks.insert(g.target(target).look);
         }
         CHECK(moved >= 2 && looks.size() == 3, "%d moved, %zu looks", moved, looks.size());
-        CHECK(g.count<Soldier>() == 2 && g.count<SoldierBody>() == 2, "%zu players, %zu shown", g.count<Soldier>(), g.count<SoldierBody>());
+        CHECK(g.count<Soldier>() == 2 && g.count<SoldierBody>() == 1, "%zu players, %zu shown", g.count<Soldier>(), g.count<SoldierBody>());
         // The building again, whole, and everybody back outside.
         play(g, 3.2, [](int) {});
         CHECK(g.level().round == 2 && g.level().seed == 7, "round %u, seed %u", g.level().round, g.level().seed);
@@ -1026,7 +1109,7 @@ void test_host(Libraries const& libraries)
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
         Game g(libraries.game, libraries.systems, libraries.plugins, { "--connect=127.0.0.1:" + port });
         play(g, 1.2, [](int) {});
-        CHECK(g.count<Soldier>() == 2 && g.count<SoldierBody>() == 2, "%zu players, %zu shown", g.count<Soldier>(), g.count<SoldierBody>());
+        CHECK(g.count<Soldier>() == 2 && g.count<SoldierBody>() == 1, "%zu players, %zu shown", g.count<Soldier>(), g.count<SoldierBody>());
         g.input().buttons = controls::kRight;
         play(g, 1.0, [](int) {});
         g.input().buttons = controls::kLeanLeft | controls::kCrouch;
@@ -1058,7 +1141,7 @@ void test_host(Libraries const& libraries)
             SoldierState const& state = g.reg.get_components<Soldier>()[id]->state;
             leaned = std::min(leaned, state.lean);
             ran = ran || state.pace == 2;
-            shown = shown || g.count<SoldierBody>() == 2;
+            shown = shown || g.count<SoldierBody>() == 1;
         }
     });
     CHECK(went > 200.0f && ran && leaned < -0.9f && shown, "went %.0f, leaned %.1f, shown %d", static_cast<double>(went), static_cast<double>(leaned), shown);
@@ -1177,7 +1260,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s <test> <game library> <directory of its systems, or \"\"> <plugin library>...\n"
-            "Plays the tactical game a little, without a window. <test>: start, keys, targets, walls, windows, enemies, stealth, moves, flow, net, host, lag or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
+            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, flow, net, host, lag or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
         return 0;
     }
     if (argc < 5) {
@@ -1202,7 +1285,7 @@ int main(int argc, char **argv)
         test_host({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s host\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
-    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "flow", test_flow } }) {
+    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "friends", test_friends }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "flow", test_flow } }) {
         if (std::strcmp(argv[1], "all") && std::strcmp(argv[1], test.name))
             continue;
         int const before = g_failures;

@@ -33,4 +33,7 @@ void ViewSystem::execute(float dt, Accessor sys, ecs::Command&)
             rect.color = renderer::Color(0.7f, 0.0f, 0.0f, health->left <= 0.0f ? 0.45f : health->hurt * 0.35f);
     for (auto [entity, crosshair, box] : sys.query<tactical::Crosshair, ui::Box>())
         box.visible = weapon->aim < 0.5f && !level->paused;
+    // Only while the sight is in front of the eye.
+    for (auto [entity, reticle, box] : sys.query<tactical::Reticle, ui::Box>())
+        box.visible = weapon->aim > 0.95f && weapon->tucked < 0.05f && weapon->swing <= 0.0f && !level->paused;
 }

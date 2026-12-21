@@ -12,6 +12,7 @@
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include "ui/Components.hpp"
+#include <cmath>
 #include <string>
 
 // The beginning of a tactical FPS, solo: a building made from a seed, robots
@@ -35,14 +36,14 @@ ecs::entity add_child(ecs::registry& reg, ecs::entity parent, glm::vec3 position
 // Forward is -y.
 void add_weapon(ecs::registry& reg, tactical::Level const& level, ecs::entity view)
 {
-    ecs::entity const weapon = add_child(reg, view, { 12.0f, -42.0f, -13.0f });
+    ecs::entity const weapon = add_child(reg, view, {});
     reg.emplace_component<tactical::WeaponModel>(weapon);
     reg.emplace_component<components3d::MeshRenderer>(weapon, tactical::rifle_mesh(level));
     reg.emplace_component<components3d::NotOccluding>(weapon);
-    // On the front sight, to find it over the dark.
-    ecs::entity const dot = add_child(reg, weapon, { 0.0f, -29.5f, 1.2f });
-    reg.emplace_component<components3d::Cuboid>(dot, glm::vec3(0.5f, 0.8f, 0.5f), Color::from_rgba8(255, 120, 60), 0.0f);
-    reg.emplace_component<components3d::NotOccluding>(dot);
+    ecs::entity const arms = add_child(reg, weapon, {});
+    auto& mesh = reg.emplace_component<components3d::MeshRenderer>(arms, tactical::rifle_mesh(level));
+    mesh.model = level.arms;
+    reg.emplace_component<components3d::NotOccluding>(arms);
 }
 
 void add_label(ecs::registry& reg, renderer::AssetId font, glm::vec2 anchor, glm::vec2 offset, float size, std::string const& text)
@@ -74,21 +75,38 @@ void add_hurt_overlay(ecs::registry& reg)
     reg.emplace_component<tactical::HurtOverlay>(entity);
 }
 
+// From the middle of the screen.
+ecs::entity add_bar(ecs::registry& reg, glm::vec2 offset, glm::vec2 size, Color color)
+{
+    ecs::entity const entity = reg.create_entity();
+    reg.emplace_component<ecs::GlobalTransform>(entity);
+    reg.emplace_component<ecs::Transform>(entity);
+    ui::Box box;
+    box.anchor = box.pivot = { 0.5f, 0.5f };
+    box.offset = offset;
+    box.width = box.height = ui::Box::Size::Pixels;
+    box.size = size;
+    reg.emplace_component<ui::Box>(entity, box);
+    reg.emplace_component<components2d::Rect>(entity, size, color);
+    return entity;
+}
+
 void add_crosshair(ecs::registry& reg)
 {
-    for (glm::vec4 const& bar : { glm::vec4{ -10, 0, 8, 2 }, glm::vec4{ 10, 0, 8, 2 }, glm::vec4{ 0, -10, 2, 8 }, glm::vec4{ 0, 10, 2, 8 } }) {
-        ecs::entity const entity = reg.create_entity();
-        reg.emplace_component<ecs::GlobalTransform>(entity);
-        reg.emplace_component<ecs::Transform>(entity);
-        ui::Box box;
-        box.anchor = box.pivot = { 0.5f, 0.5f };
-        box.offset = { bar.x, bar.y };
-        box.width = box.height = ui::Box::Size::Pixels;
-        box.size = { bar.z, bar.w };
-        reg.emplace_component<ui::Box>(entity, box);
-        reg.emplace_component<components2d::Rect>(entity, glm::vec2{ bar.z, bar.w }, Color::White);
-        reg.emplace_component<tactical::Crosshair>(entity);
+    for (glm::vec4 const& bar : { glm::vec4{ -10, 0, 8, 2 }, glm::vec4{ 10, 0, 8, 2 }, glm::vec4{ 0, -10, 2, 8 }, glm::vec4{ 0, 10, 2, 8 } })
+        reg.emplace_component<tactical::Crosshair>(add_bar(reg, { bar.x, bar.y }, { bar.z, bar.w }, Color::White));
+
+    // The sight's: a dot, a ring around it, four marks.
+    Color const red = Color::from_rgba8(255, 50, 36);
+    constexpr float kRing = 22.0f;
+    constexpr int kSteps = 48;
+    reg.emplace_component<tactical::Reticle>(add_bar(reg, {}, glm::vec2(4.0f), red));
+    for (int i = 0; i < kSteps; ++i) {
+        float const angle = glm::radians(360.0f) * static_cast<float>(i) / static_cast<float>(kSteps);
+        reg.emplace_component<tactical::Reticle>(add_bar(reg, glm::vec2(std::cos(angle), std::sin(angle)) * kRing, glm::vec2(2.0f), red));
     }
+    for (glm::vec2 const side : { glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1) })
+        reg.emplace_component<tactical::Reticle>(add_bar(reg, side * (kRing + 4.0f), glm::abs(side) * 6.0f + 2.0f, red));
 }
 
 }
@@ -125,15 +143,17 @@ void TacticalGame::on_init(ecs::registry& reg)
         environment->vignette = 0.35f;
     }
     if (auto store = reg.resource<assets::AssetStore>(); store.is_valid()) {
-        level.robot = store->register_asset<assets::ModelAsset>(tactical::robot::kModelPath);
+        level.soldier = store->register_asset<assets::ModelAsset>(tactical::player::kModelPath);
+        level.rifle = store->register_asset<assets::ModelAsset>(tactical::player::kRiflePath);
+        level.arms = store->register_asset<assets::ModelAsset>(tactical::player::kArmsPath);
         // Read now: at the first tick, it would freeze the game.
         auto models = reg.resource<anim::Models>();
+        models->load(tactical::player::kModelPath);
         for (std::size_t i = 0; i < level.enemies.size(); ++i) {
             level.enemies[i] = store->register_asset<assets::ModelAsset>(tactical::enemy::kModelPaths[i]);
             models->load(tactical::enemy::kModelPaths[i]);
         }
         level.enemy_weapon = store->register_asset<assets::ModelAsset>(tactical::enemy::kWeaponPath);
-        level.rifle = store->register_asset<assets::ModelAsset>("./games/tactical/assault_rifle.glb");
         auto const sound = [&store](char const *name) {
             return store->register_asset<assets::SoundAsset>(std::string("./games/tactical/") + name + ".wav");
         };

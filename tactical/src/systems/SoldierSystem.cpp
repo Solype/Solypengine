@@ -31,6 +31,8 @@ constexpr float kCrouchSpeed = 160.0f;
 constexpr float kSlowSpeed = 190.0f;
 constexpr float kSpeed = 330.0f;
 constexpr float kSprintSpeed = 480.0f;
+// Aiming, always: crouched, leaning or as the sight comes up.
+constexpr float kAimSpeed = 160.0f;
 
 struct Climb {
     glm::vec3 to;
@@ -197,10 +199,9 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
         wanted = {};
     if (glm::length(wanted) > 0.0f) {
         // Forward only; over the slow walk, which comes back after.
-        bool const busy = weapon.aim > 0.5f || asked != 0.0f;
-        bool const sprint = !busy && input.held(controls::kSprint) && glm::dot(wanted, forward) > 0.5f;
-        bool const slow = busy || input.held(controls::kWalk);
-        wanted = glm::normalize(wanted) * (low ? kCrouchSpeed : sprint ? kSprintSpeed : slow ? kSlowSpeed : kSpeed);
+        bool const sprint = asked == 0.0f && input.held(controls::kSprint) && glm::dot(wanted, forward) > 0.5f;
+        bool const slow = asked != 0.0f || input.held(controls::kWalk);
+        wanted = glm::normalize(wanted) * (input.held(controls::kAim) ? kAimSpeed : low ? kCrouchSpeed : sprint ? kSprintSpeed : slow ? kSlowSpeed : kSpeed);
     }
 
     // At full speed in about a tenth of a second; hardly steered in the air.

@@ -73,7 +73,7 @@ inline float chest_height(Stance const& stance) { return glm::mix(115.0f, 60.0f,
 inline float body_height(Stance const& stance) { return glm::mix(180.0f, 108.0f, stance.crouch); }
 
 // What a player is told under the crosshair. As sent: add at the end.
-enum class Notice : std::uint8_t { None, HeadShot, Down, Silent, NoCharge, NoWall, Armored, TooHard };
+enum class Notice : std::uint8_t { None, HeadShot, Down, Silent, NoCharge, NoWall, Armored, TooHard, Friend };
 
 // What the others must know of a player, as sent to them at every tick; and
 // to its own, who corrects what it predicted (NetReceiveSystem).
@@ -121,10 +121,9 @@ COMPONENT(Soldier) {
     void tell(Notice what) { notice = what; ++notices; }
 };
 
-// What shows a player to the others: its body, and the weapon in its hands.
+// What shows a player to the others. Its weapon: HeldWeapon.
 COMPONENT(SoldierBody) {
     ecs::entity soldier{ 0, 0 };
-    bool weapon = false;
 };
 
 // One pushes it around.
@@ -203,7 +202,7 @@ COMPONENT(Target) {
     float rest = 2.0f;
 };
 
-// The weapon in a robot's hand, for the eyes only.
+// The weapon in the hands of a robot, or of a SoldierBody, for the eyes only.
 COMPONENT(HeldWeapon) {
     ecs::entity by{ 0, 0 };
 };
@@ -222,6 +221,11 @@ COMPONENT(HurtOverlay) {
 
 // Hidden when aiming down the sights.
 COMPONENT(Crosshair) {
+};
+
+// What the sight shows when aiming: on the screen rather than in the lens,
+// where a real one seems to be on the target too.
+COMPONENT(Reticle) {
 };
 
 inline float damage_to(BodyPart part)

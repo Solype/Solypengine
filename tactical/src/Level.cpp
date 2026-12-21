@@ -37,22 +37,19 @@ constexpr Part kParts[] = {
 
 }
 
-components3d::MeshRenderer robot_mesh(Level const& level)
+components3d::MeshRenderer soldier_mesh(Level const& level)
 {
     components3d::MeshRenderer mesh;
-    mesh.model = level.robot;
+    mesh.model = level.soldier;
     mesh.rotation = { 0.0f, 180.0f, 0.0f };
-    mesh.scale = robot::kScale;
+    mesh.scale = player::kScale;
     return mesh;
 }
 components3d::MeshRenderer rifle_mesh(Level const& level)
 {
     components3d::MeshRenderer mesh;
     mesh.model = level.rifle;
-    // Its barrel along its x, the tip of the front sight at 1.07.
-    mesh.rotation = { 0.0f, 90.0f, 0.0f };
-    mesh.scale = 16.0f;
-    mesh.offset = { 0.0f, 2.0f - 1.07f * mesh.scale, 11.0f };
+    mesh.scale = player::kRifleScale;
     return mesh;
 }
 components3d::MeshRenderer enemy_mesh(Level const& level, std::uint8_t look)
@@ -73,6 +70,19 @@ physics::Collider3D enemy_collider()
 components3d::AnimationLayers enemy_layers()
 {
     return { { { .clip = enemy::kPointing, .from_bone = "Shoulder.R", .weight = 0.0f } } };
+}
+std::optional<glm::vec3> pass_through(Stance const& stance, glm::vec3 feet, glm::vec3 from, glm::vec3 direction)
+{
+    // Their capsule, seen from the side.
+    float const flat = glm::length(glm::vec2(direction));
+    float const reach = glm::distance(glm::vec2(from), glm::vec2(feet)) / std::max(flat, 0.01f);
+    glm::vec3 const passes = from + direction * reach - feet;
+    // Leaning, its top is to the side.
+    float const height = body_height(stance);
+    glm::vec2 const middle = stance.leaned * glm::smoothstep(0.4f * height, 0.85f * height, passes.z);
+    if (glm::length(glm::vec2(passes) - middle) >= kPlayerRadius || passes.z <= 0.0f || passes.z >= height)
+        return std::nullopt;
+    return passes;
 }
 components3d::BoneRotations bent_back() { return { { { "Abdomen", {} } } }; }
 

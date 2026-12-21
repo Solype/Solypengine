@@ -19,6 +19,7 @@ char const *text_of(tactical::Notice notice)
         case NoWall: return "Approche-toi d'un mur";
         case Armored: return "Cette partie est blindée";
         case TooHard: return "Trop solide";
+        case Friend: return "Tir allié !";
     }
     return "";
 }

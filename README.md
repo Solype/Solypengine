@@ -270,7 +270,7 @@ them. They shoot back, and 100 points of health have to last the whole building.
 
 | Input | Action |
 |---|---|
-| Mouse, left / right click | Look, shoot / aim down the sights |
+| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held |
 | ZQSD (WASD) | Move: heard from close |
 | Shift, held | Sprint, forward only: heard from far |
 | A (Q) | Slow and silent walk, on or off |
@@ -312,7 +312,8 @@ that keeps its own. After a noise, or once they lose somebody, three at most
 run there and look around; the others wait, turned that way. They go by the
 doors and by what was blown up high enough to stand in (`Building::path`),
 not through hatches. Hit in the legs, one doesn't walk any more. They look
-like three of `tactical/models/`, the other players like the robot.
+like three of `tactical/models/`, the other players like `player.glb`: both
+hands on the rifle, which points where they look.
 
 Several can play the same building (`tactical/includes/Net.hpp`), 4 clients
 at most unless `--max-clients` says more:
@@ -330,7 +331,8 @@ believes where a client says it is when that can be, so a slow host pulls
 nobody back; the blocks broken
 are sent one by one, all of them to who joins later. One who falls waits for
 the next building; `B` and `N` are the host's, or anybody's once it is over.
-Bullets go through the other players.
+Bullets, blows and charges hurt the other players as they do the robots, but
+a charge spares whoever placed it.
 
 ## Playing bullethell
 

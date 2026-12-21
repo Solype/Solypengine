@@ -7,6 +7,7 @@
 #include "graphics/components3d.hpp"
 #include "input/PlayerInput.hpp"
 #include "physics/PhysicsWorld3D.hpp"
+#include <optional>
 
 // The players' weapons and charges: what is shot, what it does, and how the
 // weapon is held. On a client, only what its own player sees at once (Net.hpp).
@@ -33,10 +34,18 @@ private:
     static void use(Context& context, tactical::Weapon& weapon, input::PlayerInput& input, float dt);
     static void shoot(Context& context, tactical::Weapon& weapon, input::PlayerInput& input);
     static void hit(Context& context, ecs::entity entity, glm::vec3 point, glm::vec3 normal, glm::vec3 direction, float strength);
+    // A bullet or a blow on another player.
+    struct Mate {
+        ecs::entity entity;
+        glm::vec3 point;
+        tactical::BodyPart part;
+    };
+    static std::optional<Mate> find_mate(Context& context, glm::vec3 from, glm::vec3 direction, float reach);
+    static void hit_mate(Context& context, Mate const& mate, float amount, glm::vec3 direction);
     static void damage(Context& context, ecs::entity target, tactical::BodyPart part, float amount, glm::vec3 direction);
     // Without a noise, what is close and doesn't know.
     static bool take_down(Context& context, bool asked);
-    // With the weapon itself: a robot, or a hole in what breaks.
+    // With the weapon itself: a robot, a player, or a hole in what breaks.
     static void strike(Context& context, tactical::Weapon& weapon);
     static void place_charge(Context& context, tactical::Weapon& weapon);
     static void blow_charges(Accessor& sys, ecs::Command& command, tactical::Level& level, float dt);

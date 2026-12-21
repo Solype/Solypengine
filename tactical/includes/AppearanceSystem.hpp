@@ -2,8 +2,8 @@
 
 #include "Level.hpp"
 
-// What the others look like: a body and a weapon for each other player, a
-// weapon in the hand of each robot. On a
+// What the others look like: a body for each other player, a weapon in its
+// hands and in the hand of each robot. On a
 // client, also what shows and stops the robots, crates and charges it only
 // knows the place of.
 SYSTEM(AppearanceSystem,

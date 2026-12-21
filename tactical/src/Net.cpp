@@ -79,7 +79,7 @@ bool read_soldier(net::ByteReader& in, Soldier& soldier)
     std::uint8_t const notice = in.u8();
     state.notices = in.u8();
     if (!done(in) || !finite(state.position) || !finite({ state.yaw, state.pitch, state.health }) || state.stealth > 2
-        || notice > static_cast<std::uint8_t>(Notice::TooHard))
+        || notice > static_cast<std::uint8_t>(Notice::Friend))
         return false;
     state.notice = static_cast<Notice>(notice);
     soldier.state = state;

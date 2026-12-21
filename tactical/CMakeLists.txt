@@ -35,11 +35,10 @@ if(SOLYPENGINE_SPLIT_SYSTEMS)
             ${CMAKE_SOURCE_DIR}/plugins/ui/includes)
 endif()
 
-# The robot is bullethell's. The sounds: sounds/make_sounds.py.
+# The sounds: sounds/make_sounds.py.
 file(GLOB TACTICAL_SOUNDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sounds/*.wav)
-file(COPY ${CMAKE_SOURCE_DIR}/bullethell/Robot.glb DESTINATION ${CMAKE_SOURCE_DIR}/games)
 # Those of Level.hpp only: models/CREDITS.md has them all.
-foreach(model punk hoodie worker pistol assault_rifle)
+foreach(model player rifle arms punk hoodie worker pistol)
     file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/models/${model}.glb DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
 endforeach()
 file(COPY ${TACTICAL_SOUNDS} ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LiberationSans-Bold.ttf
@@ -80,9 +79,9 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
         list(APPEND plugin_files $<TARGET_FILE:${plugin}>)
     endforeach()
     add_dependencies(tactical_tests tactical ${TACTICAL_PLUGINS})
-    # From the root: it reads ./games/Robot.glb.
+    # From the root: it reads ./games/tactical.
     # One each, to run at the same time.
-    foreach(part start keys targets walls windows enemies stealth moves flow net host lag)
+    foreach(part start keys targets friends walls windows enemies stealth moves flow net host lag)
         add_test(NAME tactical_${part}
             COMMAND tactical_tests ${part} $<TARGET_FILE:tactical> ${CMAKE_SOURCE_DIR}/games/tactical.systems ${plugin_files}
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

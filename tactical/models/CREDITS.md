@@ -1,6 +1,6 @@
 # Models of the tactical FPS
 
-All from [poly.pizza](https://poly.pizza), downloaded on 2026-12-20. Page of
+All from [poly.pizza](https://poly.pizza), downloaded on 2026-12-20 and 21. Page of
 each: `https://poly.pizza/m/<id>`.
 
 Three of them are **CC-BY 3.0**: a game shipping them must show their author,
@@ -13,6 +13,8 @@ title and licence. The others are CC0: nothing is owed.
 | `hoodie.glb` | Hoodie Character, Quaternius | `gKLBoRsyKe` | CC0 | 98 |
 | `worker.glb` | Worker, Quaternius | `Yg2bQZO6Hj` | CC0 | 98 |
 | `fps_arms.glb` | Fps Rig, J-Toastie | `uxko5LkGia` | **CC-BY 3.0** | to tune |
+| `rifle_west.glb` | Assault Rifle West, Pichuliru | `ss1nz3gJnx` | CC0 | 100 |
+| `holographic.glb` | Holographic, Pichuliru | `UHEJDoCrcf` | CC0 | 100 |
 | `assault_rifle.glb` | Assault Rifle, Quaternius | `Bgvuu4CUMV` | CC0 | 16 |
 | `ak47.glb` | Assault Rifle, Quaternius | `K2lXTYFSLC` | CC0 | 16 |
 | `bullpup.glb` | Bullpup, Quaternius | `iKAlIbHUFD` | CC0 | 14 |
@@ -36,7 +38,12 @@ title and licence. The others are CC0: nothing is owed.
 
 Scale: what `MeshRenderer::scale` should be for a believable size in
 centimetres, worked out from each model's dimensions. In the game so far:
-`punk.glb`, `hoodie.glb`, `worker.glb`, `pistol.glb` and `assault_rifle.glb`.
+`punk.glb`, `hoodie.glb`, `worker.glb`, `pistol.glb`, and the three below.
+
+`make_player.py` makes `player.glb`, `rifle.glb` and `arms.glb` out of
+`swat.glb`, `rifle_west.glb` and `holographic.glb`: the sight on the rifle, and
+clips to hold it with both hands, standing or crouched. Run it again after
+changing where the rifle or the hands are: `make_player.py --help`.
 
 CC-BY 3.0: <https://creativecommons.org/licenses/by/3.0/>
 
@@ -61,6 +68,7 @@ and gets their scale wrong.
   `HitRecieve_2`, `Idle`, `Idle_Gun`, `Idle_Gun_Pointing`, `Idle_Gun_Shoot`,
   `Idle_Neutral`, `Idle_Sword`, `Interact`, `Kick_Left`, `Kick_Right`,
   `Punch_Left`, `Punch_Right`, `Roll`, `Run`, `Run_Back`, `Run_Left`,
-  `Run_Right`, `Run_Shoot`, `Sword_Slash`, `Walk`, `Wave`.
+  `Run_Right`, `Run_Shoot`, `Sword_Slash`, `Walk`, `Wave`. `player.glb` also has
+  `Rifle`, `Rifle_Crouch`, `Rifle_Walk`, `Rifle_Run`, `Crouch`, `Crouch_Walk`.
 - `fps_arms.glb`, the pistol in hand: `Armature|Grip`, `Armature|Idle`,
   `Armature|Reload`, `Armature|Shoot`.

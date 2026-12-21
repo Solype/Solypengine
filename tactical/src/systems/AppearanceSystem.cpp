@@ -8,15 +8,14 @@ using namespace tactical;
 
 namespace {
 
-constexpr int kRunning = 6;
-constexpr int kWalking = 10;
-
 // In the hand of an enemy: its barrel ahead when Clip kPointing is.
 glm::vec3 const kInHand(0.0f, 0.0f, 8.0f);
 glm::quat const kInHandTurn(0.5365f, -0.5480f, -0.4682f, 0.4390f);
 constexpr float kPistolScale = 12.0f;
 
-renderer::Color const kTeam = renderer::Color::from_rgba8(120, 190, 255);
+// In those of a player: as printed by models/make_player.py.
+glm::vec3 const kRifleInHands(-17.76f, 1.72f, 12.23f);
+glm::quat const kRifleInHandsTurn(0.4763f, -0.6010f, -0.5115f, 0.3877f);
 
 }
 
@@ -40,20 +39,20 @@ void AppearanceSystem::execute(float, Accessor sys, ecs::Command& command)
         glm::quat const yaw = glm::angleAxis(state.yaw + std::numbers::pi_v<float> / 2.0f, glm::vec3(0.0f, 0.0f, 1.0f));
         // To its right, around its forward, from the hips: as its eyes.
         glm::quat const lean = glm::angleAxis(down ? 0.0f : state.lean * kLeanAngle, glm::vec3(0.0f, 1.0f, 0.0f));
-        if (body.weapon) {
-            Stance const stance{ .crouch = state.crouch };
-            glm::vec3 const hips(0.0f, 0.0f, hip_height(stance));
-            transform.set_local_position(yaw * (hips + lean * (glm::vec3(16.0f, -38.0f, down ? -500.0f : eye_height(stance) - 45.0f) - hips)));
-            transform.set_local_rotation(yaw * lean * glm::angleAxis(glm::radians(state.pitch), glm::vec3(1.0f, 0.0f, 0.0f)));
-            continue;
-        }
         transform.set_local_rotation(yaw);
-        if (auto& bones = sys.get<components3d::BoneRotations>(entity); bones && !bones->turns.empty())
-            bones->turns.front().rotation = lean;
-        if (auto& mesh = sys.get<components3d::MeshRenderer>(entity))
-            mesh->scale = robot::kScale * glm::mix(1.0f, 0.65f, state.crouch);
+        // Then up or down, a third of it at each of the back's bones: around a
+        // level axis, for the barrel to go where they look.
+        glm::quat const third = glm::angleAxis(down ? 0.0f : glm::radians(state.pitch) / 3.0f, glm::vec3(1.0f, 0.0f, 0.0f));
+        if (auto& bones = sys.get<components3d::BoneRotations>(entity))
+            bones->turns = { { "Abdomen", third * lean }, { "Torso", third }, { "Chest", third } };
+        if (auto& layers = sys.get<components3d::AnimationLayers>(entity); layers && layers->layers.size() == 2) {
+            layers->layers[0].weight = down ? 0.0f : 1.0f;
+            layers->layers[1].weight = down ? 0.0f : state.crouch;
+        }
         if (auto& animation = sys.get<components3d::SkeletalAnimation>(entity)) {
-            int const clip = down ? robot::kDeath : state.pace == 2 ? kRunning : state.pace == 1 ? kWalking : robot::kIdle;
+            int const clip = down ? player::kDeath
+                : state.crouch > 0.5f ? (state.pace > 0 ? player::kCrouchWalk : player::kCrouch)
+                : state.pace == 2 ? player::kRun : state.pace == 1 ? player::kWalk : player::kIdle;
             if (animation->clip != clip) {
                 animation->clip = clip;
                 animation->time = 0.0f;
@@ -80,33 +79,32 @@ void AppearanceSystem::execute(float, Accessor sys, ecs::Command& command)
             }
         ecs::GlobalTransform attached;
         attached._parent = entity;
-        components3d::MeshRenderer mesh = robot_mesh(*level);
-        mesh.tint = kTeam;
-        command.create_entity(ecs::GlobalTransform(attached), ecs::Transform{}, std::move(mesh),
-            components3d::SkeletalAnimation{ .clip = robot::kIdle, .fade = 0.15f }, components3d::Pose{}, bent_back(),
+        command.create_entity(std::move(attached), ecs::Transform{}, soldier_mesh(*level),
+            components3d::SkeletalAnimation{ .clip = player::kIdle, .fade = 0.15f }, components3d::Pose{}, bent_back(),
+            components3d::AnimationLayers{ { { .clip = player::kRifle, .from_bone = "Abdomen" }, { .clip = player::kRifleCrouched, .from_bone = "Abdomen", .weight = 0.0f } } },
             SoldierBody{ .soldier = entity });
-        command.create_entity(ecs::GlobalTransform(attached), ecs::Transform{},
-            rifle_mesh(*level),
-            SoldierBody{ .soldier = entity, .weapon = true });
     }
 
     for (auto [entity, weapon] : sys.query<HeldWeapon>())
-        if (!sys.is_entity_valid(weapon.by) || !sys.get<Target>(weapon.by))
+        if (!sys.is_entity_valid(weapon.by) || !(sys.get<Target>(weapon.by) || sys.get<SoldierBody>(weapon.by)))
             command.delete_entity(entity);
-    for (auto [entity, target] : sys.query<Target>()) {
-        bool armed = false;
+    auto const arm = [&](ecs::entity by, ecs::Transform&& in_hand, components3d::MeshRenderer&& mesh) {
         for (auto [other, weapon] : sys.query<HeldWeapon>())
-            armed = armed || weapon.by == entity;
-        if (armed)
-            continue;
+            if (weapon.by == by)
+                return;
         ecs::GlobalTransform attached;
-        attached._parent = entity;
+        attached._parent = by;
+        command.create_entity(std::move(attached), std::move(in_hand), std::move(mesh), components3d::AttachToBone{ "Wrist.R" },
+            components3d::NotOccluding{}, HeldWeapon{ .by = by });
+    };
+    for (auto [entity, body] : sys.query<SoldierBody>())
+        arm(entity, at(kRifleInHands, kRifleInHandsTurn), rifle_mesh(*level));
+    for (auto [entity, target] : sys.query<Target>()) {
         components3d::MeshRenderer mesh;
         mesh.model = level->enemy_weapon;
         mesh.rotation = { 0.0f, 90.0f, 0.0f };
         mesh.scale = kPistolScale;
-        command.create_entity(std::move(attached), at(kInHand, kInHandTurn), std::move(mesh), components3d::AttachToBone{ "Wrist.R" },
-            components3d::NotOccluding{}, HeldWeapon{ .by = entity });
+        arm(entity, at(kInHand, kInHandTurn), std::move(mesh));
     }
 
     if (level->simulates())
