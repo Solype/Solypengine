@@ -36,14 +36,14 @@ title and licence. The others are CC0: nothing is owed.
 
 Scale: what `MeshRenderer::scale` should be for a believable size in
 centimetres, worked out from each model's dimensions. In the game so far:
-`punk.glb`, `hoodie.glb`, `worker.glb` and `pistol.glb`.
+`punk.glb`, `hoodie.glb`, `worker.glb`, `pistol.glb` and `assault_rifle.glb`.
 
 CC-BY 3.0: <https://creativecommons.org/licenses/by/3.0/>
 
 ## Changes
 
-The four characters and `fps_arms.glb` were converted, the other files are as
-downloaded:
+`assault_rifle.glb` got lighter colours: it was all black in the game. The four
+characters and `fps_arms.glb` were converted, the other files are as downloaded:
 
 - their skins, which shared one skeleton, were made one: the engine and raylib
   read only the first;

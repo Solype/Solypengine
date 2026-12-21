@@ -45,6 +45,16 @@ components3d::MeshRenderer robot_mesh(Level const& level)
     mesh.scale = robot::kScale;
     return mesh;
 }
+components3d::MeshRenderer rifle_mesh(Level const& level)
+{
+    components3d::MeshRenderer mesh;
+    mesh.model = level.rifle;
+    // Its barrel along its x, the tip of the front sight at 1.07.
+    mesh.rotation = { 0.0f, 90.0f, 0.0f };
+    mesh.scale = 16.0f;
+    mesh.offset = { 0.0f, 2.0f - 1.07f * mesh.scale, 11.0f };
+    return mesh;
+}
 components3d::MeshRenderer enemy_mesh(Level const& level, std::uint8_t look)
 {
     components3d::MeshRenderer mesh;

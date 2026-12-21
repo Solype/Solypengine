@@ -86,7 +86,7 @@ void AppearanceSystem::execute(float, Accessor sys, ecs::Command& command)
             components3d::SkeletalAnimation{ .clip = robot::kIdle, .fade = 0.15f }, components3d::Pose{}, bent_back(),
             SoldierBody{ .soldier = entity });
         command.create_entity(ecs::GlobalTransform(attached), ecs::Transform{},
-            components3d::Cuboid{ glm::vec3(5.0f, 8.0f, 60.0f), renderer::Color::from_rgba8(38, 40, 46), 0.4f },
+            rifle_mesh(*level),
             SoldierBody{ .soldier = entity, .weapon = true });
     }
 

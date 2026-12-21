@@ -32,6 +32,9 @@ solypengine_hot(src/raylibrenderer/RaylibRenderSystem.cpp src/raylibrenderer/Ray
 target_include_directories(graphics
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/includes
+    PRIVATE
+        # The GLFW in raylib, for the keys raylib drops.
+        ${raylib_SOURCE_DIR}/src/external/glfw/include
 )
 
 target_link_libraries(graphics

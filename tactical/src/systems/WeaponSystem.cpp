@@ -351,14 +351,14 @@ void WeaponSystem::hold(Context& context, Weapon& weapon, input::PlayerInput con
     if (!context.here)
         return;
     // Its barrel doesn't go into the walls.
-    constexpr float kLength = 85.0f;
+    constexpr float kLength = 90.0f;
     auto const wall = context.level.building.trace(context.eye, context.look, kLength);
     weapon.tucked = toward(weapon.tucked, wall ? 1.0f - wall->distance / kLength : 0.0f, dt / 0.12f);
 
     float const reload = weapon.reloading > 0.0f
         ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / kReloadTime, 0.0f, 1.0f)) : 0.0f;
     float const aim = glm::smoothstep(0.0f, 1.0f, weapon.aim);
-    glm::vec3 position = glm::mix(glm::vec3{ 14.0f, -32.0f, -15.0f }, glm::vec3{ 0.0f, -28.0f, -2.0f }, aim);
+    glm::vec3 position = glm::mix(glm::vec3{ 12.0f, -42.0f, -13.0f }, glm::vec3{ 0.0f, -38.0f, -2.0f }, aim);
     position += glm::vec3{ 0.0f, weapon.kick * 1.8f + weapon.tucked * 34.0f, -reload * 10.0f - weapon.tucked * 8.0f };
     // The blow: forward, across.
     float const blow = std::sin(std::numbers::pi_v<float> * weapon.swing);

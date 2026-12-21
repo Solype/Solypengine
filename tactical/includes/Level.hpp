@@ -103,6 +103,7 @@ struct Level {
     renderer::AssetId robot{0};
     std::array<renderer::AssetId, enemy::kModelPaths.size()> enemies{ renderer::AssetId{0}, renderer::AssetId{0}, renderer::AssetId{0} };
     renderer::AssetId enemy_weapon{0};
+    renderer::AssetId rifle{0};
     Sounds sounds;
     float time = 0.0f;
     int targets = 0;
@@ -147,6 +148,9 @@ glm::vec3 start_of(Building const& building, net::ClientId client);
 // What a player is made of, on the side that plays or simulates it.
 void add_soldier(ecs::registry& reg, ecs::entity entity);
 
+// A player's weapon, in 3D: 83 long, its front sight 2 above the origin and in
+// the middle.
+components3d::MeshRenderer rifle_mesh(Level const& level);
 // What shows a player to the others.
 components3d::MeshRenderer robot_mesh(Level const& level);
 // What shows and stops an enemy or a crate, for its copy on a client too.

@@ -39,7 +39,7 @@ endif()
 file(GLOB TACTICAL_SOUNDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sounds/*.wav)
 file(COPY ${CMAKE_SOURCE_DIR}/bullethell/Robot.glb DESTINATION ${CMAKE_SOURCE_DIR}/games)
 # Those of Level.hpp only: models/CREDITS.md has them all.
-foreach(model punk hoodie worker pistol)
+foreach(model punk hoodie worker pistol assault_rifle)
     file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/models/${model}.glb DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
 endforeach()
 file(COPY ${TACTICAL_SOUNDS} ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LiberationSans-Bold.ttf
@@ -82,7 +82,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
     add_dependencies(tactical_tests tactical ${TACTICAL_PLUGINS})
     # From the root: it reads ./games/Robot.glb.
     # One each, to run at the same time.
-    foreach(part start targets walls windows enemies stealth moves flow net host lag)
+    foreach(part start keys targets walls windows enemies stealth moves flow net host lag)
         add_test(NAME tactical_${part}
             COMMAND tactical_tests ${part} $<TARGET_FILE:tactical> ${CMAKE_SOURCE_DIR}/games/tactical.systems ${plugin_files}
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

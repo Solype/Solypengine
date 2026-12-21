@@ -27,6 +27,7 @@
 #include "input/InputEvents.hpp"
 #include "physics/PhysicsWorld3D.hpp"
 #include "scene/Scene.hpp"
+#include "systems/PlayerInputSystem.hpp"
 #include "systems/PoseSystem.hpp"
 #include "systems/SkeletalAnimationSystem.hpp"
 #include "systems/TransformSystem.hpp"
@@ -316,6 +317,60 @@ void test_start(Game& g)
     g.hold(controls::kForward, 60);
     float const y = g.player<ecs::Transform>().get_local_position().y;
     CHECK(y > kPlayerRadius - 5.0f && y < 60.0f, "in the wall, at %.0f", static_cast<double>(y));
+}
+
+// How fast it goes, and what the keys do.
+void test_keys(Game& g)
+{
+    auto const speed = [&g](std::uint32_t buttons, int frames = 40) {
+        g.player<ecs::Transform>().teleport({ 0.0f, 900.0f, 0.0f });
+        g.input().buttons = buttons;
+        g.frame(frames);
+        float const now = glm::length(glm::vec2(g.player<physics::RigidBody3D>().linear_velocity));
+        g.input().buttons = 0;
+        g.frame(20);
+        return now;
+    };
+    using namespace controls;
+    float const usual = speed(kForward), slow = speed(kForward | kWalk), sprint = speed(kForward | kSprint);
+    CHECK(slow < usual * 0.7f && sprint > usual * 1.3f, "%.0f slowly, %.0f, %.0f at most", static_cast<double>(slow), static_cast<double>(usual), static_cast<double>(sprint));
+    CHECK(speed(kForward | kWalk | kSprint) == sprint, "the slow walk stops the sprint");
+    CHECK(speed(kBack | kSprint) == usual && speed(kForward | kSprint | kLeanLeft) == slow && speed(kForward | kSprint | kAim) == slow, "it sprints when it can't");
+    CHECK(speed(kForward | kSprint | kCrouch) < slow, "it sprints crouched");
+
+    // The keys, through the engine: AZERTY's A is Q here.
+    ecs::registry reg;
+    reg.register_component<input::PlayerInput>();
+    reg.register_component<input::InputBindings>();
+    auto& keys = reg.emplace_resource<input::ButtonInput<KeyCode>>();
+    reg.emplace_resource<input::ButtonInput<input::MouseButton>>();
+    reg.emplace_resource<ecs::EngineState>();
+    reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
+    reg.systems().add_system(std::make_unique<PlayerInputSystem>());
+    reg.systems().build_dependencies(false);
+    ecs::entity const player = reg.create_entity(input::PlayerInput{}, bindings());
+    auto const after = [&](KeyCode key, bool down) {
+        down ? keys.press(key) : keys.release(key);
+        // Several frames before a tick has seen it.
+        for (int i = 0; i < 3; ++i)
+            reg.run_input_systems(0.01f);
+        keys.clear();
+        reg.run_input_systems(0.01f);
+        return reg.get_components<input::PlayerInput>()[player]->buttons;
+    };
+    std::pair<KeyCode, std::uint32_t> const held[] = { { KeyCode::E, kJump }, { KeyCode::Space, kLeanRight }, { KeyCode::LeftAlt, kLeanLeft },
+        { KeyCode::Fn, kCrouch }, { KeyCode::LeftControl, kCrouch }, { KeyCode::LeftShift, kSprint } };
+    for (auto const& [key, button] : held)
+        CHECK(after(key, true) == button && after(key, false) == 0u, "key %d isn't button %u", static_cast<int>(key), button);
+    CHECK(after(KeyCode::Q, true) == kWalk && after(KeyCode::Q, false) == kWalk, "the slow walk doesn't stay");
+    CHECK(after(KeyCode::W, true) == (kWalk | kForward) && after(KeyCode::W, false) == kWalk, "another key changes the slow walk");
+    // Paused with it down: not a new press.
+    auto& paused = reg.get_components<input::InputBindings>()[player]->enabled;
+    paused = false;
+    CHECK(after(KeyCode::Q, true) == 0u, "it walks while paused");
+    paused = true;
+    CHECK(after(KeyCode::Q, true) == kWalk && after(KeyCode::Q, false) == kWalk, "the pause stops the slow walk");
+    CHECK(after(KeyCode::Q, true) == 0u && after(KeyCode::Q, false) == 0u, "the slow walk doesn't stop");
 }
 
 void test_targets(Game& g)
@@ -1006,7 +1061,7 @@ void test_host(Libraries const& libraries)
             shown = shown || g.count<SoldierBody>() == 2;
         }
     });
-    CHECK(went > 300.0f && ran && leaned < -0.9f && shown, "went %.0f, leaned %.1f, shown %d", static_cast<double>(went), static_cast<double>(leaned), shown);
+    CHECK(went > 200.0f && ran && leaned < -0.9f && shown, "went %.0f, leaned %.1f, shown %d", static_cast<double>(went), static_cast<double>(leaned), shown);
     CHECK(g.count<Soldier>() == 1 && g.count<SoldierBody>() == 0, "the one who left is still there");
     int status = 0;
     waitpid(child, &status, 0);
@@ -1043,7 +1098,7 @@ void test_lag(Libraries const& libraries)
     float pulled = 0.0f;
     play(g, 6.0, [&](int i) {
         // Back and forth, in, jumping, crouching, turning.
-        std::uint32_t const ways[] = { controls::kForward, controls::kForward | controls::kRight, controls::kRight, controls::kBack,
+        std::uint32_t const ways[] = { controls::kForward | controls::kSprint, controls::kForward | controls::kRight, controls::kRight, controls::kBack,
             controls::kForward | controls::kJump, controls::kLeft, controls::kForward | controls::kCrouch };
         g.input().buttons = ways[static_cast<std::size_t>(i / 23 % 7)];
         g.input().axes[controls::kYawAxis] = controls::kStartYaw + std::sin(static_cast<float>(i) * 0.02f) * 0.6f;
@@ -1122,7 +1177,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s <test> <game library> <directory of its systems, or \"\"> <plugin library>...\n"
-            "Plays the tactical game a little, without a window. <test>: start, targets, walls, windows, enemies, stealth, moves, flow, net, host, lag or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
+            "Plays the tactical game a little, without a window. <test>: start, keys, targets, walls, windows, enemies, stealth, moves, flow, net, host, lag or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
         return 0;
     }
     if (argc < 5) {
@@ -1147,7 +1202,7 @@ int main(int argc, char **argv)
         test_host({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s host\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
-    for (Test const& test : { Test{ "start", test_start }, Test{ "targets", test_targets }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "flow", test_flow } }) {
+    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "flow", test_flow } }) {
         if (std::strcmp(argv[1], "all") && std::strcmp(argv[1], test.name))
             continue;
         int const before = g_failures;

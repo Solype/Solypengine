@@ -1,4 +1,5 @@
 #include "GameSystem.hpp"
+#include "Controls.hpp"
 #include "Net.hpp"
 #include "WeaponSystem.hpp"
 #include <cmath>
@@ -106,20 +107,22 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
         std::snprintf(text, sizeof text, "Vie : %d", static_cast<int>(std::ceil(health->left)));
         values->set("health", text);
     }
-    values->set("help", "ZQSD : bouger   Maj : marcher   Ctrl : s'accroupir   A / E : se pencher   Espace : sauter, passer une fenêtre\n"
+    values->set("help", "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir   Alt / Espace : se pencher   E : sauter, passer une fenêtre\n"
                         "Clic droit : viser   R : recharger   V : frapper, neutraliser par derrière   F : charge sur un mur de brique\n"
                         "B : recommencer   N : autre bâtiment   Échap : pause");
     if (soldier->notices != level.notices) {
         level.notices = soldier->notices;
         level.message_left = 1.2f;
     }
-    values->set("message", level.message_left > 0.0f ? text_of(soldier->notice) : soldier->can_take_down ? "V : neutraliser en silence" : soldier->can_climb ? "Espace : passer par-dessus" : "");
+    values->set("message", level.message_left > 0.0f ? text_of(soldier->notice) : soldier->can_take_down ? "V : neutraliser en silence" : soldier->can_climb ? "E : passer par-dessus" : "");
     {
         using enum tactical::Soldier::Stealth;
         std::string stealth = soldier->stealth == Seen ? "Repéré !" : soldier->stealth == Searched ? "On te cherche" : "Discret";
         auto& transform = sys.get<ecs::Transform>(level.player);
         if (auto const *room = transform ? level.building.room_at(transform->get_local_position()) : nullptr)
             stealth = std::string(tactical::name_of(room->kind)) + "    " + stealth;
+        if (auto& bindings = sys.get<input::InputBindings>(level.player); bindings && (bindings->toggled & tactical::controls::kWalk))
+            stealth = "Marche lente    " + stealth;
         values->set("stealth", stealth);
     }
     net::NetworkSummary link;

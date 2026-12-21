@@ -271,9 +271,12 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | Input | Action |
 |---|---|
 | Mouse, left / right click | Look, shoot / aim down the sights |
-| ZQSD (WASD), Shift, Space | Move, walk, jump, or climb through a window and over low furniture |
-| Ctrl or C | Crouch: slower, silent, hidden behind a counter |
-| A / E (Q / E) | Lean to the left, to the right, from the hips: only the head shows, a bit lower |
+| ZQSD (WASD) | Move: heard from close |
+| Shift, held | Sprint, forward only: heard from far |
+| A (Q) | Slow and silent walk, on or off |
+| E | Climb through a window or over low furniture, or jump |
+| Fn, Ctrl or C | Crouch: slower, silent, hidden behind a counter. Few keyboards send Fn: ThinkPads do, on Linux, but keep some keys pressed with it to themselves (Fn Space, Fn S) |
+| Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower |
 | R | Reload |
 | V | Strike: a hole in a light wall, or half a robot's health; from behind one that knows nothing, take it down without a noise |
 | F | Stick a charge on a light wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
@@ -300,8 +303,8 @@ ground falls (`take_loose`). `build_level` (`Level.hpp`) starts another
 building over: everything in it has a `LevelPiece`.
 
 `EnemySystem` is the robots' side: each sees in front of it as far as the
-walls and crates let it, hears shots, charges and running (not walking:
-`Level::noises`), turns there and, after half a second or so, shoots. Its
+walls and crates let it, hears shots, charges, steps and sprinting (not the
+slow walk: `Level::noises`), turns there and, after half a second or so, shoots. Its
 bullets break light walls too. One that nothing alerted looks around, and
 takes a while to notice somebody: longer from far away, twice as long if
 they are crouched. Calm, they stroll from room to room, but for one in four

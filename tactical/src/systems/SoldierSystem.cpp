@@ -26,6 +26,12 @@ constexpr float kClimbReach = 85.0f;
 constexpr float kClimbBody = 110.0f;
 constexpr float kClimbRadius = 27.0f;
 
+// Units a second.
+constexpr float kCrouchSpeed = 160.0f;
+constexpr float kSlowSpeed = 190.0f;
+constexpr float kSpeed = 330.0f;
+constexpr float kSprintSpeed = 480.0f;
+
 struct Climb {
     glm::vec3 to;
     float height;
@@ -190,15 +196,18 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     if (down)
         wanted = {};
     if (glm::length(wanted) > 0.0f) {
-        bool const slow = input.held(controls::kWalk) || weapon.aim > 0.5f || asked != 0.0f;
-        wanted = glm::normalize(wanted) * (low ? 160.0f : slow ? 190.0f : 400.0f);
+        // Forward only; over the slow walk, which comes back after.
+        bool const busy = weapon.aim > 0.5f || asked != 0.0f;
+        bool const sprint = !busy && input.held(controls::kSprint) && glm::dot(wanted, forward) > 0.5f;
+        bool const slow = busy || input.held(controls::kWalk);
+        wanted = glm::normalize(wanted) * (low ? kCrouchSpeed : sprint ? kSprintSpeed : slow ? kSlowSpeed : kSpeed);
     }
 
     // At full speed in about a tenth of a second; hardly steered in the air.
     glm::vec2 const speed{ body.linear_velocity };
-    // Running is heard, walking isn't.
-    if (body.grounded && !low && glm::length(speed) > 300.0f)
-        level.noises.push_back({ transform.get_local_position(), 450.0f });
+    // Sprinting is heard from far, the slow walk isn't.
+    if (float const now = glm::length(speed); body.grounded && !low && now > 260.0f)
+        level.noises.push_back({ transform.get_local_position(), now > 400.0f ? 650.0f : 350.0f });
     glm::vec2 const change = wanted - speed;
     float const most = (body.grounded ? 4000.0f : 600.0f) * dt;
     float const needed = glm::length(change);

@@ -32,33 +32,17 @@ ecs::entity add_child(ecs::registry& reg, ecs::entity parent, glm::vec3 position
     return entity;
 }
 
-// Its top is at the height of its origin, the sight above. Forward is -y.
-void add_weapon(ecs::registry& reg, ecs::entity view)
+// Forward is -y.
+void add_weapon(ecs::registry& reg, tactical::Level const& level, ecs::entity view)
 {
-    ecs::entity const weapon = add_child(reg, view, { 14.0f, -32.0f, -15.0f });
+    ecs::entity const weapon = add_child(reg, view, { 12.0f, -42.0f, -13.0f });
     reg.emplace_component<tactical::WeaponModel>(weapon);
-    struct Piece {
-        glm::vec3 position; // the middle of its underside
-        glm::vec3 size;     // across, up, along
-        Color color;
-    };
-    Color const black = Color::from_rgba8(38, 40, 46);
-    Color const grey = Color::from_rgba8(70, 74, 82);
-    Piece const pieces[] = {
-        { { 0.0f, 0.0f, -6.0f }, { 4.0f, 6.0f, 30.0f }, black },
-        { { 0.0f, -26.0f, -4.5f }, { 2.2f, 2.2f, 24.0f }, grey },
-        { { 0.0f, -20.0f, -5.5f }, { 4.2f, 4.2f, 12.0f }, grey },
-        { { 0.0f, -4.0f, -18.0f }, { 2.6f, 12.0f, 5.0f }, grey },
-        { { 0.0f, 9.0f, -14.0f }, { 2.6f, 8.0f, 4.0f }, black },
-        { { 0.0f, -34.0f, -2.4f }, { 0.5f, 4.4f, 0.8f }, Color::from_rgba8(255, 120, 60) },
-        { { -1.4f, 6.0f, 0.0f }, { 0.7f, 2.0f, 0.8f }, black },
-        { { 1.4f, 6.0f, 0.0f }, { 0.7f, 2.0f, 0.8f }, black },
-    };
-    for (Piece const& piece : pieces) {
-        ecs::entity const entity = add_child(reg, weapon, piece.position);
-        reg.emplace_component<components3d::Cuboid>(entity, piece.size, piece.color, 0.4f);
-        reg.emplace_component<components3d::NotOccluding>(entity);
-    }
+    reg.emplace_component<components3d::MeshRenderer>(weapon, tactical::rifle_mesh(level));
+    reg.emplace_component<components3d::NotOccluding>(weapon);
+    // On the front sight, to find it over the dark.
+    ecs::entity const dot = add_child(reg, weapon, { 0.0f, -29.5f, 1.2f });
+    reg.emplace_component<components3d::Cuboid>(dot, glm::vec3(0.5f, 0.8f, 0.5f), Color::from_rgba8(255, 120, 60), 0.0f);
+    reg.emplace_component<components3d::NotOccluding>(dot);
 }
 
 void add_label(ecs::registry& reg, renderer::AssetId font, glm::vec2 anchor, glm::vec2 offset, float size, std::string const& text)
@@ -149,6 +133,7 @@ void TacticalGame::on_init(ecs::registry& reg)
             models->load(tactical::enemy::kModelPaths[i]);
         }
         level.enemy_weapon = store->register_asset<assets::ModelAsset>(tactical::enemy::kWeaponPath);
+        level.rifle = store->register_asset<assets::ModelAsset>("./games/tactical/assault_rifle.glb");
         auto const sound = [&store](char const *name) {
             return store->register_asset<assets::SoundAsset>(std::string("./games/tactical/") + name + ".wav");
         };
@@ -189,7 +174,7 @@ void TacticalGame::on_init(ecs::registry& reg)
     camera.fov = 70.0f;
     camera.near_plane = 2.0f;
     camera.far_plane = 8000.0f;
-    add_weapon(reg, level.view);
+    add_weapon(reg, level, level.view);
 
     ecs::entity const ground = reg.create_entity();
     reg.emplace_component<ecs::GlobalTransform>(ground);
