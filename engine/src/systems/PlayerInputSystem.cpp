@@ -31,6 +31,8 @@ void PlayerInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         player_input.tick = next_tick;
         if (!bindings.enabled) {
             player_input.buttons = 0;
+            // A key still down when it's enabled again isn't a new press.
+            bindings.held_before = ~0u;
             continue;
         }
 
@@ -58,6 +60,8 @@ void PlayerInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             for (auto const& binding : bindings.mouse_buttons)
                 if (mouse->pressed(binding.button) || mouse->just_pressed(binding.button))
                     buttons |= binding.bits;
-        player_input.buttons = buttons;
+        bindings.toggled ^= buttons & ~bindings.held_before & bindings.toggles;
+        bindings.held_before = buttons;
+        player_input.buttons = (buttons & ~bindings.toggles) | bindings.toggled;
     }
 }

@@ -40,6 +40,8 @@ private:
     // pressed while a tool captured it (renderer::UiOverlay). Released for
     // the game as soon as the capture starts.
     std::unordered_set<int> _game_keys;
+    bool _listens_to_fn = false;
+    bool _fn_held = false; // for the game
     static constexpr int kMouseButtonCount = 7;
     std::array<bool, kMouseButtonCount> _game_buttons{};
     float _last_cursor_x = 0.f;
