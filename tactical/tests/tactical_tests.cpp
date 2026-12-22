@@ -4,6 +4,7 @@
 //   tactical_tests <test, or "all"> <game library> <directory of its systems, or ""> <plugin library>...
 #include "Controls.hpp"
 #include "Level.hpp"
+#include "SoldierShape.hpp"
 #include "animation/Model.hpp"
 #include "audio/SoundQueue.hpp"
 #include "components/Collider3D.hpp"
@@ -450,44 +451,53 @@ void test_friends(Game& g)
         g.player<Weapon>().aim = 1.0f;
         g.player<Weapon>().cooldown = 0.0f;
         g.player<Weapon>().swing = 0.0f;
+        g.player<Weapon>().ammo = Weapon::kMagazine;
         g.look_at(there + point);
         float const before = health.left;
         g.hold(controls::kFire | controls::kAim, 1);
         return before - health.left;
     };
-    // Leaning, the head is hit where the model's is, and no more where it was.
+    // Its hitbox on its model, whatever it does: each joint where its bone is,
+    // a bullet in its head there, none just over it.
     state.yaw = -std::numbers::pi_v<float> / 2.0f;
-    state.pitch = 0.0f;
     state.pace = 0;
-    for (float const crouch : { 0.0f, 1.0f })
-        for (float const lean : { 1.0f, -1.0f }) {
-            state.crouch = stance.crouch = crouch;
-            state.lean = stance.lean = lean;
-            stance.leaned = glm::vec2(1.0f, 0.0f) * (eye_height(stance) - hip_height(stance)) * std::sin(lean * kLeanAngle);
-            stance.ahead = { 0.0f, -1.0f };
-            g.frame(40);
-            std::size_t const body = g.reg.get_components<SoldierBody>().used_indices().front();
-            auto const at = anim::bone_placement(*g.reg.get_components<components3d::Pose>()[body],
-                *g.reg.get_components<components3d::MeshRenderer>()[body], *g.reg.get_components<ecs::GlobalTransform>()[body], "Head");
-            // The bone is at the bottom of the head, its z up the head.
-            glm::vec3 const head = at ? glm::vec3(*at * glm::vec4(0.0f, 0.0f, 11.4f, 1.0f)) - there : glm::vec3(0.0f);
-            glm::vec3 const hitbox = head_of(stance);
-            CHECK(at && glm::distance(head, hitbox) < kHeadRadius, "its head at %.0f %.0f %.0f, its hitbox at %.0f %.0f, crouch %.0f, lean %.0f",
-                static_cast<double>(head.x), static_cast<double>(head.y), static_cast<double>(head.z), static_cast<double>(hitbox.x), static_cast<double>(hitbox.z),
-                static_cast<double>(crouch), static_cast<double>(lean));
-            health.left = 100.0f;
-            float const in_head = shoot(hitbox);
-            health.left = 100.0f;
-            float const upright = shoot({ 0.0f, 0.0f, eye_height(stance) });
-            health.left = 100.0f;
-            float const over = shoot({ hitbox.x, 0.0f, hitbox.z + 25.0f });
-            health.left = 100.0f;
-            CHECK(in_head == 100.0f && upright < 100.0f && over == 0.0f, "%.0f in its head, %.0f where it stood, %.0f over it, crouch %.0f, lean %.0f",
-                static_cast<double>(in_head), static_cast<double>(upright), static_cast<double>(over), static_cast<double>(crouch), static_cast<double>(lean));
-        }
-    state.crouch = stance.crouch = 0.0f;
-    state.lean = stance.lean = 0.0f;
-    stance.leaned = stance.ahead = {};
+    for (float const pitch : { -60.0f, 0.0f, 60.0f })
+        for (float const crouch : { 0.0f, 1.0f })
+            for (float const lean : { -1.0f, 0.0f, 1.0f }) {
+                state.pitch = pitch;
+                state.crouch = crouch;
+                state.lean = lean;
+                stance = stance_of(state);
+                g.frame(40);
+                std::size_t const body = g.reg.get_components<SoldierBody>().used_indices().front();
+                auto const joints = joints_of(stance, there);
+                float worst = 0.0f;
+                std::string_view where = "";
+                for (std::size_t i = 0; i < joint::kCount; ++i) {
+                    auto const at = anim::bone_placement(*g.reg.get_components<components3d::Pose>()[body],
+                        *g.reg.get_components<components3d::MeshRenderer>()[body], *g.reg.get_components<ecs::GlobalTransform>()[body], joint::kBones[i]);
+                    // The Head bone is at the bottom of the head, its z up the head.
+                    float const off = at ? glm::distance(glm::vec3(*at * glm::vec4(0.0f, 0.0f, i == joint::Head ? 11.4f : 0.0f, 1.0f)), joints[i]) : 999.0f;
+                    if (off > worst) {
+                        worst = off;
+                        where = joint::kBones[i];
+                    }
+                }
+                CHECK(worst < 3.0f, "its %s %.1f off its hitbox, pitch %.0f, crouch %.0f, lean %.0f", where.data(), static_cast<double>(worst),
+                    static_cast<double>(pitch), static_cast<double>(crouch), static_cast<double>(lean));
+                glm::vec3 const head = joints[joint::Head] - there;
+                health.left = 100.0f;
+                float const in_head = shoot(head);
+                health.left = 100.0f;
+                float const over = shoot(head + glm::vec3(0.0f, 0.0f, 25.0f));
+                health.left = 100.0f;
+                // Aiming up, its arms and rifle are in front of its head, and over it.
+                CHECK(pitch < 0.0f ? in_head > 0.0f : in_head == 100.0f && over == 0.0f, "%.0f in its head, %.0f over it, pitch %.0f, crouch %.0f, lean %.0f", static_cast<double>(in_head),
+                    static_cast<double>(over), static_cast<double>(pitch), static_cast<double>(crouch), static_cast<double>(lean));
+            }
+    state.pitch = state.crouch = state.lean = 0.0f;
+    stance = stance_of(state);
+    auto const joints = joints_of(stance, glm::vec3(0.0f));
     // Its hitbox shows as wires, until F3.
     state.round = g.level().round;
     g.frame(2);
@@ -498,7 +508,7 @@ void test_friends(Game& g)
     g.tap(KeyCode::F3);
     CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
-    CHECK(shoot({ 0.0f, 0.0f, 40.0f }) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
+    CHECK(shoot((joints[joint::UpperLegL] + joints[joint::LowerLegL]) * 0.5f) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
     CHECK(shoot({ 60.0f, 0.0f, 120.0f }) == 0.0f && shoot({ 24.0f, 0.0f, 170.0f }) == 0.0f, "hurt by a bullet beside");
     stance.crouch = 1.0f;
     CHECK(shoot({ 0.0f, 0.0f, 150.0f }) == 0.0f, "hurt by a bullet over the head");

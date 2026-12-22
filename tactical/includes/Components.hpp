@@ -59,6 +59,8 @@ COMPONENT(Stance) {
     glm::vec2 ahead{ 0.0f };
     // The way it was asked to lean: a press leans, another stands back up.
     float leaning = 0.0f;
+    // Degrees down where it looks, as input::PlayerInput has it.
+    float pitch = 0.0f;
     // Climbing over something: 1 at its start, then down to 0. From where to
     // where, and how high in between.
     READ_ONLY_FIELD(float, climb, 0.0f)
@@ -77,16 +79,6 @@ inline glm::vec3 eyes_of(Stance const& stance)
 {
     float const hips = hip_height(stance);
     return { stance.leaned, hips + (eye_height(stance) - hips) * glm::cos(stance.lean * kLeanAngle) };
-}
-// The middle of the head, from the feet, as on the model (tests: friends):
-// as far from the hips, standing or crouched, turned with the back, and
-// forward over the rifle, more so crouched.
-inline constexpr float kHeadFromHips = 66.0f;
-inline glm::vec3 head_of(Stance const& stance)
-{
-    float const hips = hip_height(stance);
-    glm::vec2 const aside = stance.leaned * (kHeadFromHips / (eye_height(stance) - hips));
-    return { aside + stance.ahead * glm::mix(10.0f, 28.0f, stance.crouch), hips + kHeadFromHips * glm::cos(stance.lean * kLeanAngle) };
 }
 inline float chest_height(Stance const& stance) { return glm::mix(115.0f, 60.0f, stance.crouch); }
 inline float body_height(Stance const& stance) { return glm::mix(180.0f, 108.0f, stance.crouch); }
@@ -125,6 +117,7 @@ inline Stance stance_of(SoldierState const& state)
     Stance stance;
     stance.crouch = state.crouch;
     stance.lean = state.lean;
+    stance.pitch = state.pitch;
     stance.ahead = { std::cos(state.yaw), std::sin(state.yaw) };
     glm::vec2 const right{ -stance.ahead.y, stance.ahead.x };
     stance.leaned = right * ((eye_height(stance) - hip_height(stance)) * std::sin(stance.lean * kLeanAngle));

@@ -176,6 +176,7 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     }
     stance.leaned = right * (reach * std::sin(stance.lean * kLeanAngle) / std::sin(kLeanAngle));
     stance.ahead = forward;
+    stance.pitch = input.axes[controls::kPitchAxis];
 
     // Up, across, down: nothing else moves it meanwhile.
     soldier.can_climb = false;

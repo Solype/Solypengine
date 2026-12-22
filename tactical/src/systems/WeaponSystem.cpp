@@ -1,4 +1,5 @@
 #include "WeaponSystem.hpp"
+#include "SoldierShape.hpp"
 #include "Controls.hpp"
 #include "Effects.hpp"
 #include "SoldierSystem.hpp"

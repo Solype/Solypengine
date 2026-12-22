@@ -1,4 +1,5 @@
 #include "EnemySystem.hpp"
+#include "SoldierShape.hpp"
 #include "Effects.hpp"
 #include "GameSystem.hpp"
 #include "Net.hpp"

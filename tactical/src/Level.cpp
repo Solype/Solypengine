@@ -71,42 +71,6 @@ components3d::AnimationLayers enemy_layers()
 {
     return { { { .clip = enemy::kPointing, .from_bone = "Shoulder.R", .weight = 0.0f } } };
 }
-std::optional<Passing> pass_through(Stance const& stance, glm::vec3 feet, glm::vec3 from, glm::vec3 direction)
-{
-    // Straight up to the hips; above, turned to the side as a whole, as the
-    // model's back (AppearanceSystem), up to the middle of the head.
-    float const hips = hip_height(stance);
-    glm::vec3 const waist(0.0f, 0.0f, hips);
-    float const back_length = glm::distance(head_of(stance), waist);
-    glm::vec3 const back = (head_of(stance) - waist) / back_length;
-    float const legs = 0.45f * body_height(stance);
-    glm::vec3 const start = from - feet;
-    glm::vec3 const way = glm::normalize(direction);
-
-    std::optional<Passing> nearest;
-    float closest = 0.0f;
-    // Where the shot comes closest to the line from base to base + axis * length.
-    auto const cross = [&](glm::vec3 base, glm::vec3 axis, float length, bool upper) {
-        glm::vec3 const w = start - base;
-        float const b = glm::dot(way, axis);
-        float const parallel = 1.0f - b * b;
-        float const along = parallel < 1e-4f ? length : std::clamp((glm::dot(axis, w) - b * glm::dot(way, w)) / parallel, 0.0f, length);
-        float const ahead = glm::dot(base + axis * along - start, way);
-        float const off = glm::length(w + way * ahead - axis * along);
-        if (ahead <= 0.0f || off >= kPlayerRadius || (nearest && ahead >= closest))
-            return;
-        // From the neck up, the head alone: not beside it, over the shoulder.
-        bool const head = upper && along > back_length - 10.0f;
-        if (head && off >= kHeadRadius)
-            return;
-        closest = ahead;
-        nearest = Passing{ start + way * ahead, head ? BodyPart::Head : !upper && along < legs ? BodyPart::Leg : BodyPart::Torso };
-    };
-    cross(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f), hips, false);
-    cross(waist, back, back_length, true);
-    return nearest;
-}
-
 components3d::BoneRotations bent_back() { return { { { "Abdomen", {} } } }; }
 
 constexpr float kCrateSide = 80.0f;

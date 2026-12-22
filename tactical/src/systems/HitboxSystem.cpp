@@ -1,4 +1,5 @@
 #include "HitboxSystem.hpp"
+#include "SoldierShape.hpp"
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -8,7 +9,7 @@ namespace {
 using namespace tactical;
 
 constexpr float kWire = 0.8f;
-constexpr int kSides = 12;
+constexpr int kSides = 8;
 
 // A thin box from one point to the other: a Cuboid stands on its entity's
 // position, along its up axis.
@@ -44,7 +45,7 @@ void cylinder(ecs::Command& command, glm::vec3 base, glm::vec3 axis, float lengt
     for (int i = 0; i < kSides; ++i) {
         line(command, base + around(i), base + around(i + 1), color);
         line(command, top + around(i), top + around(i + 1), color);
-        if (i % 3 == 0)
+        if (i % 2 == 0)
             line(command, base + around(i), top + around(i), color);
     }
 }
@@ -79,25 +80,24 @@ void HitboxSystem::execute(float, Accessor sys, ecs::Command& command)
     renderer::Color const legs = renderer::Color::from_rgba8(60, 220, 90);
     renderer::Color const back = renderer::Color::from_rgba8(240, 210, 50);
     renderer::Color const head = renderer::Color::from_rgba8(240, 50, 50);
-    // As pass_through: straight up to the hips, then the back to the
-    // middle of the head; the head, from 10 under it.
+    renderer::Color const arms = renderer::Color::from_rgba8(60, 170, 240);
+    // As pass_through: a capsule on each bone, the head a ball too.
     for (auto [entity, soldier, transform] : sys.query<Soldier, ecs::Transform>()) {
         if (entity == level->player || soldier.state.health <= 0.0f || soldier.state.round != level->round)
             continue;
-        Stance const stance = stance_of(soldier.state);
-        glm::vec3 const feet = transform.get_local_position();
-        glm::vec3 const waist = feet + glm::vec3(0.0f, 0.0f, hip_height(stance));
-        glm::vec3 const top = feet + head_of(stance);
-        float const length = glm::distance(top, waist);
-        glm::vec3 const axis = (top - waist) / length;
-        cylinder(command, feet, glm::vec3(0.0f, 0.0f, 1.0f), hip_height(stance), kPlayerRadius, legs);
-        cylinder(command, waist, axis, length - 10.0f, kPlayerRadius, back);
-        cylinder(command, top - axis * 10.0f, axis, 10.0f, kHeadRadius, head);
-        sphere(command, top, kHeadRadius, head);
+        for (Capsule const& capsule : capsules_of(stance_of(soldier.state), transform.get_local_position())) {
+            renderer::Color const color = capsule.part == BodyPart::Head ? head : capsule.part == BodyPart::Leg ? legs
+                : capsule.part == BodyPart::Arm ? arms : back;
+            float const length = glm::distance(capsule.from, capsule.to);
+            glm::vec3 const axis = length > 0.0f ? (capsule.to - capsule.from) / length : glm::vec3(0.0f, 0.0f, 1.0f);
+            cylinder(command, capsule.from, axis, length, capsule.radius, color);
+            if (capsule.part == BodyPart::Head)
+                sphere(command, (capsule.from + capsule.to) * 0.5f, capsule.radius, color);
+        }
     }
     // The robots': boxes on their bones.
     for (auto [entity, hitbox, collider, global] : sys.query<Hitbox, physics::Collider3D, ecs::GlobalTransform>()) {
-        renderer::Color const color = hitbox.part == BodyPart::Head ? head : hitbox.part == BodyPart::Leg ? legs : back;
+        renderer::Color const color = hitbox.part == BodyPart::Head ? head : hitbox.part == BodyPart::Leg ? legs : hitbox.part == BodyPart::Arm ? arms : back;
         auto const corner = [&](int i) {
             glm::vec3 const sign(i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f);
             return glm::vec3(global.matrix * glm::vec4(collider.offset + collider.half_extents * sign, 1.0f));

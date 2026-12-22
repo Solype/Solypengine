@@ -24,7 +24,6 @@ namespace tactical {
 inline constexpr float kEyeHeight = 165.0f;
 inline constexpr float kPlayerRadius = 30.0f;
 inline constexpr float kPlayerHeight = 180.0f;
-inline constexpr float kHeadRadius = 15.0f;
 
 // The other players, both hands on their rifle: models/make_player.py. The
 // clips of the upper body go over those of the legs, see AppearanceSystem.
@@ -185,13 +184,6 @@ void add_soldier(ecs::registry& reg, ecs::entity entity);
 components3d::MeshRenderer rifle_mesh(Level const& level);
 // What shows a player to the others.
 components3d::MeshRenderer soldier_mesh(Level const& level);
-// Where a bullet from there passes through a player, from its feet, and in
-// which part.
-struct Passing {
-    glm::vec3 point;
-    BodyPart part;
-};
-std::optional<Passing> pass_through(Stance const& stance, glm::vec3 feet, glm::vec3 from, glm::vec3 direction);
 // What shows and stops an enemy or a crate, for its copy on a client too.
 components3d::MeshRenderer enemy_mesh(Level const& level, std::uint8_t look);
 physics::Collider3D enemy_collider();
