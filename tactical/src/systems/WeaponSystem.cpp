@@ -1,4 +1,5 @@
 #include "WeaponSystem.hpp"
+#include "SoldierShape.hpp"
 #include "Controls.hpp"
 #include "Effects.hpp"
 #include "SoldierSystem.hpp"
@@ -21,7 +22,6 @@ constexpr float kTakeDownReach = 140.0f;
 constexpr float kStrikeReach = 140.0f;
 constexpr float kStrikeTime = 0.45f;
 constexpr float kStrikeDamage = 50.0f;
-constexpr float kHeadRadius = 15.0f;
 
 float toward(float value, float goal, float most)
 {
@@ -194,14 +194,10 @@ std::optional<WeaponSystem::Mate> WeaponSystem::find_mate(Context& context, glm:
             continue;
         glm::vec3 const feet = transform.get_local_position();
         auto const passes = pass_through(stance, feet, from, direction);
-        if (!passes || glm::distance(from, feet + *passes) > reach)
+        if (!passes || glm::distance(from, feet + passes->point) > reach)
             continue;
-        float const height = passes->z / body_height(stance);
-        // Beside the head, over the shoulder.
-        if (height > 0.85f && glm::distance(glm::vec2(*passes), stance.leaned) > kHeadRadius)
-            continue;
-        reach = glm::distance(from, feet + *passes);
-        nearest = Mate{ entity, feet + *passes, height > 0.85f ? BodyPart::Head : height < 0.45f ? BodyPart::Leg : BodyPart::Torso };
+        reach = glm::distance(from, feet + passes->point);
+        nearest = Mate{ entity, feet + passes->point, passes->part };
     }
     return nearest;
 }

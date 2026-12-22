@@ -143,24 +143,40 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     glm::vec2 const forward{ std::cos(yaw), std::sin(yaw) };
     glm::vec2 const right{ -forward.y, forward.x };
 
-    // To the side, as far as the walls let it.
-    float const asked = down || climbing ? 0.0f
-        : (input.held(controls::kLeanRight) ? 1.0f : 0.0f) - (input.held(controls::kLeanLeft) ? 1.0f : 0.0f);
+    // To the side, as far as the walls let it: a press leans, another, or
+    // going down, stands back up.
+    if (input.just_pressed(controls::kLeanRight))
+        stance.leaning = stance.leaning > 0.0f ? 0.0f : 1.0f;
+    if (input.just_pressed(controls::kLeanLeft))
+        stance.leaning = stance.leaning < 0.0f ? 0.0f : -1.0f;
+    if (down)
+        stance.leaning = 0.0f;
+    float const asked = climbing ? 0.0f : stance.leaning;
     // Fast, then easing in: about a quarter of a second.
     float const turned = dt * (1.0f + 8.0f * std::abs(asked - stance.lean));
     stance.lean += std::clamp(asked - stance.lean, -turned, turned);
     float const reach = lean_reach(stance);
+    auto const world = sys.resource<physics::PhysicsWorld3D>();
     if (stance.lean != 0.0f) {
         glm::vec3 const side = glm::vec3(right, 0.0f) * (stance.lean > 0.0f ? 1.0f : -1.0f);
-        // Where the head is upright, and as low as it gets.
-        for (float const height : { eye_height(stance), eyes_of(stance).z })
-            if (auto const wall = level.building.trace(transform.get_local_position() + glm::vec3(0.0f, 0.0f, height), side, reach + kLeanRoom)) {
-                float const aside = std::clamp(wall->distance - kLeanRoom, 0.0f, reach);
-                float const most = std::asin(aside / reach * std::sin(kLeanAngle)) / kLeanAngle;
-                stance.lean = std::clamp(stance.lean, -most, most);
-            }
+        // Where the head is upright, and as low as it gets. Walls, and a crate
+        // or a robot too: the camera never goes into them.
+        for (float const height : { eye_height(stance), eyes_of(stance).z }) {
+            glm::vec3 const head = transform.get_local_position() + glm::vec3(0.0f, 0.0f, height);
+            float distance = reach + kLeanRoom;
+            if (auto const wall = level.building.trace(head, side, distance))
+                distance = wall->distance;
+            if (world.is_valid())
+                if (auto const thing = world->raycast(head, side, distance, channel::kShot | channel::kHitbox, true))
+                    distance = thing->distance;
+            float const aside = std::clamp(distance - kLeanRoom, 0.0f, reach);
+            float const most = std::asin(aside / reach * std::sin(kLeanAngle)) / kLeanAngle;
+            stance.lean = std::clamp(stance.lean, -most, most);
+        }
     }
     stance.leaned = right * (reach * std::sin(stance.lean * kLeanAngle) / std::sin(kLeanAngle));
+    stance.ahead = forward;
+    stance.pitch = input.axes[controls::kPitchAxis];
 
     // Up, across, down: nothing else moves it meanwhile.
     soldier.can_climb = false;
@@ -178,7 +194,6 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
         return;
     }
     if (body.grounded && !down) {
-        auto const world = sys.resource<physics::PhysicsWorld3D>();
         auto const climb = find_climb(level.building, world.is_valid() ? world.operator->().operator->() : nullptr, transform.get_local_position(), forward);
         soldier.can_climb = climb.has_value();
         if (climb && input.just_pressed(controls::kJump)) {

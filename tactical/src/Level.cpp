@@ -71,19 +71,6 @@ components3d::AnimationLayers enemy_layers()
 {
     return { { { .clip = enemy::kPointing, .from_bone = "Shoulder.R", .weight = 0.0f } } };
 }
-std::optional<glm::vec3> pass_through(Stance const& stance, glm::vec3 feet, glm::vec3 from, glm::vec3 direction)
-{
-    // Their capsule, seen from the side.
-    float const flat = glm::length(glm::vec2(direction));
-    float const reach = glm::distance(glm::vec2(from), glm::vec2(feet)) / std::max(flat, 0.01f);
-    glm::vec3 const passes = from + direction * reach - feet;
-    // Leaning, its top is to the side.
-    float const height = body_height(stance);
-    glm::vec2 const middle = stance.leaned * glm::smoothstep(0.4f * height, 0.85f * height, passes.z);
-    if (glm::length(glm::vec2(passes) - middle) >= kPlayerRadius || passes.z <= 0.0f || passes.z >= height)
-        return std::nullopt;
-    return passes;
-}
 components3d::BoneRotations bent_back() { return { { { "Abdomen", {} } } }; }
 
 constexpr float kCrateSide = 80.0f;
@@ -212,7 +199,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     // BuildingSystem fills them: it has all of it to show.
     level.chunks.assign(static_cast<std::size_t>(Building::kChunksX * Building::kChunksY), {});
     level.time = 0.0f;
-    level.targets = static_cast<int>(level.building.targets().size());
+    level.targets = level.with_enemies ? static_cast<int>(level.building.targets().size()) : 0;
     level.targets_down = 0;
     level.shots = 0;
     level.shots_hit = 0;
@@ -224,7 +211,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     level.gone.clear();
     level.predicted.fill({});
     if (level.simulates()) {
-        for (std::size_t i = 0; i < level.building.targets().size(); ++i)
+        for (std::size_t i = 0; level.with_enemies && i < level.building.targets().size(); ++i)
             add_target(reg, level, level.building.targets()[i], i);
         for (glm::ivec2 const block : level.building.crates())
             add_crate(reg, block);

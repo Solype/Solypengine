@@ -114,6 +114,12 @@ struct HudState {
 struct Level {
     net::Mode mode = net::Mode::Offline;
     bool headless = false;
+    // shortcut: no robots unless `--enemies` is given, to try the moves in
+    // peace; back on by default once that is done.
+    bool with_enemies = false;
+    // F3: the hitboxes, as wires. shortcut: shown from the start while the
+    // lean is tried; off by default once that is done.
+    bool show_hitboxes = true;
     // Not on a client: it only predicts its own player.
     bool simulates() const { return mode != net::Mode::Client; }
     // Counts the buildings: see Mission. 0: none yet.
@@ -178,8 +184,6 @@ void add_soldier(ecs::registry& reg, ecs::entity entity);
 components3d::MeshRenderer rifle_mesh(Level const& level);
 // What shows a player to the others.
 components3d::MeshRenderer soldier_mesh(Level const& level);
-// Where a bullet from there passes through a player, from its feet.
-std::optional<glm::vec3> pass_through(Stance const& stance, glm::vec3 feet, glm::vec3 from, glm::vec3 direction);
 // What shows and stops an enemy or a crate, for its copy on a client too.
 components3d::MeshRenderer enemy_mesh(Level const& level, std::uint8_t look);
 physics::Collider3D enemy_collider();

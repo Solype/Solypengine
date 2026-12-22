@@ -1,4 +1,5 @@
 #include "EnemySystem.hpp"
+#include "SoldierShape.hpp"
 #include "Effects.hpp"
 #include "GameSystem.hpp"
 #include "Net.hpp"
@@ -316,7 +317,7 @@ void EnemySystem::shoot(Accessor& sys, ecs::Command& command, Level& level, glm:
     flash(command, muzzle, 400.0f, 0.05f);
 
     auto const on_player = pass_through(prey.stance, feet, muzzle, direction);
-    float length = on_player ? glm::distance(muzzle, feet + *on_player) : kSight * 2.0f;
+    float length = on_player ? glm::distance(muzzle, feet + on_player->point) : kSight * 2.0f;
     auto const wall = level.building.trace(muzzle, direction, length);
     if (wall)
         length = wall->distance;

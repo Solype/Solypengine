@@ -4,6 +4,7 @@
 //   tactical_tests <test, or "all"> <game library> <directory of its systems, or ""> <plugin library>...
 #include "Controls.hpp"
 #include "Level.hpp"
+#include "SoldierShape.hpp"
 #include "animation/Model.hpp"
 #include "audio/SoundQueue.hpp"
 #include "components/Collider3D.hpp"
@@ -115,6 +116,7 @@ struct Game {
         reg.emplace_resource<audio::SoundQueue>();
         state = &reg.emplace_resource<ecs::EngineState>();
         state->arguments = std::move(arguments);
+        state->arguments.push_back("--enemies");
         state->headless = headless;
         reg.register_event<input::KeyEvent>(ecs::EventScope::Frame);
         reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
@@ -328,6 +330,7 @@ void test_keys(Game& g)
         g.frame(frames);
         float const now = glm::length(glm::vec2(g.player<physics::RigidBody3D>().linear_velocity));
         g.input().buttons = 0;
+        g.player<Stance>().leaning = 0.0f;
         g.frame(20);
         return now;
     };
@@ -448,14 +451,64 @@ void test_friends(Game& g)
         g.player<Weapon>().aim = 1.0f;
         g.player<Weapon>().cooldown = 0.0f;
         g.player<Weapon>().swing = 0.0f;
+        g.player<Weapon>().ammo = Weapon::kMagazine;
         g.look_at(there + point);
         float const before = health.left;
         g.hold(controls::kFire | controls::kAim, 1);
         return before - health.left;
     };
+    // Its hitbox on its model, whatever it does: each joint where its bone is,
+    // a bullet in its head there, none just over it.
+    state.yaw = -std::numbers::pi_v<float> / 2.0f;
+    state.pace = 0;
+    for (float const pitch : { -60.0f, 0.0f, 60.0f })
+        for (float const crouch : { 0.0f, 1.0f })
+            for (float const lean : { -1.0f, 0.0f, 1.0f }) {
+                state.pitch = pitch;
+                state.crouch = crouch;
+                state.lean = lean;
+                stance = stance_of(state);
+                g.frame(40);
+                std::size_t const body = g.reg.get_components<SoldierBody>().used_indices().front();
+                auto const joints = joints_of(stance, there);
+                float worst = 0.0f;
+                std::string_view where = "";
+                for (std::size_t i = 0; i < joint::kCount; ++i) {
+                    auto const at = anim::bone_placement(*g.reg.get_components<components3d::Pose>()[body],
+                        *g.reg.get_components<components3d::MeshRenderer>()[body], *g.reg.get_components<ecs::GlobalTransform>()[body], joint::kBones[i]);
+                    // The Head bone is at the bottom of the head, its z up the head.
+                    float const off = at ? glm::distance(glm::vec3(*at * glm::vec4(0.0f, 0.0f, i == joint::Head ? 11.4f : 0.0f, 1.0f)), joints[i]) : 999.0f;
+                    if (off > worst) {
+                        worst = off;
+                        where = joint::kBones[i];
+                    }
+                }
+                CHECK(worst < 3.0f, "its %s %.1f off its hitbox, pitch %.0f, crouch %.0f, lean %.0f", where.data(), static_cast<double>(worst),
+                    static_cast<double>(pitch), static_cast<double>(crouch), static_cast<double>(lean));
+                glm::vec3 const head = joints[joint::Head] - there;
+                health.left = 100.0f;
+                float const in_head = shoot(head);
+                health.left = 100.0f;
+                float const over = shoot(head + glm::vec3(0.0f, 0.0f, 25.0f));
+                health.left = 100.0f;
+                // Aiming up, its arms and rifle are in front of its head, and over it.
+                CHECK(pitch < 0.0f ? in_head > 0.0f : in_head == 100.0f && over == 0.0f, "%.0f in its head, %.0f over it, pitch %.0f, crouch %.0f, lean %.0f", static_cast<double>(in_head),
+                    static_cast<double>(over), static_cast<double>(pitch), static_cast<double>(crouch), static_cast<double>(lean));
+            }
+    state.pitch = state.crouch = state.lean = 0.0f;
+    stance = stance_of(state);
+    auto const joints = joints_of(stance, glm::vec3(0.0f));
+    // Its hitbox shows as wires, until F3.
+    state.round = g.level().round;
+    g.frame(2);
+    std::size_t const wires = g.count<HitboxWire>();
+    g.tap(KeyCode::F3);
+    g.frame(2);
+    CHECK(wires > 50 && g.count<HitboxWire>() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
+    g.tap(KeyCode::F3);
     CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
-    CHECK(shoot({ 0.0f, 0.0f, 40.0f }) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
+    CHECK(shoot((joints[joint::UpperLegL] + joints[joint::LowerLegL]) * 0.5f) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
     CHECK(shoot({ 60.0f, 0.0f, 120.0f }) == 0.0f && shoot({ 24.0f, 0.0f, 170.0f }) == 0.0f, "hurt by a bullet beside");
     stance.crouch = 1.0f;
     CHECK(shoot({ 0.0f, 0.0f, 150.0f }) == 0.0f, "hurt by a bullet over the head");
@@ -829,9 +882,30 @@ void test_stealth(Game& g)
         CHECK(camera.roll * view.x * right.x > 0.0f, "the view goes to %.0f and turns by %.0f", static_cast<double>(view.x), static_cast<double>(camera.roll));
         CHECK(glm::distance(turned * glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(above.x, above.z, above.y)) < 0.01f, "the weapon turns another way");
         CHECK((g.target(robot).noticed > 0.0f || g.target(robot).alarm > 0.0f) == (view.x > 0.0f), "leaning to %.0f", static_cast<double>(view.x));
+        // Let go, it stays; pressed again, it stands back up.
+        g.input().buttons = 0;
+        g.frame(10);
+        CHECK(g.player<Stance>().lean * (way == controls::kLeanRight ? 1.0f : -1.0f) > 0.9f, "it stands back up as the key is let go");
+        g.input().buttons = way;
+        g.frame(1);
         g.input().buttons = 0;
         g.frame(30);
     }
+    // Nor into a crate: the head stops short of it, as of a wall.
+    ecs::Transform placed;
+    placed.set_local_position(post + right * 70.0f);
+    physics::Collider3D box = physics::Collider3D::box({ 20.0f, 20.0f, 100.0f });
+    box.offset = { 0.0f, 0.0f, 100.0f };
+    box.channels = channel::kSolid | channel::kShot;
+    ecs::entity const crate = g.reg.create_entity(std::move(placed), std::move(box));
+    g.input().buttons = controls::kLeanRight;
+    g.frame(40);
+    float const beside = g.reg.get_components<ecs::Transform>()[g.level().view]->get_local_position().x * right.x;
+    CHECK(beside > 20.0f && beside < 35.0f, "its eyes %.0f to the side, the crate at 50", static_cast<double>(beside));
+    g.input().buttons = 0;
+    g.player<Stance>().leaning = 0.0f;
+    g.reg.delete_entity(crate);
+    g.frame(30);
     for (int x = kBlocks.x / 2 - 8; x < kBlocks.x / 2 + 10; ++x)
         for (int z = 0; z < kBlocks.z; ++z)
             g.level().building.set({ x, kBlocks.y - 39, z }, Material::None);
