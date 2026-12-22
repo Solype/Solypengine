@@ -8,6 +8,7 @@
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include "graphics/raylibrenderer/RaylibSpeaker.hpp"
+#include "graphics/raylibrenderer/ScreenEffects.hpp"
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
 #include "ecs/ISystem.hpp"
 #include <raylib.h>
@@ -100,9 +101,10 @@ public:
     void draw_sphere(Vector3 center, float radius, ::Color color, float specular = 1.0f,
         components3d::Material const* material = nullptr) const;
     void draw_cube(Matrix const& transform, ::Color color, float specular = 1.0f,
-        components3d::Material const* material = nullptr) const;
+        components3d::Material const* material = nullptr, components3d::Surface surface = components3d::Surface::Flat) const;
     void draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
-        float specular = 0.0f, components3d::Material const* material = nullptr) const;
+        float specular = 0.0f, components3d::Material const* material = nullptr,
+        components3d::Surface surface = components3d::Surface::Flat) const;
 
     // Many copies of the unit cube / unit sphere above in one draw call,
     // each placed by its own transform (unit sphere: scale by the radius,
@@ -110,7 +112,8 @@ public:
     // bullets. False when instanced shaders aren't available — then draw
     // them one by one with draw_cube / draw_sphere. Also in the shadow
     // pass.
-    bool draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f) const;
+    bool draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f,
+        components3d::Surface surface = components3d::Surface::Flat) const;
     bool draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f) const;
 
     // One entity's draw of a model, as draw_model takes it.
@@ -133,6 +136,8 @@ public:
     // every shader. Call once per frame, after the shadow pass (it fills
     // in the shadow part) and before the main 3D pass.
     void set_scene(SceneUniforms const& scene) const;
+
+    ScreenEffects& effects() const { return _effects; }
 
     // The render target being drawn into (0: the screen). A material
     // texture showing that very target is left out of the draw — a
@@ -197,8 +202,10 @@ private:
     // nullptr: skip the draw (shadow pass without a depth shader).
     ShaderLibrary::Program* program_for(components3d::Material const* material) const;
     void draw_primitive(Mesh const& mesh, Matrix const& transform, ::Color color, ::Color checker_color,
-        float tile_size, float specular, components3d::Material const* material) const;
-    bool draw_instanced(Mesh const& mesh, Matrix const* transforms, int count, ::Color color, float specular) const;
+        float tile_size, float specular, components3d::Material const* material,
+        components3d::Surface surface = components3d::Surface::Flat) const;
+    bool draw_instanced(Mesh const& mesh, Matrix const* transforms, int count, ::Color color, float specular,
+        components3d::Surface surface = components3d::Surface::Flat) const;
     // The first bone matrix of the pose a draw of `loaded` shows (an index
     // into pose_cache, in matrices); -1: the bind pose.
     static int pose_offset(LoadedModel const& loaded, int clip, float time, bool looping);
@@ -208,6 +215,8 @@ private:
     Texture2D const* material_texture(components3d::Material const* material) const;
 
     mutable std::size_t _current_target = 0;
+    mutable ScreenEffects _effects;
+    mutable float _shadow_area = 0.0f;
 
     // GPU resources, so they can only exist while the window (and its GL
     // context) does: created in init_window (the shadow map on first use),

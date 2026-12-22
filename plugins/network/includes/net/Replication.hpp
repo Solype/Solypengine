@@ -40,6 +40,8 @@ inline constexpr std::uint8_t kInputMessage = 2;
 // Client to server: the newest tick it rebuilt whole, which the server's
 // next deltas to it can start from.
 inline constexpr std::uint8_t kSnapshotAckMessage = 3;
+// Client to server: its last inputs, one for each tick (InputBuffer).
+inline constexpr std::uint8_t kInputsMessage = 4;
 inline constexpr std::uint8_t kFirstGameMessage = 16;
 
 // Component. Server: replicate this entity (`id` is given by the
@@ -60,6 +62,32 @@ struct Owner {
 // client: that entity's state is written onto it, instead of creating a
 // copy. Its input::PlayerInput is what the client sends to the server.
 struct LocalAvatar {};
+
+// Component, for a game that predicts its player: every input counts, once.
+// On the client's LocalAvatar, its last inputs are sent at every tick, so a
+// lost packet loses none. On the server's entity for that client, they wait
+// here and each tick takes one: the same steps on both sides. Without it, the
+// server only knows the newest input.
+struct InputBuffer {
+    // Sent again that many times.
+    static constexpr std::size_t kRepeated = 8;
+    // Waiting before the first is taken, for those that come late; past the
+    // most, two are taken as one.
+    static constexpr std::size_t kCushion = 2;
+    static constexpr std::size_t kMost = 6;
+
+    std::deque<input::PlayerInput> inputs;
+    std::uint32_t newest = 0;
+    bool flowing = false;
+
+    // Client: `input`, of the tick it has.
+    void sample(input::PlayerInput const& input);
+    // Server: those not known yet, oldest first.
+    void receive(std::vector<input::PlayerInput> const& received);
+    // Server: the input of this tick. Nothing if none came in time: the last
+    // one goes on.
+    std::optional<input::PlayerInput> next();
+};
 
 // Resource a game emplaces (on server and client alike) to replicate
 // entities, then fills with add<T>() in its on_init. Owned by the game:
@@ -88,6 +116,10 @@ public:
     // is blended with blend_transform unless another is given.
     template<typename T>
     void add(std::uint16_t id, Writer<T> write, Reader<T> read, Blend<T> blend = {});
+
+    // The LocalAvatar keeps its own: what the client predicts. The game
+    // corrects it, from something else it replicates.
+    void keep_local(std::uint16_t id);
 
     // --- Server --- //
 
@@ -154,6 +186,7 @@ public:
 private:
     struct Entry {
         std::uint16_t id;
+        bool local = false; // keep_local
         std::function<bool(ecs::registry&, ecs::entity, ByteWriter&)> write;
         std::function<bool(ecs::registry&, ecs::entity, ByteReader&)> read;
         std::function<void(ecs::registry&, ecs::entity)> remove;
@@ -306,6 +339,11 @@ bool read_nothing(ByteReader&, T&) { return true; }
 Bytes write_input(input::PlayerInput const& input, std::uint32_t tick);
 // false if it isn't a well-formed input message.
 bool read_input(std::span<std::uint8_t const> message, input::PlayerInput& input, std::uint32_t& tick);
+
+// Those of an InputBuffer, oldest first (kInputsMessage). Their ticks follow
+// each other.
+Bytes write_inputs(std::deque<input::PlayerInput> const& inputs);
+bool read_inputs(std::span<std::uint8_t const> message, std::vector<input::PlayerInput>& inputs);
 
 // The client's acknowledgement of a rebuilt tick (kSnapshotAckMessage).
 Bytes write_snapshot_ack(std::uint32_t tick);

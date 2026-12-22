@@ -173,18 +173,21 @@ void describe_3d(ecs::registry& reg)
         .field("shader", &Material::shader)
         .field("texture", &Material::texture);
 
+    std::vector<std::string> const surfaces{ "Flat", "Brick", "Concrete", "Wood", "Fabric", "Metal", "Tiles", "Planks" };
     reg.describe_component<Plane>()
         .field("size", &Plane::size).step(1.0f)
         .field("color", &Plane::color)
         .field("checker_color", &Plane::checker_color)
         .field("tile_size", &Plane::tile_size).range(0.0f, kHuge)
         .field("infinite", &Plane::infinite)
-        .field("specular", &Plane::specular).range(0.0f, 100.0f).step(0.01f);
+        .field("specular", &Plane::specular).range(0.0f, 100.0f).step(0.01f)
+        .enumeration("surface", &Plane::surface, surfaces);
 
     reg.describe_component<Cuboid>()
         .field("size", &Cuboid::size)
         .field("color", &Cuboid::color)
-        .field("specular", &Cuboid::specular).range(0.0f, 100.0f).step(0.01f);
+        .field("specular", &Cuboid::specular).range(0.0f, 100.0f).step(0.01f)
+        .enumeration("surface", &Cuboid::surface, surfaces);
 
     reg.describe_component<Sphere3D>()
         .field("radius", &Sphere3D::radius).range(0.0f, kHuge)
@@ -196,6 +199,7 @@ void describe_3d(ecs::registry& reg)
         .field("near_plane", &Camera::near_plane).range(0.001f, kHuge).step(0.01f)
         .field("far_plane", &Camera::far_plane).range(0.01f, kHuge).step(1.0f)
         .field("distance", &Camera::distance).range(0.0f, kHuge)
+        .field("roll", &Camera::roll).range(-180.0f, 180.0f)
         .field("pitch", &Camera::pitch).range(-89.0f, 89.0f)
         .field("active", &Camera::active)
         .field("target", &Camera::target);

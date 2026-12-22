@@ -4,6 +4,9 @@ file(GLOB TACTICAL_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 # One SYSTEM per file there (cmake/SplitSystems.cmake).
 file(GLOB TACTICAL_SYSTEMS CONFIGURE_DEPENDS src/systems/*.cpp)
 
+# Every block broken goes over the whole building.
+solypengine_hot(src/Building.cpp src/Plan.cpp)
+
 add_library(tactical SHARED ${TACTICAL_SOURCES})
 if(NOT SOLYPENGINE_SPLIT_SYSTEMS)
     target_sources(tactical PRIVATE ${TACTICAL_SYSTEMS})
@@ -17,7 +20,7 @@ set_target_properties(tactical PROPERTIES
 solypengine_claim_output(tactical)
 
 # Also in TacticalGame's GameInterface::plugins.
-set(TACTICAL_PLUGINS physics ui)
+set(TACTICAL_PLUGINS physics network ui)
 target_link_libraries(tactical PRIVATE game_headers glm ${TACTICAL_PLUGINS})
 
 if(SOLYPENGINE_SPLIT_SYSTEMS)
@@ -28,16 +31,21 @@ if(SOLYPENGINE_SPLIT_SYSTEMS)
             ${CMAKE_CURRENT_SOURCE_DIR}/includes
             ${CMAKE_SOURCE_DIR}/engine/includes
             ${CMAKE_SOURCE_DIR}/plugins/physics/includes
+            ${CMAKE_SOURCE_DIR}/plugins/network/includes
             ${CMAKE_SOURCE_DIR}/plugins/ui/includes)
 endif()
 
-# The robot is bullethell's. The sounds: sounds/make_sounds.py.
+# The sounds: sounds/make_sounds.py.
 file(GLOB TACTICAL_SOUNDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sounds/*.wav)
-file(COPY ${CMAKE_SOURCE_DIR}/bullethell/Robot.glb DESTINATION ${CMAKE_SOURCE_DIR}/games)
-file(COPY ${TACTICAL_SOUNDS} DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
+# Those of Level.hpp only: models/CREDITS.md has them all.
+foreach(model player rifle arms punk hoodie worker pistol)
+    file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/models/${model}.glb DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
+endforeach()
+file(COPY ${TACTICAL_SOUNDS} ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LiberationSans-Bold.ttf
+    ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LiberationSans-LICENSE.txt DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
 
 # The building alone.
-add_executable(building_tests tests/building_tests.cpp src/Building.cpp)
+add_executable(building_tests tests/building_tests.cpp src/Building.cpp src/Plan.cpp)
 target_include_directories(building_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
 target_link_libraries(building_tests PRIVATE glm)
 target_compile_features(building_tests PRIVATE cxx_std_20)
@@ -50,6 +58,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
     add_executable(tactical_tests
         tests/tactical_tests.cpp
         src/Building.cpp
+        src/Plan.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ui/src/Values.cpp
@@ -58,6 +67,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
         ${CMAKE_CURRENT_SOURCE_DIR}/includes
         ${CMAKE_SOURCE_DIR}/engine/includes
         ${CMAKE_SOURCE_DIR}/plugins/physics/includes
+        ${CMAKE_SOURCE_DIR}/plugins/network/includes
         ${CMAKE_SOURCE_DIR}/plugins/ui/includes)
     target_link_libraries(tactical_tests PRIVATE glm nlohmann_json::nlohmann_json)
     target_compile_features(tactical_tests PRIVATE cxx_std_20)
@@ -69,9 +79,9 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
         list(APPEND plugin_files $<TARGET_FILE:${plugin}>)
     endforeach()
     add_dependencies(tactical_tests tactical ${TACTICAL_PLUGINS})
-    # From the root: it reads ./games/Robot.glb.
+    # From the root: it reads ./games/tactical.
     # One each, to run at the same time.
-    foreach(part start targets walls flow)
+    foreach(part start keys targets friends walls windows enemies stealth moves flow net host lag)
         add_test(NAME tactical_${part}
             COMMAND tactical_tests ${part} $<TARGET_FILE:tactical> ${CMAKE_SOURCE_DIR}/games/tactical.systems ${plugin_files}
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

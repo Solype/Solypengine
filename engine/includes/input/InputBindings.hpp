@@ -46,6 +46,13 @@ struct InputBindings {
     std::vector<Key> keys;
     std::vector<Button> mouse_buttons;
 
+    // Those of the bits that a press switches on, and the next one off,
+    // instead of being held. `toggled`: which are on.
+    std::uint32_t toggles = 0;
+    std::uint32_t toggled = 0;
+    // PlayerInputSystem's: what was held at the last frame.
+    std::uint32_t held_before = 0;
+
     std::vector<Axis> mouse_axes;
     // Each axis is clamped to its range after the mouse moved it.
     std::array<Range, PlayerInput::kAxisCount> axis_ranges{};

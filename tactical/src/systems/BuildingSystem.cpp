@@ -24,7 +24,7 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
             collider.channels = channel::kSolid | channel::kDebris;
             ecs::GlobalTransform global = placed(transform);
             shown.push_back(command.create_entity(std::move(global), std::move(transform),
-                components3d::Cuboid{ glm::vec3(size.x, size.z, size.y), color_of(box.material), 0.1f }, std::move(collider),
+                components3d::Cuboid{ glm::vec3(size.x, size.z, size.y), color_of(box.material), box.material == Material::Ceramic ? 1.0f : 0.25f, surface_of(box.material) }, std::move(collider),
                 LevelPiece{}));
         }
     }

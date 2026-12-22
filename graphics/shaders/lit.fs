@@ -8,11 +8,13 @@
 // change what happens to `base` (or after solyShade). Hot-reloaded in
 // Debug builds, like everything in graphics/shaders/.
 #include "lighting.glsl"
+#include "surface.glsl"
 
 in vec3 fragPosition;
 in vec3 fragNormal;
 in vec2 fragTexCoord;
 in vec4 fragColor;
+in vec3 fragLocal;
 out vec4 finalColor;
 
 uniform sampler2D texture0;
@@ -20,6 +22,7 @@ uniform vec4 colDiffuse;
 
 uniform float checkerTile;
 uniform vec4 checkerColor;
+uniform int surfaceKind; // renderer::Surface
 
 void main()
 {
@@ -29,6 +32,16 @@ void main()
         base = mix(base, checkerColor, mod(cell.x + cell.y, 2.0));
     }
 
-    vec3 color = solyShade(base.rgb, fragNormal, fragPosition);
+    vec3 normal = fragNormal;
+    float shine = 1.0;
+    if (surfaceKind == SOLY_PLANKS) {
+        // The normal in the same axes: which side of the box this is.
+        vec3 side = normalize(cross(dFdx(fragLocal), dFdy(fragLocal)));
+        solySurface(surfaceKind, fragLocal, side, base.rgb, side, shine);
+    } else if (surfaceKind > 0) {
+        normal = normalize(normal);
+        solySurface(surfaceKind, fragPosition, normal, base.rgb, normal, shine);
+    }
+    vec3 color = solyShade(base.rgb, normal, fragPosition, shine);
     finalColor = vec4(solyFog(color, fragPosition), base.a);
 }

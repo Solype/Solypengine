@@ -166,6 +166,14 @@ sur le réseau (MTU).
 
 ## Étape 5 : prédiction du joueur local
 
+🟡 *(faite dans `tactical` : `net::InputBuffer` répète les 8 dernières commandes
+dans chaque paquet et le serveur en consomme une par tick ; le client simule
+son joueur avec les mêmes systèmes, garde où il était à chaque tick et ajoute
+l'écart que le serveur annonce, au lieu de rejouer la physique
+(`NetReceiveSystem`). `Replication::keep_local` empêche un snapshot d'écraser
+la position prédite. Reste à l'appliquer à bullethell, et la compensation de
+latence des tirs.)*
+
 Sans prédiction, le joueur ressent tout le RTT sur ses propres mouvements.
 C'est acceptable en LAN, pénible au-delà de 50 ms.
 

@@ -2,126 +2,18 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <random>
+#include <queue>
 
 namespace tactical {
 
 namespace {
 
-constexpr int kMinRoom = 2;
-constexpr int kMaxRoom = 4;
-constexpr int kWindowFrom = 4;
-constexpr std::size_t kMaxTargets = 10;
-
-// Cuts the building in two with a wall, then each half, until what is left
-// is a room. The wall has a doorway between its halves, so all of it can be
-// walked through; the walls built later end on the cells' sides, where there
-// is never one.
-struct Builder {
-    Building& building;
-    std::mt19937& random;
-    std::vector<Building::Room>& rooms;
-
-    int below(int count) { return static_cast<int>(random() % static_cast<std::uint32_t>(count)); }
-
-    // Wall `line` (in cells), over the cells [from, to) along it.
-    void wall(bool along_x, int line, int from, int to, Material material)
-    {
-        for (int i = from * kCell + 1; i < to * kCell; ++i)
-            for (int z = 0; z < kBlocks.z; ++z)
-                building.set(block(along_x, line, i, z), material);
-    }
-    void open(bool along_x, int line, int cell, int bottom)
-    {
-        for (int i = kDoorFrom; i <= kDoorTo; ++i)
-            for (int z = bottom; z < kDoorHeight; ++z)
-                building.set(block(along_x, line, cell * kCell + i, z), Material::None);
-    }
-    static glm::ivec3 block(bool along_x, int line, int i, int z)
-    {
-        return along_x ? glm::ivec3{ i, line * kCell, z } : glm::ivec3{ line * kCell, i, z };
-    }
-
-    void split(Building::Room area)
-    {
-        glm::ivec2 const size = area.high - area.low;
-        if (size.x <= kMaxRoom && size.y <= kMaxRoom && (size.x * size.y <= 6 || below(3) == 0)) {
-            rooms.push_back(area);
-            return;
-        }
-        bool const can_x = size.x >= 2 * kMinRoom;
-        bool const can_y = size.y >= 2 * kMinRoom;
-        if (!can_x && !can_y) {
-            rooms.push_back(area);
-            return;
-        }
-        // Across the longer side.
-        bool const cut_x = can_x && (!can_y || size.x > size.y || (size.x == size.y && below(2) == 0));
-        int const axis = cut_x ? 0 : 1;
-        int const line = area.low[axis] + kMinRoom + below(size[axis] - 2 * kMinRoom + 1);
-        int const from = area.low[1 - axis];
-        int const to = area.high[1 - axis];
-        wall(!cut_x, line, from, to, below(3) == 0 ? Material::Hard : Material::Soft);
-        open(!cut_x, line, from + below(to - from), 0);
-        if (to - from >= 6)
-            open(!cut_x, line, from + below(to - from), 0);
-
-        Building::Room first = area;
-        Building::Room second = area;
-        first.high[axis] = line;
-        second.low[axis] = line;
-        split(first);
-        split(second);
-    }
-};
-
+// Along a wall seen from its side `normal`.
+glm::ivec3 along_wall(glm::vec3 normal)
+{
+    return std::abs(normal.x) > 0.5f ? glm::ivec3{ 0, 1, 0 } : glm::ivec3{ 1, 0, 0 };
 }
 
-Building::Building(std::uint32_t seed) : Building()
-{
-    // Its output is set by the standard, unlike the distributions'.
-    std::mt19937 random(seed);
-    Builder builder{ *this, random, _rooms };
-
-    // Around: hard, with windows and a few panels to blow up.
-    for (bool const along_x : { true, false }) {
-        int const cells = along_x ? kCellsX : kCellsY;
-        for (int const line : { 0, along_x ? kCellsY : kCellsX }) {
-            for (int z = 0; z < kBlocks.z; ++z)
-                for (int cell = 0; cell <= cells; ++cell)
-                    set(Builder::block(along_x, line, cell * kCell, z), Material::Hard);
-            for (int cell = 0; cell < cells; ++cell) {
-                int const kind = builder.below(5);
-                builder.wall(along_x, line, cell, cell + 1, kind == 0 ? Material::Soft : Material::Hard);
-                if (kind == 1)
-                    builder.open(along_x, line, cell, kWindowFrom);
-            }
-        }
-    }
-    _entrance = 1 + builder.below(kCellsX - 2);
-    builder.open(true, kCellsY, _entrance, 0);
-    builder.open(true, 0, 1 + builder.below(kCellsX - 2), 0);
-
-    builder.split({ { 0, 0 }, { kCellsX, kCellsY } });
-
-    for (Room const& room : _rooms) {
-        glm::ivec2 const size = room.high - room.low;
-        auto const cell = [&] {
-            int const x = room.low.x + builder.below(size.x);
-            int const y = room.low.y + builder.below(size.y);
-            return glm::ivec2{ x, y };
-        };
-        glm::ivec2 const target = cell();
-        // Not right behind the way in.
-        if (_targets.size() < kMaxTargets && target != glm::ivec2{ _entrance, kCellsY - 1 }) {
-            int const turn = builder.below(8);
-            _targets.push_back({ target, turn });
-        }
-        glm::ivec2 const crate = cell();
-        if (size.x * size.y >= 6 && crate != target && crate != glm::ivec2{ _entrance, kCellsY - 1 })
-            _crates.push_back(crate);
-    }
-    _changed.fill(true);
 }
 
 bool Building::inside(glm::ivec3 block)
@@ -144,7 +36,12 @@ void Building::set(glm::ivec3 block, Material material)
 {
     if (!inside(block))
         return;
-    _blocks[index(block)] = material;
+    Material& there = _blocks[index(block)];
+    if (block.z < kWalkHeight && (material == Material::None) != (there == Material::None)) {
+        std::uint8_t& count = _in_the_way[static_cast<std::size_t>(block.y * kBlocks.x + block.x)];
+        material == Material::None ? --count : ++count;
+    }
+    there = material;
     _changed[static_cast<std::size_t>(block.y / kCell * kChunksX + block.x / kCell)] = true;
 }
 
@@ -186,21 +83,161 @@ std::optional<Building::Hit> Building::trace(glm::vec3 origin, glm::vec3 directi
 
 std::optional<Building::Block> Building::shoot_out(glm::ivec3 block)
 {
-    if (at(block) != Material::Soft)
+    Material const material = at(block);
+    if (!breaks(material))
         return std::nullopt;
     set(block, Material::None);
-    return Block{ block, Material::Soft };
+    return Block{ block, material };
 }
 
 std::vector<Building::Block> Building::breach(glm::ivec3 block, glm::vec3 normal)
 {
-    glm::ivec3 const along = std::abs(normal.x) > 0.5f ? glm::ivec3{ 0, 1, 0 } : glm::ivec3{ 1, 0, 0 };
+    glm::ivec3 const along = along_wall(normal);
+    bool const window = block.z >= kHatchHeight;
     std::vector<Block> out;
     for (int i = -2; i <= 2; ++i)
-        for (int z = 0; z < kDoorHeight; ++z)
+        for (int z = window ? kWindowFrom : 0; z < (window ? kDoorHeight : kHatchHeight); ++z)
             if (auto const taken = shoot_out({ block.x + along.x * i, block.y + along.y * i, z }))
                 out.push_back(*taken);
     return out;
+}
+
+std::vector<Building::Block> Building::smash(glm::ivec3 block, glm::vec3 normal)
+{
+    glm::ivec3 const up{ 0, 0, 1 };
+    glm::ivec3 const along = along_wall(normal);
+    std::vector<Block> out;
+    for (glm::ivec3 const at : { block, block + along, block - along, block + up, block - up })
+        if (auto const taken = shoot_out(at))
+            out.push_back(*taken);
+    return out;
+}
+
+bool Building::empty(glm::vec3 low, glm::vec3 high) const
+{
+    glm::vec3 const corner = block_corner({ 0, 0, 0 });
+    glm::ivec3 const from(glm::floor((low - corner) / kBlock));
+    glm::ivec3 const to(glm::floor((high - corner) / kBlock));
+    for (int z = from.z; z <= to.z; ++z)
+        for (int y = from.y; y <= to.y; ++y)
+            for (int x = from.x; x <= to.x; ++x)
+                if (at({ x, y, z }) != Material::None)
+                    return false;
+    return true;
+}
+
+bool Building::walkable(glm::ivec2 block) const
+{
+    if (block.x < 1 || block.y < 1 || block.x >= kBlocks.x - 1 || block.y >= kBlocks.y - 1)
+        return false;
+    for (int y = block.y - 1; y <= block.y + 1; ++y)
+        for (int x = block.x - 1; x <= block.x + 1; ++x)
+            if (_in_the_way[static_cast<std::size_t>(y * kBlocks.x + x)] != 0)
+                return false;
+    return true;
+}
+
+std::vector<glm::vec2> Building::path(glm::vec2 from, glm::vec2 to, std::vector<glm::vec2> const& crates) const
+{
+    constexpr int kNone = -1;
+    constexpr int kNear = 8;
+    auto const node = [](glm::ivec2 at) { return static_cast<std::size_t>(at.y * kBlocks.x + at.x); };
+    std::vector<bool> taken(_in_the_way.size(), false);
+    for (glm::vec2 const crate : crates) {
+        glm::ivec2 const at = block_under(crate);
+        for (int y = std::max(at.y - 3, 0); y <= std::min(at.y + 3, kBlocks.y - 1); ++y)
+            for (int x = std::max(at.x - 3, 0); x <= std::min(at.x + 3, kBlocks.x - 1); ++x)
+                taken[node({ x, y })] = true;
+    }
+    auto const free = [&](glm::ivec2 at) { return walkable(at) && !taken[node(at)]; };
+    auto const nearest = [&](glm::vec2 point) {
+        glm::ivec2 const middle = block_under(point);
+        glm::ivec2 best(kNone);
+        int least = std::numeric_limits<int>::max();
+        for (int y = -kNear; y <= kNear; ++y)
+            for (int x = -kNear; x <= kNear; ++x)
+                if (int const away = x * x + y * y; away < least && free(middle + glm::ivec2{ x, y })) {
+                    least = away;
+                    best = middle + glm::ivec2{ x, y };
+                }
+        return best;
+    };
+    glm::ivec2 const start = nearest(from);
+    glm::ivec2 const goal = nearest(to);
+    if (start.x == kNone || goal.x == kNone)
+        return {};
+
+    // A*, 10 to the side, 14 across, never through a corner.
+    auto const left = [goal](glm::ivec2 at) {
+        glm::ivec2 const away = glm::abs(goal - at);
+        return 10 * std::max(away.x, away.y) + 4 * std::min(away.x, away.y);
+    };
+    std::vector<int> cost(_in_the_way.size(), std::numeric_limits<int>::max());
+    std::vector<int> before(_in_the_way.size(), kNone);
+    using Next = std::pair<int, int>; // what it costs in all, at least, and where
+    std::priority_queue<Next, std::vector<Next>, std::greater<>> next;
+    cost[node(start)] = 0;
+    next.emplace(left(start), static_cast<int>(node(start)));
+    while (!next.empty()) {
+        auto const [total, index] = next.top();
+        next.pop();
+        glm::ivec2 const at{ index % kBlocks.x, index / kBlocks.x };
+        if (at == goal)
+            break;
+        if (total > cost[node(at)] + left(at))
+            continue;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                glm::ivec2 const other = at + glm::ivec2{ x, y };
+                if ((x == 0 && y == 0) || !free(other) || !free({ other.x, at.y }) || !free({ at.x, other.y }))
+                    continue;
+                int const there = cost[node(at)] + (x != 0 && y != 0 ? 14 : 10);
+                if (there >= cost[node(other)])
+                    continue;
+                cost[node(other)] = there;
+                before[node(other)] = index;
+                next.emplace(there + left(other), static_cast<int>(node(other)));
+            }
+    }
+    if (start != goal && before[node(goal)] == kNone)
+        return {};
+
+    // From the goal back, only where it has to turn.
+    auto const straight = [&](glm::ivec2 a, glm::ivec2 b) {
+        // Every block the line touches, even by a corner.
+        glm::ivec2 const away = glm::abs(b - a);
+        int const along = away.x >= away.y ? 0 : 1;
+        int const across = 1 - along;
+        if (a[along] > b[along])
+            std::swap(a, b);
+        float const slope = static_cast<float>(b[across] - a[across]) / static_cast<float>(std::max(away[along], 1));
+        for (int i = 0; i <= away[along]; ++i) {
+            float const middle = static_cast<float>(a[across]) + slope * static_cast<float>(i);
+            float const half = std::abs(slope) * 0.5f + 0.01f;
+            for (int side = static_cast<int>(std::lround(middle - half)); side <= static_cast<int>(std::lround(middle + half)); ++side) {
+                glm::ivec2 at;
+                at[along] = a[along] + i;
+                at[across] = side;
+                if (!free(at))
+                    return false;
+            }
+        }
+        return true;
+    };
+    std::vector<glm::vec2> points{ glm::vec2(on_floor(goal)) };
+    glm::ivec2 turn = goal;
+    glm::ivec2 last = goal;
+    for (int index = before[node(goal)]; index != kNone; index = before[static_cast<std::size_t>(index)]) {
+        glm::ivec2 const at{ index % kBlocks.x, index / kBlocks.x };
+        if (!straight(turn, at)) {
+            points.push_back(glm::vec2(on_floor(last)));
+            turn = last;
+        }
+        last = at;
+    }
+    if (last != goal)
+        points.push_back(glm::vec2(on_floor(last)));
+    return points;
 }
 
 std::vector<Building::Block> Building::take_loose()

@@ -243,8 +243,8 @@ The suites run with no window and no plugin loading:
   noticed.
 
 - `tactical/tests/building_tests.cpp` covers the building of the tactical
-  game: every room can be reached, shots, charges, what falls.
-  `tactical_tests.cpp` plays the real game without a window, in four parts
+  game: every room can be reached, shots, charges, what falls, ways through.
+  `tactical_tests.cpp` plays the real game without a window, in parts
   (`ctest -R tactical`), in the same builds as `game_tests`.
 
 ### Profiling systems (Debug only)
@@ -265,16 +265,41 @@ systems: read them as relative weights and spikes, then confirm in Release.
 
 `./solypengine --game=tactical` (without `--game`, the engine asks which
 one), with `--seed=<n>` for a given building. Bring every robot down: one
-bullet in the head, three in the body; in the legs, it sits down.
+bullet in the head, three in the body; in the legs, it stays down on
+them. They shoot back, and 100 points of health have to last the whole building.
 
 | Input | Action |
 |---|---|
-| Mouse, left / right click | Look, shoot / aim down the sights |
-| ZQSD (WASD), Shift, Space | Move, walk, jump |
+| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held |
+| ZQSD (WASD) | Move: heard from close |
+| Shift, held | Sprint, forward only: heard from far |
+| A (Q) | Slow and silent walk, on or off |
+| E | Climb through a window or over low furniture, or jump |
+| Fn, Ctrl or C | Crouch: slower, silent, hidden behind a counter. Few keyboards send Fn: ThinkPads do, on Linux, but keep some keys pressed with it to themselves (Fn Space, Fn S) |
+| Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower |
 | R | Reload |
-| F | Stick a charge on a light wall: a doorway, 1.5 s later |
+| V | Strike: a hole in a light wall, or half a robot's health; from behind one that knows nothing, take it down without a noise |
+| F | Stick a charge on a light wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
 | B / N | The same building again / another one |
 | Escape | Pause (then A, Q on QWERTY, quits) |
+
+The HUD (`tactical/src/Hud.cpp`, `HudSystem`) is laid out as in the
+well-known tactical shooters: the clock at the top, the team on its left and
+the robots still up on its right, what they know of you under it; health on
+the bottom left, the rifle and the charges on the bottom right, who brought
+down whom on the top right. The crosshair opens as you move or shoot, an X on
+it tells a hit (red: down), red dots around it where you were hurt from. The
+keys are on the pause screen.
+
+A seed gives a building of 36 x 28 m (`tactical/src/Plan.cpp`): a main
+corridor, narrower ones that cross it up to the outside walls, and big rooms
+between them, each for something (`RoomKind`: offices, kitchen, meeting room,
+servers, long archives and locker rooms...) with its furniture, made of the same blocks as the walls. A
+piece that would close a passage isn't put there. Wood, fabric and ceramic
+break; metal (dark) doesn't. `building_tests --plan <seed>` prints one.
+
+A wall is light, hard, hard up to the height of a window's sill, or light in
+some cells and hard in the others.
 
 1 unit is 1 cm. Light walls (`Material::Soft`) lose the block a bullet
 hits, which goes on weaker, through two of them at most; dark ones stop
@@ -284,6 +309,38 @@ per block. `BuildingSystem` shows it as a few boxes per square of 8 x 8
 blocks, put together again when one changes. What no longer holds to the
 ground falls (`take_loose`). `build_level` (`Level.hpp`) starts another
 building over: everything in it has a `LevelPiece`.
+
+`EnemySystem` is the robots' side: each sees in front of it as far as the
+walls and crates let it, hears shots, charges, steps and sprinting (not the
+slow walk: `Level::noises`), turns there and, after half a second or so, shoots. Its
+bullets break light walls too. One that nothing alerted looks around, and
+takes a while to notice somebody: longer from far away, twice as long if
+they are crouched. Calm, they stroll from room to room, but for one in four
+that keeps its own. After a noise, or once they lose somebody, three at most
+run there and look around; the others wait, turned that way. They go by the
+doors and by what was blown up high enough to stand in (`Building::path`),
+not through hatches. Hit in the legs, one doesn't walk any more. They look
+like three of `tactical/models/`, the other players like `player.glb`: both
+hands on the rifle, which points where they look.
+
+Several can play the same building (`tactical/includes/Net.hpp`), 4 clients
+at most unless `--max-clients` says more:
+
+```bash
+./solypengine --game=tactical --server                  # plays, and hosts
+./solypengine --headless --game=tactical --server       # hosts only
+./solypengine --game=tactical --connect=192.168.1.10    # joins
+```
+
+The server alone plays the robots, bullets, charges and walls, and gives the
+seed. Each client moves its own player at once and is corrected from what the
+server says of it (`net::InputBuffer`, `NetReceiveSystem`). The server
+believes where a client says it is when that can be, so a slow host pulls
+nobody back; the blocks broken
+are sent one by one, all of them to who joins later. One who falls waits for
+the next building; `B` and `N` are the host's, or anybody's once it is over.
+Bullets, blows and charges hurt the other players as they do the robots, but
+a charge spares whoever placed it.
 
 ## Playing bullethell
 
@@ -327,7 +384,7 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
   tests/        headless ECS tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
-  shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
+  shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post.fs (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
 tactical/     Game plugin: Building (the blocks), Level, systems, sounds/ (made by make_sounds.py), tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
@@ -623,7 +680,12 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 ### Rendering and shaders
 
 - 3D pass when a `components3d::Camera` is `active`, otherwise 2D.
-  `renderer::Environment` holds the fog, shadow and specular settings.
+  `renderer::Environment` holds the fog, shadow and specular settings. Off
+  unless a game asks (`tactical` does): `filmic` (light added up as light,
+  film-like tones), `sky` (gradient, sun, clouds), `ambient_occlusion`,
+  `antialias` and `vignette`, the last three on the screen's picture only
+  (`ScreenEffects`). A `Cuboid` or a `Plane` can have a `Surface` (brick,
+  concrete, wood, fabric, metal, tiles, planks), computed, no texture.
 - Engine shaders: `graphics/shaders/` is the single source. CMake copies it
   to `./renderers/shaders` and embeds it as a fallback header. Debug builds
   read the source files directly and hot-reload them; a broken shader keeps

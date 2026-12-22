@@ -1,11 +1,14 @@
 #pragma once
 
 #include "Level.hpp"
+#include "audio/SoundQueue.hpp"
 #include "components/Collider3D.hpp"
 #include "components/RigidBody3D.hpp"
 #include "graphics/components3d.hpp"
 #include <algorithm>
+#include <cmath>
 #include <random>
+#include <numbers>
 #include <vector>
 
 // What flies off, sparks and marks: for the eyes only. `spawner`: an
@@ -26,9 +29,32 @@ inline glm::vec3 random_in_cube(float half)
     return { random_between(-half, half), random_between(-half, half), random_between(-half, half) };
 }
 
+inline components3d::Surface surface_of(Material material)
+{
+    switch (material) {
+        case Material::Soft: return components3d::Surface::Brick;
+        case Material::Hard: return components3d::Surface::Concrete;
+        case Material::Wood: return components3d::Surface::Wood;
+        case Material::Fabric: return components3d::Surface::Fabric;
+        case Material::Metal: return components3d::Surface::Metal;
+        case Material::Ceramic:
+        case Material::None: break;
+    }
+    return components3d::Surface::Flat;
+}
+
 inline renderer::Color color_of(Material material)
 {
-    return material == Material::Hard ? renderer::Color::from_rgba8(96, 104, 116) : renderer::Color::from_rgba8(206, 188, 156);
+    switch (material) {
+        case Material::Hard: return renderer::Color::from_rgba8(124, 132, 142);
+        case Material::Wood: return renderer::Color::from_rgba8(166, 116, 70);
+        case Material::Fabric: return renderer::Color::from_rgba8(66, 108, 142);
+        case Material::Ceramic: return renderer::Color::from_rgba8(232, 234, 236);
+        case Material::Metal: return renderer::Color::from_rgba8(78, 88, 102);
+        case Material::None:
+        case Material::Soft: break;
+    }
+    return renderer::Color::from_rgba8(176, 112, 88);
 }
 
 template<typename Spawner>
@@ -65,6 +91,29 @@ void throw_blocks(Spawner& spawner, std::vector<Building::Block> const& blocks, 
                 direction * speed * random_between(0.4f, 1.0f) + random_in_cube(speed * 0.35f), random_between(2.0f, 4.0f));
 }
 
+// Blocks just taken out of the building: shown here, and to the clients.
+template<typename Spawner>
+void fly_off(Spawner& spawner, Level& level, std::vector<Building::Block> const& blocks, glm::vec3 direction, float speed)
+{
+    if (blocks.empty())
+        return;
+    throw_blocks(spawner, blocks, direction, speed);
+    if (level.mode != net::Mode::Server)
+        return;
+    Broken broken{ .round = level.round, .by = level.by, .direction = direction, .speed = speed, .blocks = {} };
+    for (Building::Block const& block : blocks) {
+        broken.blocks.push_back(block.at);
+        level.gone.push_back(block.at);
+    }
+    level.broken.push_back(std::move(broken));
+}
+// What nothing holds any more comes down.
+template<typename Spawner>
+void collapse(Spawner& spawner, Level& level)
+{
+    fly_off(spawner, level, level.building.take_loose(), { 0.0f, 0.0f, -1.0f }, 60.0f);
+}
+
 // A dark spot where a bullet stopped.
 template<typename Spawner>
 void leave_mark(Spawner& spawner, glm::vec3 point, glm::vec3 normal)
@@ -76,6 +125,63 @@ void leave_mark(Spawner& spawner, glm::vec3 point, glm::vec3 normal)
     spawner.create_entity(std::move(global), std::move(transform),
         components3d::Cuboid{ flat, renderer::Color::from_rgba8(25, 25, 28), 0.0f }, Lifetime{ .left = 20.0f }, LevelPiece{},
         components3d::NotOccluding{});
+}
+
+// Takes a block out and lets what it held fall. False: it's too hard.
+template<typename Spawner>
+bool break_block(Spawner& spawner, Level& level, glm::ivec3 at, glm::vec3 direction)
+{
+    auto const block = level.building.shoot_out(at);
+    if (!block)
+        return false;
+    fly_off(spawner, level, { *block }, direction, 260.0f);
+    collapse(spawner, level);
+    return true;
+}
+
+// The way of a bullet, for an instant.
+template<typename Spawner>
+void tracer(Spawner& spawner, glm::vec3 from, glm::vec3 direction, float length)
+{
+    ecs::Transform transform = at(from + direction * length * 0.5f,
+        glm::angleAxis(std::atan2(direction.y, direction.x) + std::numbers::pi_v<float> / 2.0f, glm::vec3(0.0f, 0.0f, 1.0f))
+            * glm::angleAxis(-std::asin(std::clamp(direction.z, -1.0f, 1.0f)), glm::vec3(1.0f, 0.0f, 0.0f)));
+    ecs::GlobalTransform global = placed(transform);
+    spawner.create_entity(std::move(global), std::move(transform),
+        components3d::Cuboid{ { 1.2f, 1.2f, length }, renderer::Color::from_rgba8(255, 214, 120), 0.0f }, Lifetime{ .left = 0.05f },
+        LevelPiece{}, components3d::NotOccluding{});
+}
+
+// As heard from where the player is: muffled by the walls in between.
+template<typename Accessor>
+void play_at(Accessor& sys, Level const& level, renderer::AssetId sound, glm::vec3 point, float volume, float reach)
+{
+    auto sounds = sys.template resource<audio::SoundQueue>();
+    if (!sounds.is_valid() || level.headless)
+        return;
+    glm::vec3 const ear = level.ear;
+    glm::vec3 const way = point - ear;
+    // Short of what made the sound, which may be on a wall.
+    bool const muffled = level.building.trace(ear, way, glm::length(way) - kBlock).has_value();
+    sounds->play(sound, point, { .volume = volume, .pitch = random_between(0.94f, 1.06f), .min_distance = 250.0f,
+        .max_distance = reach, .occlusion = muffled ? 0.55f : 0.0f });
+}
+
+// A player, by an enemy or another player. The server's to say.
+template<typename Accessor>
+void wound(Accessor& sys, Level const& level, ecs::entity player, Health& health, float amount, glm::vec3 from)
+{
+    health.from = from;
+    health.left = std::max(health.left - amount, 0.0f);
+    health.hurt = 1.0f;
+    if (auto sounds = sys.template resource<audio::SoundQueue>(); sounds.is_valid() && player == level.player)
+        sounds->play(level.sounds.hurt, { .volume = 0.8f, .pitch = random_between(0.95f, 1.05f) });
+}
+
+inline void sparks(auto& spawner, glm::vec3 point, glm::vec3 normal)
+{
+    for (int i = 0; i < 4; ++i)
+        throw_piece(spawner, point, 2.5f, renderer::Color::from_rgba8(255, 190, 80), normal * 150.0f + random_in_cube(120.0f), 0.5f);
 }
 
 // A short light.

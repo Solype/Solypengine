@@ -9,10 +9,14 @@ void TargetSystem::setup(ecs::SystemSetup& setup)
 
 void TargetSystem::execute(float dt, Accessor sys, ecs::Command&)
 {
-    for (auto [entity, target, bones, transform] : sys.query<tactical::Target, components3d::BoneRotations, ecs::Transform>()) {
-        if (bones.turns.empty())
+    for (auto [entity, target, layers, bones, animation, transform] : sys.query<tactical::Target, components3d::AnimationLayers,
+             components3d::BoneRotations, components3d::SkeletalAnimation, ecs::Transform>()) {
+        if (layers.layers.empty() || bones.turns.empty())
             continue;
         target.flinch = std::max(target.flinch - dt, 0.0f);
+        layers.layers.front().weight = glm::smoothstep(0.0f, 1.0f, target.raised);
+        if (target.crippled && !target.down)
+            animation.time = std::min(animation.time, tactical::enemy::kCrippledTime);
         // Bent the way it was pushed, in its own axes.
         glm::vec3 const push = glm::inverse(transform.get_local_rotation()) * target.push;
         glm::vec3 const axis = glm::cross(glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(push.x, push.y, 0.0f));

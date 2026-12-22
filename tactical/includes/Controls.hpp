@@ -22,6 +22,11 @@ inline constexpr std::uint32_t kFire = 1u << 6;
 inline constexpr std::uint32_t kAim = 1u << 7;
 inline constexpr std::uint32_t kReload = 1u << 8;
 inline constexpr std::uint32_t kCharge = 1u << 9;
+inline constexpr std::uint32_t kCrouch = 1u << 10;
+inline constexpr std::uint32_t kLeanLeft = 1u << 11;
+inline constexpr std::uint32_t kMelee = 1u << 12;
+inline constexpr std::uint32_t kLeanRight = 1u << 13;
+inline constexpr std::uint32_t kSprint = 1u << 14;
 
 // Radians on the ground, forward = (cos, sin). At first toward -y.
 inline constexpr std::size_t kYawAxis = 0;
@@ -39,11 +44,20 @@ inline input::InputBindings bindings()
         { input::KeyCode::S, kBack },
         { input::KeyCode::A, kLeft },
         { input::KeyCode::D, kRight },
-        { input::KeyCode::Space, kJump },
-        { input::KeyCode::LeftShift, kWalk },
+        { input::KeyCode::E, kJump },
+        { input::KeyCode::LeftShift, kSprint },
+        { input::KeyCode::Q, kWalk },
         { input::KeyCode::R, kReload },
         { input::KeyCode::F, kCharge },
+        { input::KeyCode::Fn, kCrouch },
+        // For the keyboards that don't send Fn.
+        { input::KeyCode::LeftControl, kCrouch },
+        { input::KeyCode::C, kCrouch },
+        { input::KeyCode::LeftAlt, kLeanLeft },
+        { input::KeyCode::Space, kLeanRight },
+        { input::KeyCode::V, kMelee },
     };
+    bindings.toggles = kWalk;
     bindings.mouse_buttons = { { input::MouseButton::Left, kFire }, { input::MouseButton::Right, kAim } };
     bindings.mouse_axes = {
         { input::InputBindings::MouseAxis::MotionX, kYawAxis, 0.0022f },

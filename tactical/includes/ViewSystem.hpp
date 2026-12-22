@@ -1,13 +1,15 @@
 #pragma once
 
 #include "Level.hpp"
+#include "components/components2d.hpp"
 #include "graphics/components3d.hpp"
 #include "input/PlayerInput.hpp"
 #include "ui/Components.hpp"
 
-// The view follows the mouse at every frame; narrower down the sights.
+// The view follows the mouse at every frame; narrower down the sights, tilted when
+// leaning.
 SYSTEM(ViewSystem,
-    ecs::Components<components3d::Camera, ecs::DrawnRotation, input::PlayerInput, tactical::Weapon, tactical::Crosshair, ui::Box>,
+    ecs::Components<components3d::Camera, ecs::DrawnRotation, input::PlayerInput, tactical::Weapon, tactical::Stance>,
     ecs::Resources<tactical::Level>)
 {
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }

@@ -11,13 +11,17 @@ using namespace tactical;
 namespace {
 
 constexpr float kShotInterval = 0.1f;
-constexpr float kReloadTime = 1.8f;
 constexpr float kReach = 6000.0f;
 // Soft walls a bullet goes through, weaker each time.
 constexpr int kPierced = 2;
 constexpr float kAfterWall = 0.6f;
 constexpr float kChargeReach = 220.0f;
 constexpr float kBlast = 220.0f;
+constexpr float kTakeDownReach = 140.0f;
+constexpr float kStrikeReach = 140.0f;
+constexpr float kStrikeTime = 0.45f;
+constexpr float kStrikeDamage = 50.0f;
+constexpr float kHeadRadius = 15.0f;
 
 float toward(float value, float goal, float most)
 {
@@ -37,15 +41,26 @@ void WeaponSystem::execute(float dt, Accessor sys, ecs::Command& command)
         return;
     auto locked = sys.resource<Level>().operator->();
     Level& level = *locked.operator->();
-    auto& input = sys.get<input::PlayerInput>(level.player);
-    auto& transform = sys.get<ecs::Transform>(level.player);
-    auto& weapon = sys.get<Weapon>(level.player);
-    if (!input || !transform || !weapon)
-        return;
+    for (auto [entity, soldier, input, transform, weapon, stance, health] :
+        sys.query<Soldier, input::PlayerInput, ecs::Transform, Weapon, Stance, Health>()) {
+        if (health.left <= 0.0f || level.round == 0)
+            continue;
+        auto& owner = sys.get<net::Owner>(entity);
+        level.by = owner ? owner->client : 0;
+        Context context{ sys, command, level, transform.get_local_position() + eyes_of(stance),
+            controls::look_direction(input), &soldier, entity, entity == level.player };
+        use(context, weapon, input, dt);
+    }
+    level.by = 0;
+    if (level.simulates())
+        blow_charges(sys, command, level, dt);
+}
 
-    Context context{ sys, command, level, transform->get_local_position() + glm::vec3(0.0f, 0.0f, kEyeHeight),
-        controls::look_direction(*input) };
-
+void WeaponSystem::use(Context& context, Weapon& held, input::PlayerInput& given, float dt)
+{
+    Weapon *const weapon = &held;
+    input::PlayerInput *const input = &given;
+    bool const real = context.level.simulates();
     weapon->cooldown = std::max(weapon->cooldown - dt, -dt);
     if (weapon->reloading > 0.0f) {
         weapon->reloading -= dt;
@@ -55,43 +70,47 @@ void WeaponSystem::execute(float dt, Accessor sys, ecs::Command& command)
         }
     } else if (weapon->ammo < Weapon::kMagazine
         && (input->just_pressed(controls::kReload) || (weapon->ammo == 0 && input->just_pressed(controls::kFire)))) {
-        weapon->reloading = kReloadTime;
-        if (auto sounds = sys.resource<audio::SoundQueue>(); sounds.is_valid())
-            sounds->play(level.sounds.reload);
-    } else if (input->held(controls::kFire) && weapon->cooldown < dt * 0.5f && weapon->ammo > 0) {
+        weapon->reloading = Weapon::kReloadTime;
+        if (auto sounds = context.sys.resource<audio::SoundQueue>(); sounds.is_valid() && context.here)
+            sounds->play(context.level.sounds.reload);
+    } else if (input->held(controls::kFire) && weapon->swing <= 0.0f && weapon->cooldown < dt * 0.5f && weapon->ammo > 0) {
         // To the nearest tick, on average at the right rate.
         weapon->cooldown += kShotInterval;
         shoot(context, *weapon, *input);
     }
-    if (input->just_pressed(controls::kCharge))
-        place_charge(context, *weapon);
-    blow_charges(context, dt);
+    weapon->swing = std::max(weapon->swing - dt / kStrikeTime, 0.0f);
+    bool const blow = input->just_pressed(controls::kMelee) && weapon->swing <= 0.0f;
+    // From behind, in silence, rather than a blow.
+    if (!(real && take_down(context, blow)) && blow)
+        strike(context, *weapon);
+    if (real) {
+        if (input->just_pressed(controls::kCharge))
+            place_charge(context, *weapon);
+    }
     hold(context, *weapon, *input, dt);
 }
 
 void WeaponSystem::play(Context& context, renderer::AssetId sound, glm::vec3 point, float volume, float reach)
 {
-    auto sounds = context.sys.resource<audio::SoundQueue>();
-    if (!sounds.is_valid())
-        return;
-    glm::vec3 const way = point - context.eye;
-    // Short of what made the sound, which may be on a wall.
-    bool const muffled = context.level.building.trace(context.eye, way, glm::length(way) - kBlock).has_value();
-    sounds->play(sound, point, { .volume = volume, .pitch = random_between(0.94f, 1.06f), .min_distance = 250.0f,
-        .max_distance = reach, .occlusion = muffled ? 0.55f : 0.0f });
+    play_at(context.sys, context.level, sound, point, volume, reach);
 }
 
 void WeaponSystem::shoot(Context& context, Weapon& weapon, input::PlayerInput& input)
 {
     Level& level = context.level;
     --weapon.ammo;
-    ++level.shots;
+    level.shots += level.simulates();
+    level.noises.push_back({ context.eye, 1500.0f });
     float const spread = weapon.aim > 0.9f ? 0.0f : 0.02f;
     glm::vec3 const direction = glm::normalize(context.look + random_in_cube(spread));
 
-    if (auto sounds = context.sys.resource<audio::SoundQueue>(); sounds.is_valid())
+    glm::vec3 const muzzle = context.eye + context.look * 70.0f - glm::vec3(0.0f, 0.0f, 15.0f);
+    if (!context.here)
+        play(context, level.sounds.shot, muzzle, 0.9f, 5000.0f);
+    else if (auto sounds = context.sys.resource<audio::SoundQueue>(); sounds.is_valid())
         sounds->play(level.sounds.shot, { .volume = 0.6f, .pitch = random_between(0.96f, 1.04f) });
     flash(context.command, context.eye + context.look * 70.0f, 500.0f, 0.04f);
+    Effect shown{ .kind = Effect::Kind::Shot, .by = level.by, .from = muzzle, .to = context.eye + direction * kReach };
 
     glm::vec3 from = context.eye;
     float strength = 1.0f;
@@ -100,26 +119,45 @@ void WeaponSystem::shoot(Context& context, Weapon& weapon, input::PlayerInput& i
         std::optional<physics::RayHit3D> other;
         if (auto world = context.sys.resource<physics::PhysicsWorld3D>(); world.is_valid())
             other = world->raycast(from, direction, wall ? wall->distance : kReach, channel::kHitbox | channel::kShot, true);
+        float const reach = other ? other->distance : wall ? wall->distance : kReach;
+        if (auto const mate = find_mate(context, from, direction, reach)) {
+            shown.to = mate->point;
+            hit_mate(context, *mate, damage_to(mate->part) * strength, direction);
+            break;
+        }
         if (other) {
-            hit(context, context.sys.entity_from_index(other->id), other->point, other->normal, direction, strength);
+            ecs::entity const struck = context.sys.entity_from_index(other->id);
+            shown.to = other->point;
+            if (!context.sys.get<Hitbox>(struck))
+                shown.normal = other->normal;
+            hit(context, struck, other->point, other->normal, direction, strength);
             break;
         }
         if (!wall)
             break;
+        shown.to = wall->point;
         play(context, level.sounds.impact, wall->point, 0.5f, 2500.0f);
-        auto const block = level.building.shoot_out(wall->block);
-        if (!block) {
+        // What breaks is the server's to say.
+        if (!level.simulates() && breaks(wall->material))
+            break;
+        if (!break_block(context.command, level, wall->block, direction)) {
             leave_mark(context.command, wall->point, wall->normal);
+            shown.normal = wall->normal;
             break;
         }
-        throw_blocks(context.command, { *block }, direction, 260.0f);
-        collapse(context);
         if (walls == kPierced)
             break;
         from = wall->point;
         strength *= kAfterWall;
     }
 
+    level.effects.push_back(shown);
+    if (!context.here) {
+        if (glm::length(shown.to - muzzle) > 1.0f)
+            tracer(context.command, muzzle, glm::normalize(shown.to - muzzle), glm::length(shown.to - muzzle));
+        // The recoil is in what its player sends.
+        return;
+    }
     weapon.kick = std::min(weapon.kick + 1.0f, 2.0f);
     float& pitch = input.axes[controls::kPitchAxis];
     pitch = std::max(pitch - random_between(0.3f, 0.6f), -controls::kMaxPitch);
@@ -130,9 +168,11 @@ void WeaponSystem::hit(Context& context, ecs::entity entity, glm::vec3 point, gl
 {
     if (auto& hitbox = context.sys.get<Hitbox>(entity)) {
         ++context.level.shots_hit;
+        if (context.soldier)
+            ++context.soldier->hits;
         play(context, context.level.sounds.hit, point, 0.8f, 2500.0f);
-        for (int i = 0; i < 4; ++i)
-            throw_piece(context.command, point, 2.5f, renderer::Color::from_rgba8(255, 190, 80), normal * 150.0f + random_in_cube(120.0f), 0.5f);
+        sparks(context.command, point, normal);
+        context.level.effects.push_back({ .kind = Effect::Kind::Hit, .by = context.level.by, .from = point, .to = point, .normal = normal });
         damage(context, hitbox->target, hitbox->part, damage_to(hitbox->part) * strength, direction);
         return;
     }
@@ -141,6 +181,42 @@ void WeaponSystem::hit(Context& context, ecs::entity entity, glm::vec3 point, gl
         body->apply_impulse(direction * 160.0f);
     else
         leave_mark(context.command, point, normal);
+}
+
+// The server's to say, as for the enemies.
+std::optional<WeaponSystem::Mate> WeaponSystem::find_mate(Context& context, glm::vec3 from, glm::vec3 direction, float reach)
+{
+    std::optional<Mate> nearest;
+    if (!context.level.simulates())
+        return nearest;
+    for (auto [entity, soldier, transform, stance, health] : context.sys.query<Soldier, ecs::Transform, Stance, Health>()) {
+        if (entity == context.self || health.left <= 0.0f)
+            continue;
+        glm::vec3 const feet = transform.get_local_position();
+        auto const passes = pass_through(stance, feet, from, direction);
+        if (!passes || glm::distance(from, feet + *passes) > reach)
+            continue;
+        float const height = passes->z / body_height(stance);
+        // Beside the head, over the shoulder.
+        if (height > 0.85f && glm::distance(glm::vec2(*passes), stance.leaned) > kHeadRadius)
+            continue;
+        reach = glm::distance(from, feet + *passes);
+        nearest = Mate{ entity, feet + *passes, height > 0.85f ? BodyPart::Head : height < 0.45f ? BodyPart::Leg : BodyPart::Torso };
+    }
+    return nearest;
+}
+
+void WeaponSystem::hit_mate(Context& context, Mate const& mate, float amount, glm::vec3 direction)
+{
+    play(context, context.level.sounds.hit, mate.point, 0.8f, 2500.0f);
+    sparks(context.command, mate.point, -direction);
+    context.level.effects.push_back({ .kind = Effect::Kind::Hit, .by = context.level.by, .from = mate.point, .to = mate.point, .normal = -direction });
+    if (auto& health = context.sys.get<Health>(mate.entity))
+        wound(context.sys, context.level, mate.entity, *health, amount, context.eye);
+    if (context.soldier) {
+        context.soldier->tell(Notice::Friend);
+        ++context.soldier->hits;
+    }
 }
 
 void WeaponSystem::damage(Context& context, ecs::entity entity, BodyPart part, float amount, glm::vec3 direction)
@@ -154,6 +230,9 @@ void WeaponSystem::damage(Context& context, ecs::entity entity, BodyPart part, f
     target->health -= amount;
     target->flinch = 0.25f;
     target->push = direction;
+    // It knows where that came from.
+    target->alarm = 6.0f;
+    target->watched = context.eye;
     auto const play_once = [&animation](int clip) {
         animation->clip = clip;
         animation->time = 0.0f;
@@ -162,15 +241,18 @@ void WeaponSystem::damage(Context& context, ecs::entity entity, BodyPart part, f
     if (target->health > 0.0f) {
         if (part == BodyPart::Leg && !target->crippled) {
             target->crippled = true;
-            play_once(robot::kSitting);
+            play_once(enemy::kDeath);
         }
         return;
     }
 
     target->down = true;
     ++context.level.targets_down;
-    play_once(robot::kDeath);
-    context.level.tell(part == BodyPart::Head ? "Tir à la tête" : "Cible neutralisée");
+    // Crippled, it is already falling: TargetSystem lets go.
+    if (!target->crippled)
+        play_once(enemy::kDeath);
+    if (context.soldier)
+        context.soldier->tell(part == BodyPart::Head ? Notice::HeadShot : Notice::Down);
     // Nothing stops on it any more.
     if (auto& collider = context.sys.get<physics::Collider3D>(entity))
         collider->channels = 0;
@@ -179,60 +261,136 @@ void WeaponSystem::damage(Context& context, ecs::entity entity, BodyPart part, f
             collider.channels = 0;
 }
 
-void WeaponSystem::collapse(Context& context)
+bool WeaponSystem::take_down(Context& context, bool asked)
 {
-    auto const loose = context.level.building.take_loose();
-    throw_blocks(context.command, loose, { 0.0f, 0.0f, -1.0f }, 60.0f);
+    Level& level = context.level;
+    context.soldier->can_take_down = false;
+    std::optional<ecs::entity> found;
+    for (auto [entity, target, transform] : context.sys.query<Target, ecs::Transform>()) {
+        glm::vec3 const own = transform.get_local_position();
+        glm::vec2 const way = glm::vec2(own - context.eye);
+        float const distance = glm::length(way);
+        glm::vec2 const look = glm::vec2(context.look);
+        if (target.down || target.alarm > 0.0f || distance < 1.0f || distance > kTakeDownReach
+            || glm::dot(way / distance, glm::normalize(look)) < 0.6f)
+            continue;
+        // From behind, or the side.
+        glm::vec2 const forward(transform.get_local_rotation() * glm::vec3(0.0f, -1.0f, 0.0f));
+        glm::vec3 const chest = own + glm::vec3(0.0f, 0.0f, 100.0f) - context.eye;
+        if (glm::dot(way / distance, forward) < 0.0f || level.building.trace(context.eye, chest, glm::length(chest)))
+            continue;
+        found = entity;
+    }
+    context.soldier->can_take_down = found.has_value();
+    if (!found || !asked)
+        return false;
+    damage(context, *found, BodyPart::Torso, 1000.0f, glm::normalize(glm::vec3(context.look.x, context.look.y, 0.0f)));
+    context.soldier->can_take_down = false;
+    context.soldier->tell(Notice::Silent);
+    return true;
+}
+
+void WeaponSystem::strike(Context& context, Weapon& weapon)
+{
+    Level& level = context.level;
+    weapon.swing = 1.0f;
+    if (!level.simulates())
+        return;
+    auto const wall = level.building.trace(context.eye, context.look, kStrikeReach);
+    std::optional<physics::RayHit3D> other;
+    if (auto world = context.sys.resource<physics::PhysicsWorld3D>(); world.is_valid())
+        other = world->raycast(context.eye, context.look, wall ? wall->distance : kStrikeReach, channel::kHitbox | channel::kShot, true);
+    if (auto const mate = find_mate(context, context.eye, context.look, other ? other->distance : wall ? wall->distance : kStrikeReach)) {
+        level.effects.push_back({ .kind = Effect::Kind::Strike, .by = level.by, .from = context.eye, .to = mate->point, .normal = {} });
+        hit_mate(context, *mate, kStrikeDamage, context.look);
+        return;
+    }
+    if (!other && !wall)
+        return;
+    level.noises.push_back({ context.eye, 700.0f });
+    glm::vec3 const struck = other ? other->point : wall->point;
+    level.effects.push_back({ .kind = Effect::Kind::Strike, .by = level.by, .from = context.eye, .to = struck, .normal = {} });
+    if (other) {
+        ecs::entity const entity = context.sys.entity_from_index(other->id);
+        if (auto& hitbox = context.sys.get<Hitbox>(entity)) {
+            play(context, level.sounds.hit, other->point, 0.8f, 1500.0f);
+            damage(context, hitbox->target, BodyPart::Torso, kStrikeDamage, context.look);
+        } else {
+            play(context, level.sounds.smash, other->point, 0.5f, 1500.0f);
+            if (auto& body = context.sys.get<physics::RigidBody3D>(entity))
+                body->apply_impulse(context.look * 500.0f);
+        }
+        return;
+    }
+    if (!breaks(wall->material)) {
+        play(context, level.sounds.impact, wall->point, 0.8f, 1500.0f);
+        leave_mark(context.command, wall->point, wall->normal);
+        return;
+    }
+    play(context, level.sounds.smash, wall->point, 0.9f, 2000.0f);
+    fly_off(context.command, level, level.building.smash(wall->block, wall->normal), context.look, 300.0f);
+    collapse(context.command, level);
 }
 
 void WeaponSystem::place_charge(Context& context, Weapon& weapon)
 {
     Level& level = context.level;
     if (weapon.charges <= 0) {
-        level.tell("Plus de charge");
+        context.soldier->tell(Notice::NoCharge);
         return;
     }
     auto const wall = level.building.trace(context.eye, context.look, kChargeReach);
     if (!wall || std::abs(wall->normal.z) > 0.5f) {
-        level.tell("Approche-toi d'un mur");
+        context.soldier->tell(Notice::NoWall);
         return;
     }
-    if (wall->material == Material::Hard) {
-        level.tell("Mur blindé");
+    if (!breaks(wall->material)) {
+        context.soldier->tell(wall->material == Material::Hard ? Notice::Armored : Notice::TooHard);
         return;
     }
     --weapon.charges;
     ecs::Transform transform = at(wall->point + wall->normal * 2.0f - glm::vec3(0.0f, 0.0f, 12.0f));
     ecs::GlobalTransform global = placed(transform);
-    glm::vec3 const size = std::abs(wall->normal.x) > 0.5f ? glm::vec3{ 5.0f, 24.0f, 34.0f } : glm::vec3{ 34.0f, 24.0f, 5.0f };
     Charge charge;
     charge.block = wall->block;
     charge.normal = wall->normal;
+    charge.by = context.self;
     context.command.create_entity(std::move(global), std::move(transform),
-        components3d::Cuboid{ size, renderer::Color::from_rgba8(214, 70, 44), 0.2f }, std::move(charge), LevelPiece{});
+        charge_look(wall->normal), std::move(charge), net::Replicated{}, LevelPiece{});
 }
 
-void WeaponSystem::blow_charges(Context& context, float dt)
+void WeaponSystem::blow_charges(Accessor& sys, ecs::Command& command, Level& level, float dt)
 {
-    Level& level = context.level;
-    for (auto [entity, charge] : context.sys.query<Charge>()) {
+    for (auto [entity, charge] : sys.query<Charge>()) {
         charge.left -= dt;
         if (charge.left > 0.0f)
             continue;
-        context.command.delete_entity(entity);
+        command.delete_entity(entity);
         glm::vec3 const center = block_center(charge.block);
-        throw_blocks(context.command, level.building.breach(charge.block, charge.normal), -charge.normal, 650.0f);
-        collapse(context);
+        Context context{ sys, command, level, center, -charge.normal, nullptr, charge.by };
+        if (sys.is_entity_valid(charge.by))
+            if (auto& soldier = sys.get<Soldier>(charge.by))
+                context.soldier = &*soldier;
+        fly_off(command, level, level.building.breach(charge.block, charge.normal), -charge.normal, 650.0f);
+        collapse(command, level);
+        level.effects.push_back({ .kind = Effect::Kind::Blast, .by = 0, .from = center, .to = center, .normal = charge.normal });
+        level.noises.push_back({ center, 2500.0f });
         flash(context.command, center + charge.normal * 40.0f, 1200.0f, 0.12f);
         play(context, level.sounds.breach, center, 1.0f, 8000.0f);
 
+        // Not through the walls still there.
+        auto const reached = [&](glm::vec3 feet, float height) {
+            glm::vec3 const chest = feet + glm::vec3(0.0f, 0.0f, height) - center;
+            return glm::length(feet - glm::vec3(center.x, center.y, 0.0f)) < kBlast && !level.building.trace(center, chest, glm::length(chest));
+        };
+        // Whoever placed it had it in hand, and knows: only the others.
+        for (auto [mate, soldier, transform, stance, health] : sys.query<Soldier, ecs::Transform, Stance, Health>())
+            if (mate != charge.by && health.left > 0.0f && reached(transform.get_local_position(), chest_height(stance)))
+                hit_mate(context, { mate, transform.get_local_position() + glm::vec3(0.0f, 0.0f, chest_height(stance)), BodyPart::Torso }, 100.0f, -charge.normal);
         std::vector<std::pair<ecs::entity, glm::vec3>> caught;
         for (auto [target_entity, target, transform] : context.sys.query<Target, ecs::Transform>()) {
             glm::vec3 const away = transform.get_local_position() - glm::vec3(center.x, center.y, 0.0f);
-            // Not through the walls still there.
-            glm::vec3 const chest = transform.get_local_position() + glm::vec3(0.0f, 0.0f, 80.0f);
-            if (!target.down && glm::length(away) < kBlast
-                && !level.building.trace(center, chest - center, glm::length(chest - center)))
+            if (!target.down && reached(transform.get_local_position(), 80.0f))
                 caught.emplace_back(target_entity, glm::normalize(away + glm::vec3(0.0f, 0.0f, 1.0f)));
         }
         for (auto const& [target_entity, away] : caught)
@@ -245,20 +403,25 @@ void WeaponSystem::hold(Context& context, Weapon& weapon, input::PlayerInput con
     bool const aiming = input.held(controls::kAim) && weapon.reloading <= 0.0f;
     weapon.aim = toward(weapon.aim, aiming ? 1.0f : 0.0f, dt / 0.15f);
     weapon.kick = toward(weapon.kick, 0.0f, dt * 14.0f);
+    if (!context.here)
+        return;
     // Its barrel doesn't go into the walls.
-    constexpr float kLength = 85.0f;
+    constexpr float kLength = 90.0f;
     auto const wall = context.level.building.trace(context.eye, context.look, kLength);
     weapon.tucked = toward(weapon.tucked, wall ? 1.0f - wall->distance / kLength : 0.0f, dt / 0.12f);
 
     float const reload = weapon.reloading > 0.0f
-        ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / kReloadTime, 0.0f, 1.0f)) : 0.0f;
+        ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / Weapon::kReloadTime, 0.0f, 1.0f)) : 0.0f;
     float const aim = glm::smoothstep(0.0f, 1.0f, weapon.aim);
-    glm::vec3 position = glm::mix(glm::vec3{ 14.0f, -32.0f, -15.0f }, glm::vec3{ 0.0f, -28.0f, -2.0f }, aim);
+    glm::vec3 position = glm::mix(glm::vec3{ 11.0f, -34.0f, -9.0f }, glm::vec3{ 0.0f, -13.0f, 0.0f }, aim);
     position += glm::vec3{ 0.0f, weapon.kick * 1.8f + weapon.tucked * 34.0f, -reload * 10.0f - weapon.tucked * 8.0f };
+    // The blow: forward, across.
+    float const blow = std::sin(std::numbers::pi_v<float> * weapon.swing);
+    position += glm::vec3{ -10.0f, -24.0f, 4.0f } * blow;
     // Muzzle down while reloading or against a wall, up with each shot.
     float const down = reload * 0.6f + weapon.tucked * 0.9f - weapon.kick * 0.02f * (1.0f - aim);
     for (auto [entity, model, transform] : context.sys.query<WeaponModel, ecs::Transform>()) {
         transform.set_local_position(position);
-        transform.set_local_rotation(glm::angleAxis(down, glm::vec3(1.0f, 0.0f, 0.0f)));
+        transform.set_local_rotation(glm::angleAxis(blow * 0.9f, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::angleAxis(down, glm::vec3(1.0f, 0.0f, 0.0f)));
     }
 }
