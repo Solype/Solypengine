@@ -8,7 +8,8 @@
 //
 //   vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position)
 //       ambient + every light's diffuse and specular contribution, with
-//       shadows, for a surface of `baseColor` at world `position`.
+//       shadows, for a surface of `baseColor` at world `position`. The
+//       color for the screen, whether Environment::filmic or not.
 //   vec3 solyFog(vec3 color, vec3 position)
 //       distance fog applied to an already-shaded color.
 //
@@ -20,6 +21,8 @@
 #define SOLY_LIGHT_SPOT 2
 
 uniform vec3 ambient;
+uniform vec3 groundAmbient; // from below
+uniform float exposure;     // 0: colors added up as they are (Environment::filmic)
 uniform int lightCount;
 uniform int lightType[SOLY_MAX_LIGHTS];
 uniform vec3 lightColor[SOLY_MAX_LIGHTS];
@@ -46,36 +49,50 @@ uniform int shadowLight;
 uniform mat4 lightViewProj;
 uniform sampler2D shadowMap;
 uniform float shadowTexel;
+uniform float shadowWorldTexel; // how large one is, in world units
 
 // 1 = fully lit, 0 = fully in shadow. Surfaces facing away from the light
 // get a bigger depth bias (they're the ones prone to self-shadowing
-// "acne"); 3x3 samples soften the edge.
+// "acne"); a few samples soften the edge.
 float solyShadow(vec3 position, vec3 normal, vec3 toLight)
 {
+    // From a little off the surface, the more the light grazes it.
+    float facing = clamp(dot(normal, toLight), 0.0, 1.0);
+    position += normal*shadowWorldTexel*(0.8 + 2.2*sqrt(1.0 - facing*facing));
     vec4 clip = lightViewProj*vec4(position, 1.0);
     vec3 coords = clip.xyz/clip.w*0.5 + 0.5;
     if (coords.z > 1.0 || coords.x < 0.0 || coords.x > 1.0 || coords.y < 0.0 || coords.y > 1.0)
         return 1.0;
 
-    float bias = max(0.004*(1.0 - dot(normal, toLight)), 0.0008);
+    float bias = 0.0008;
+    // 3x3 texels, those at the sides counted for the part that is covered:
+    // the edge slides from one to the next instead of jumping.
+    vec2 at = coords.xy/shadowTexel - 0.5;
+    ivec2 first = ivec2(floor(at)) - 1;
+    vec2 part = fract(at);
     float lit = 0.0;
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-            float closest = texture(shadowMap, coords.xy + vec2(x, y)*shadowTexel).r;
-            lit += (coords.z - bias > closest) ? 0.0 : 1.0;
+    for (int x = 0; x < 4; ++x) {
+        float across = x == 0 ? 1.0 - part.x : (x == 3 ? part.x : 1.0);
+        for (int y = 0; y < 4; ++y) {
+            float down = y == 0 ? 1.0 - part.y : (y == 3 ? part.y : 1.0);
+            float closest = texelFetch(shadowMap, first + ivec2(x, y), 0).r;
+            lit += (coords.z - bias > closest) ? 0.0 : across*down;
         }
     }
     return lit/9.0;
 }
 
-vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position)
+vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
 {
+    bool filmic = exposure > 0.0;
+    if (filmic)
+        baseColor = pow(max(baseColor, 0.0), vec3(2.2));
     // A mesh with no normals gets a zero one: treat it as facing up
     // rather than dividing by zero.
     vec3 n = length(normal) > 0.0001 ? normalize(normal) : vec3(0.0, 1.0, 0.0);
     vec3 toView = normalize(viewPosition - position);
 
-    vec3 diffuse = ambient;
+    vec3 diffuse = mix(groundAmbient, ambient, n.y*0.5 + 0.5);
     vec3 specular = vec3(0.0);
     for (int i = 0; i < lightCount; ++i) {
         vec3 toLight;
@@ -100,10 +117,20 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position)
         diffuse += lightColor[i]*facing*strength;
         if (facing > 0.0) {
             vec3 halfway = normalize(toLight + toView);
-            specular += lightColor[i]*pow(max(dot(n, halfway), 0.0), shininess)*specularStrength*specularScale*strength;
+            specular += lightColor[i]*pow(max(dot(n, halfway), 0.0), shininess)*specularStrength*specularScale*shine*strength;
         }
     }
-    return baseColor*diffuse + specular;
+    vec3 color = baseColor*diffuse + specular;
+    if (!filmic)
+        return color;
+    color *= exposure;
+    color = color*(2.51*color + 0.03)/(color*(2.43*color + 0.59) + 0.14);
+    return pow(clamp(color, 0.0, 1.0), vec3(1.0/2.2));
+}
+
+vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position)
+{
+    return solyShade(baseColor, normal, position, 1.0);
 }
 
 vec3 solyFog(vec3 color, vec3 position)

@@ -32,6 +32,7 @@ out vec3 fragPosition;
 out vec3 fragNormal;
 out vec2 fragTexCoord;
 out vec4 fragColor;
+out vec3 fragLocal;
 
 mat4 boneMatrix(int index)
 {
@@ -72,6 +73,7 @@ void main()
     }
     vec4 world = model*position;
     fragPosition = world.xyz;
+    fragLocal = position.xyz*vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
     fragNormal = transpose(inverse(mat3(model)))*normal.xyz;
     fragTexCoord = vertexTexCoord;
     fragColor = vertexColor*tint;

@@ -298,7 +298,7 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
   tests/        headless ECS tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
-  shaders/      lit.vs/.fs, depth.fs, lighting.glsl (single source; copied + embedded at build)
+  shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post.fs (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
@@ -593,7 +593,12 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
 ### Rendering and shaders
 
 - 3D pass when a `components3d::Camera` is `active`, otherwise 2D.
-  `renderer::Environment` holds the fog, shadow and specular settings.
+  `renderer::Environment` holds the fog, shadow and specular settings. Off
+  unless a game asks: `filmic` (light added up as light,
+  film-like tones), `sky` (gradient, sun, clouds), `ambient_occlusion`,
+  `antialias` and `vignette`, the last three on the screen's picture only
+  (`ScreenEffects`). A `Cuboid` or a `Plane` can have a `Surface` (brick,
+  concrete, wood, fabric, metal, tiles, planks), computed, no texture.
 - Engine shaders: `graphics/shaders/` is the single source. CMake copies it
   to `./renderers/shaders` and embeds it as a fallback header. Debug builds
   read the source files directly and hot-reload them; a broken shader keeps

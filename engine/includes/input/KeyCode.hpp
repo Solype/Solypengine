@@ -29,6 +29,9 @@ enum class KeyCode {
     Semicolon, Apostrophe, Comma, Period, Slash, Grave,
 
     Pause,
+
+    // Many keyboards keep it to themselves. ThinkPads send it, on Linux.
+    Fn,
 };
 
 }

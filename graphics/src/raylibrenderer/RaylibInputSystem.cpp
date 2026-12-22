@@ -1,5 +1,7 @@
 #include "graphics/raylibrenderer/RaylibInputSystem.hpp"
 #include "ecs/Command.hpp"
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
 #include <raylib.h>
 #include <utility>
 
@@ -119,6 +121,25 @@ input::KeyCode map_key(int raylib_key)
     }
 }
 
+// Fn, for GLFW a key without a name, which raylib drops. A callback, so set
+// from the thread of the window, as everything here.
+constexpr int kFnScancode = 151; // X11's for KEY_WAKEUP, what ThinkPads send
+GLFWkeyfun g_raylib_keys = nullptr;
+bool g_fn_down = false;
+bool g_fn_pressed = false; // since it was last read, even if already up
+
+void on_key(GLFWwindow *window, int key, int scancode, int action, int mods)
+{
+#ifdef __linux__
+    if (key == GLFW_KEY_UNKNOWN && scancode == kFnScancode) {
+        g_fn_down = action != GLFW_RELEASE;
+        g_fn_pressed = g_fn_pressed || action == GLFW_PRESS;
+    }
+#endif
+    if (g_raylib_keys)
+        g_raylib_keys(window, key, scancode, action, mods);
+}
+
 input::MouseButton map_mouse_button(int raylib_button)
 {
     switch (raylib_button) {
@@ -182,6 +203,18 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             _game_keys.insert(raylib_key);
             send_key(code, true);
         }
+    }
+
+    if (GLFWwindow *const window = glfwGetCurrentContext(); window && !_listens_to_fn) {
+        g_raylib_keys = glfwSetKeyCallback(window, on_key);
+        _listens_to_fn = true;
+    }
+    // Its release may go to another window.
+    g_fn_down = g_fn_down && IsWindowFocused();
+    bool const fn_pressed = std::exchange(g_fn_pressed, false);
+    if (bool const down = !keyboard_captured && (g_fn_down || fn_pressed); down != _fn_held) {
+        _fn_held = down;
+        send_key(input::KeyCode::Fn, down);
     }
 
     auto text_events = sys_con.event<input::TextEvent>();

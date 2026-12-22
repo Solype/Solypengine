@@ -21,13 +21,14 @@ namespace net {
 //   - snapshots (client) and their acknowledgements (server) go to the
 //     net::Replication resource,
 //   - inputs (server) are written into the input::PlayerInput of the
-//     entity whose net::Owner sent them (the newest one wins),
+//     entity whose net::Owner sent them (the newest one wins; with an
+//     InputBuffer, one at each tick),
 //   - the game's own (kind >= kFirstGameMessage) become net::Message
 //     events, next to the tick's net::PeerEvent events.
 // Logs connections and disconnections on stdout.
 class NetworkReceiveSystem : public ecs::BaseSystem<
-    ecs::Components<input::PlayerInput, Owner>,
-    ecs::Resources<Network, Replication>,
+    ecs::Components<input::PlayerInput, Owner, LocalAvatar, InputBuffer>,
+    ecs::Resources<Network, Replication, ecs::EngineState>,
     ecs::Events<PeerEvent, Message>
 > {
 public:
