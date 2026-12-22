@@ -453,6 +453,39 @@ void test_friends(Game& g)
         g.hold(controls::kFire | controls::kAim, 1);
         return before - health.left;
     };
+    // Leaning, the head is hit where the model's is, and no more where it was.
+    state.yaw = -std::numbers::pi_v<float> / 2.0f;
+    state.pitch = 0.0f;
+    state.pace = 0;
+    for (float const crouch : { 0.0f, 1.0f })
+        for (float const lean : { 1.0f, -1.0f }) {
+            state.crouch = stance.crouch = crouch;
+            state.lean = stance.lean = lean;
+            stance.leaned = glm::vec2(1.0f, 0.0f) * (eye_height(stance) - hip_height(stance)) * std::sin(lean * kLeanAngle);
+            stance.ahead = { 0.0f, -1.0f };
+            g.frame(40);
+            std::size_t const body = g.reg.get_components<SoldierBody>().used_indices().front();
+            auto const at = anim::bone_placement(*g.reg.get_components<components3d::Pose>()[body],
+                *g.reg.get_components<components3d::MeshRenderer>()[body], *g.reg.get_components<ecs::GlobalTransform>()[body], "Head");
+            // The bone is at the bottom of the head, its z up the head.
+            glm::vec3 const head = at ? glm::vec3(*at * glm::vec4(0.0f, 0.0f, 11.4f, 1.0f)) - there : glm::vec3(0.0f);
+            glm::vec3 const hitbox = head_of(stance);
+            CHECK(at && glm::distance(head, hitbox) < kHeadRadius, "its head at %.0f %.0f %.0f, its hitbox at %.0f %.0f, crouch %.0f, lean %.0f",
+                static_cast<double>(head.x), static_cast<double>(head.y), static_cast<double>(head.z), static_cast<double>(hitbox.x), static_cast<double>(hitbox.z),
+                static_cast<double>(crouch), static_cast<double>(lean));
+            health.left = 100.0f;
+            float const in_head = shoot(hitbox);
+            health.left = 100.0f;
+            float const upright = shoot({ 0.0f, 0.0f, eye_height(stance) });
+            health.left = 100.0f;
+            float const over = shoot({ hitbox.x, 0.0f, hitbox.z + 25.0f });
+            health.left = 100.0f;
+            CHECK(in_head == 100.0f && upright < 100.0f && over == 0.0f, "%.0f in its head, %.0f where it stood, %.0f over it, crouch %.0f, lean %.0f",
+                static_cast<double>(in_head), static_cast<double>(upright), static_cast<double>(over), static_cast<double>(crouch), static_cast<double>(lean));
+        }
+    state.crouch = stance.crouch = 0.0f;
+    state.lean = stance.lean = 0.0f;
+    stance.leaned = stance.ahead = {};
     CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
     CHECK(shoot({ 0.0f, 0.0f, 40.0f }) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
@@ -832,6 +865,20 @@ void test_stealth(Game& g)
         g.input().buttons = 0;
         g.frame(30);
     }
+    // Nor into a crate: the head stops short of it, as of a wall.
+    ecs::Transform placed;
+    placed.set_local_position(post + right * 70.0f);
+    physics::Collider3D box = physics::Collider3D::box({ 20.0f, 20.0f, 100.0f });
+    box.offset = { 0.0f, 0.0f, 100.0f };
+    box.channels = channel::kSolid | channel::kShot;
+    ecs::entity const crate = g.reg.create_entity(std::move(placed), std::move(box));
+    g.input().buttons = controls::kLeanRight;
+    g.frame(40);
+    float const beside = g.reg.get_components<ecs::Transform>()[g.level().view]->get_local_position().x * right.x;
+    CHECK(beside > 20.0f && beside < 35.0f, "its eyes %.0f to the side, the crate at 50", static_cast<double>(beside));
+    g.input().buttons = 0;
+    g.reg.delete_entity(crate);
+    g.frame(30);
     for (int x = kBlocks.x / 2 - 8; x < kBlocks.x / 2 + 10; ++x)
         for (int z = 0; z < kBlocks.z; ++z)
             g.level().building.set({ x, kBlocks.y - 39, z }, Material::None);
