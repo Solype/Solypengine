@@ -21,6 +21,10 @@ inline constexpr std::uint32_t kHitbox = 1u << 3; // a part of somebody, for bul
 COMPONENT(LevelPiece) {
 };
 
+// A line of the hitboxes shown (HitboxSystem): drawn for one tick.
+COMPONENT(HitboxWire) {
+};
+
 // Gone when it runs out.
 COMPONENT(Lifetime) {
     FIELD(float, left, 1.0f)
@@ -113,6 +117,19 @@ struct SoldierState {
     // Where what last hurt it came from.
     glm::vec3 hurt_from{ 0.0f };
 };
+
+// A player's stance as the others know it, from what is sent of it: the
+// same as its own (SoldierSystem), the lean already held back by the walls.
+inline Stance stance_of(SoldierState const& state)
+{
+    Stance stance;
+    stance.crouch = state.crouch;
+    stance.lean = state.lean;
+    stance.ahead = { std::cos(state.yaw), std::sin(state.yaw) };
+    glm::vec2 const right{ -stance.ahead.y, stance.ahead.x };
+    stance.leaned = right * ((eye_height(stance) - hip_height(stance)) * std::sin(stance.lean * kLeanAngle));
+    return stance;
+}
 
 // A player, whoever it is played by (net::Owner).
 struct Moved {

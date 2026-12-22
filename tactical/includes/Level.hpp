@@ -118,6 +118,9 @@ struct Level {
     // shortcut: no robots unless `--enemies` is given, to try the moves in
     // peace; back on by default once that is done.
     bool with_enemies = false;
+    // F3: the hitboxes, as wires. shortcut: shown from the start while the
+    // lean is tried; off by default once that is done.
+    bool show_hitboxes = true;
     // Not on a client: it only predicts its own player.
     bool simulates() const { return mode != net::Mode::Client; }
     // Counts the buildings: see Mission. 0: none yet.

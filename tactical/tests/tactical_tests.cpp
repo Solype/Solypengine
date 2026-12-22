@@ -488,6 +488,14 @@ void test_friends(Game& g)
     state.crouch = stance.crouch = 0.0f;
     state.lean = stance.lean = 0.0f;
     stance.leaned = stance.ahead = {};
+    // Its hitbox shows as wires, until F3.
+    state.round = g.level().round;
+    g.frame(2);
+    std::size_t const wires = g.count<HitboxWire>();
+    g.tap(KeyCode::F3);
+    g.frame(2);
+    CHECK(wires > 50 && g.count<HitboxWire>() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
+    g.tap(KeyCode::F3);
     CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
     CHECK(shoot({ 0.0f, 0.0f, 40.0f }) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
