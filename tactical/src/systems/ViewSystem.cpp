@@ -28,12 +28,4 @@ void ViewSystem::execute(float dt, Accessor sys, ecs::Command&)
         camera->roll = roll;
     // The weapon with it, as much and the same way: the sights stay in line.
     drawn->rotation = tactical::controls::look_rotation(*input) * glm::angleAxis(glm::radians(camera->roll), glm::vec3(0.0f, 1.0f, 0.0f));
-    if (auto& health = sys.get<tactical::Health>(level->player))
-        for (auto [entity, overlay, rect] : sys.query<tactical::HurtOverlay, components2d::Rect>())
-            rect.color = renderer::Color(0.7f, 0.0f, 0.0f, health->left <= 0.0f ? 0.45f : health->hurt * 0.35f);
-    for (auto [entity, crosshair, box] : sys.query<tactical::Crosshair, ui::Box>())
-        box.visible = weapon->aim < 0.5f && !level->paused;
-    // Only while the sight is in front of the eye.
-    for (auto [entity, reticle, box] : sys.query<tactical::Reticle, ui::Box>())
-        box.visible = weapon->aim > 0.95f && weapon->tucked < 0.05f && weapon->swing <= 0.0f && !level->paused;
 }

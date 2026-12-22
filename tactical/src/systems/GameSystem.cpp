@@ -24,6 +24,68 @@ char const *text_of(tactical::Notice notice)
     return "";
 }
 
+bool brings_down(tactical::Notice notice)
+{
+    using enum tactical::Notice;
+    return notice == HeadShot || notice == Down || notice == Silent;
+}
+
+constexpr float kFeedTime = 6.0f;
+
+void tell(tactical::HudState& hud, std::string line)
+{
+    for (std::size_t i = hud.feed.size() - 1; i > 0; --i) {
+        hud.feed[i] = hud.feed[i - 1];
+        hud.feed_left[i] = hud.feed_left[i - 1];
+    }
+    hud.feed[0] = std::move(line);
+    hud.feed_left[0] = kFeedTime;
+}
+
+// What happened since, for the HUD: hits, robots down, a wound.
+void follow(tactical::Level& level, tactical::Soldier const& soldier, tactical::Health const *health, bool told, float dt)
+{
+    tactical::HudState& hud = level.hud;
+    hud.marker = std::max(hud.marker - dt, 0.0f);
+    hud.hurt = std::max(hud.hurt - dt, 0.0f);
+    for (std::size_t i = 0; i < hud.feed.size(); ++i)
+        if ((hud.feed_left[i] -= dt) <= 0.0f)
+            hud.feed[i].clear();
+    if (soldier.hits != hud.hits) {
+        hud.hits = soldier.hits;
+        hud.marker = 0.25f;
+        hud.brought_down = false;
+    }
+    if (told && brings_down(soldier.notice)) {
+        hud.marker = 0.45f;
+        hud.brought_down = true;
+        hud.own.push_back(soldier.notice == tactical::Notice::HeadShot ? "TOI  »  CIBLE  •  TÊTE"
+            : soldier.notice == tactical::Notice::Silent ? "TOI  »  CIBLE  •  SILENCE" : "TOI  »  CIBLE");
+    }
+    // Another building.
+    if (level.targets_down < hud.targets_down) {
+        hud.targets_down = level.targets_down;
+        hud.own.clear();
+    }
+    // shortcut: told by the count of robots down, a teammate's if the player
+    // wasn't told first; per-player counts on the wire would be exact.
+    for (; hud.targets_down < level.targets_down; ++hud.targets_down) {
+        if (hud.own.empty()) {
+            tell(hud, "ALLIÉ  »  CIBLE");
+            continue;
+        }
+        tell(hud, hud.own.front());
+        hud.own.erase(hud.own.begin());
+    }
+    if (health) {
+        if (health->left < hud.health) {
+            hud.hurt = 1.5f;
+            hud.hurt_from = health->from;
+        }
+        hud.health = health->left;
+    }
+}
+
 }
 
 void GameSystem::setup(ecs::SystemSetup& setup)
@@ -93,57 +155,74 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
     if (!values.is_valid() || !weapon || !soldier)
         return;
     char text[160];
-    std::snprintf(text, sizeof text, "Cibles : %d / %d    Temps : %.1f s    Bâtiment n° %u", level.targets_down, level.targets,
-        static_cast<double>(level.time), level.seed);
-    std::string objective = text;
-    if (online)
-        objective += "    Joueurs : " + std::to_string(up) + " / " + std::to_string(players);
-    values->set("objective", objective);
-    if (weapon->reloading > 0.0f)
-        std::snprintf(text, sizeof text, "Recharge...   Charges : %d", weapon->charges);
-    else
-        std::snprintf(text, sizeof text, "%d / %d   Charges : %d", weapon->ammo, tactical::Weapon::kMagazine, weapon->charges);
-    values->set("ammo", text);
+    int const seconds = static_cast<int>(level.time);
+    std::snprintf(text, sizeof text, "%d:%02d", seconds / 60, seconds % 60);
+    values->set("clock", text);
+    std::snprintf(text, sizeof text, "BÂTIMENT N° %u", level.seed);
+    values->set("building", text);
+    std::snprintf(text, sizeof text, "Neutralise les cibles   %d / %d", level.targets_down, level.targets);
+    values->set("objective", text);
+    values->set("hint", online ? "Échap : pause et commandes   •   " + std::to_string(up) + " / " + std::to_string(players) + " debout"
+                               : std::string("Échap : pause et commandes"));
+    values->set("ammo", weapon->reloading > 0.0f ? std::string("--") : std::to_string(weapon->ammo));
+    std::snprintf(text, sizeof text, "/ %d", tactical::Weapon::kMagazine);
+    values->set("magazine", text);
+    values->set("weapon", weapon->reloading > 0.0f ? "RECHARGEMENT" : "FUSIL   •   AUTO");
+    values->set("ammo_ratio", weapon->reloading > 0.0f ? 1.0f - weapon->reloading / tactical::Weapon::kReloadTime
+                                                       : static_cast<float>(weapon->ammo) / static_cast<float>(tactical::Weapon::kMagazine));
+    values->set("charges", std::to_string(weapon->charges));
     if (health) {
-        std::snprintf(text, sizeof text, "Vie : %d", static_cast<int>(std::ceil(health->left)));
-        values->set("health", text);
+        values->set("health", std::to_string(static_cast<int>(std::ceil(health->left))));
+        values->set("health_ratio", health->left / 100.0f);
     }
-    values->set("help", "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir   Alt / Espace : se pencher   E : sauter, passer une fenêtre\n"
-                        "Clic droit : viser   R : recharger   V : frapper, neutraliser par derrière   F : charge sur un mur de brique\n"
-                        "B : recommencer   N : autre bâtiment   Échap : pause");
-    if (soldier->notices != level.notices) {
+    bool const told = soldier->notices != level.notices;
+    if (told) {
         level.notices = soldier->notices;
         level.message_left = 1.2f;
     }
-    values->set("message", level.message_left > 0.0f ? text_of(soldier->notice) : soldier->can_take_down ? "V : neutraliser en silence" : soldier->can_climb ? "E : passer par-dessus" : "");
+    follow(level, *soldier, health ? &*health : nullptr, told, dt);
+    for (std::size_t i = 0; i < level.hud.feed.size(); ++i)
+        values->set("feed" + std::to_string(i), level.hud.feed[i]);
+    values->set("message", level.message_left > 0.0f ? text_of(soldier->notice) : "");
+    values->set("prompt_key", soldier->can_take_down ? "V" : "E");
+    values->set("prompt", down ? "" : soldier->can_take_down ? "Neutraliser en silence" : soldier->can_climb ? "Passer par-dessus" : "");
     {
         using enum tactical::Soldier::Stealth;
-        std::string stealth = soldier->stealth == Seen ? "Repéré !" : soldier->stealth == Searched ? "On te cherche" : "Discret";
+        values->set("stealth", soldier->stealth == Seen ? "REPÉRÉ" : soldier->stealth == Searched ? "ON TE CHERCHE" : "DISCRET");
+        std::string room;
         auto& transform = sys.get<ecs::Transform>(level.player);
-        if (auto const *room = transform ? level.building.room_at(transform->get_local_position()) : nullptr)
-            stealth = std::string(tactical::name_of(room->kind)) + "    " + stealth;
+        if (auto const *in = transform ? level.building.room_at(transform->get_local_position()) : nullptr)
+            room = tactical::name_of(in->kind);
         if (auto& bindings = sys.get<input::InputBindings>(level.player); bindings && (bindings->toggled & tactical::controls::kWalk))
-            stealth = "Marche lente    " + stealth;
-        values->set("stealth", stealth);
+            room += room.empty() ? "Marche lente" : "   •   Marche lente";
+        values->set("room", room);
     }
     net::NetworkSummary link;
     if (auto network = sys.resource<net::Network>(); network.is_valid())
         link = network->summary();
+    std::string banner, more;
     if (!level.simulates() && (level.round == 0 || link.state != "connected")) {
-        std::snprintf(text, sizeof text, link.state == "disconnected" ? "Pas de réponse du serveur\n%s" : "Connexion au serveur...\n%s",
-            link.address.c_str());
+        banner = link.state == "disconnected" ? "Pas de réponse du serveur" : "Connexion au serveur...";
+        more = link.address;
     } else if (level.paused) {
-        std::snprintf(text, sizeof text, "Pause\nÉchap : reprendre   A : quitter");
+        banner = "Pause";
+        more = "Échap : reprendre   •   A : quitter\n\n"
+               "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir\n"
+               "Alt / Espace : se pencher   E : sauter, passer une fenêtre   R : recharger\n"
+               "Clic droit : viser   V : frapper, neutraliser par derrière   F : charge sur un mur de brique\n"
+               "B : recommencer   N : autre bâtiment";
     } else if (level.lost) {
-        std::snprintf(text, sizeof text, online ? "L'équipe est à terre\nB : recommencer   N : autre bâtiment"
-                                                : "Tu es à terre\nB : recommencer   N : autre bâtiment");
+        banner = online ? "L'équipe est à terre" : "Tu es à terre";
+        more = "B : recommencer   •   N : autre bâtiment";
     } else if (down && !level.won()) {
-        std::snprintf(text, sizeof text, "Tu es à terre\nLes autres continuent");
+        banner = "Tu es à terre";
+        more = "Les autres continuent";
     } else if (level.won()) {
-        std::snprintf(text, sizeof text, "Bâtiment sécurisé en %.1f s\nPrécision : %d %%   N : bâtiment suivant",
-            static_cast<double>(level.time), level.shots > 0 ? 100 * level.shots_hit / level.shots : 100);
-    } else {
-        text[0] = '\0';
+        std::snprintf(text, sizeof text, "Bâtiment sécurisé en %d:%02d", seconds / 60, seconds % 60);
+        banner = text;
+        std::snprintf(text, sizeof text, "Précision : %d %%   •   N : bâtiment suivant", level.shots > 0 ? 100 * level.shots_hit / level.shots : 100);
+        more = text;
     }
-    values->set("banner", text);
+    values->set("banner", banner);
+    values->set("banner_more", more);
 }

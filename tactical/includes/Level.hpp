@@ -95,6 +95,21 @@ struct Predicted {
     int ammo = 0;
 };
 
+// What the HUD shows for a while, in seconds: GameSystem sees it happen.
+struct HudState {
+    float marker = 0.0f;
+    bool brought_down = false;
+    float hurt = 0.0f;
+    glm::vec3 hurt_from{ 0.0f };
+    float health = 100.0f;
+    std::uint8_t hits = 0;
+    // Robots down so far, and those the player brought down not told yet.
+    int targets_down = 0;
+    std::vector<std::string> own;
+    std::array<std::string, 3> feed;
+    std::array<float, 3> feed_left{};
+};
+
 // Resource: the game under way.
 struct Level {
     net::Mode mode = net::Mode::Offline;
@@ -127,6 +142,7 @@ struct Level {
     // The player's last notice, shown for a while.
     std::uint8_t notices = 0;
     float message_left = 0.0f;
+    HudState hud;
 
     // Server: to send. `by`: by whom, while a system deals with it.
     std::vector<Effect> effects;

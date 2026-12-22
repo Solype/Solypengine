@@ -283,6 +283,14 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | B / N | The same building again / another one |
 | Escape | Pause (then A, Q on QWERTY, quits) |
 
+The HUD (`tactical/src/Hud.cpp`, `HudSystem`) is laid out as in the
+well-known tactical shooters: the clock at the top, the team on its left and
+the robots still up on its right, what they know of you under it; health on
+the bottom left, the rifle and the charges on the bottom right, who brought
+down whom on the top right. The crosshair opens as you move or shoot, an X on
+it tells a hit (red: down), red dots around it where you were hurt from. The
+keys are on the pause screen.
+
 A seed gives a building of 36 x 28 m (`tactical/src/Plan.cpp`): a main
 corridor, narrower ones that cross it up to the outside walls, and big rooms
 between them, each for something (`RoomKind`: offices, kitchen, meeting room,

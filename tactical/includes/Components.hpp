@@ -28,6 +28,7 @@ COMPONENT(Lifetime) {
 
 COMPONENT(Weapon) {
     static constexpr int kMagazine = 30;
+    static constexpr float kReloadTime = 1.8f;
 
     FIELD(int, ammo, kMagazine)
     FIELD(int, charges, 4)
@@ -94,6 +95,9 @@ struct SoldierState {
     bool can_take_down = false;
     Notice notice = Notice::None;
     std::uint8_t notices = 0;
+    std::uint8_t hits = 0;
+    // Where what last hurt it came from.
+    glm::vec3 hurt_from{ 0.0f };
 };
 
 // A player, whoever it is played by (net::Owner).
@@ -114,6 +118,8 @@ COMPONENT(Soldier) {
     // The last one, and how many there were.
     Notice notice = Notice::None;
     std::uint8_t notices = 0;
+    // Robots or players it hit, counted round.
+    std::uint8_t hits = 0;
     SoldierState state;
     // Server: where its player says it was, after each of its last inputs.
     std::deque<Moved> moves;
@@ -148,6 +154,8 @@ COMPONENT(Health) {
     FIELD(float, left, 100.0f)
     // 1 when just hit, then down to 0.
     READ_ONLY_FIELD(float, hurt, 0.0f)
+    // Where that came from.
+    glm::vec3 from{ 0.0f };
 };
 
 // The weapon as seen, in front of the camera.
@@ -219,8 +227,33 @@ COMPONENT(Hitbox) {
 COMPONENT(HurtOverlay) {
 };
 
-// Hidden when aiming down the sights.
+// Hidden when aiming down the sights. A bar, `side` of the middle, wider
+// apart when moving or shooting; the dot in the middle.
 COMPONENT(Crosshair) {
+    glm::vec2 side{ 0.0f };
+};
+
+// The HUD's, see Hud.hpp. A player, or a robot still up.
+COMPONENT(HudPip) {
+    static constexpr int kTeam = 8;
+    static constexpr int kTargets = 40;
+    bool team = false;
+    int index = 0;
+};
+// Only while that value of ui::Values isn't empty.
+COMPONENT(ShownWhen) {
+    std::string value;
+};
+// On the crosshair: a hit, red for one brought down.
+COMPONENT(HitMarker) {
+};
+// One of the dots around the crosshair, toward what hurt.
+COMPONENT(HurtMark) {
+    static constexpr int kDots = 5;
+    int index = 0;
+};
+// Of the color of what the robots know.
+COMPONENT(StealthPill) {
 };
 
 // What the sight shows when aiming: on the screen rather than in the lens,

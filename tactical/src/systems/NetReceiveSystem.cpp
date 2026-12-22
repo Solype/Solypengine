@@ -181,6 +181,7 @@ void NetReceiveSystem::correct(Accessor& sys, Level& level)
     SoldierState const& said = soldier->state;
     if (said.health < health->left) {
         health->hurt = 1.0f;
+        health->from = said.hurt_from;
         if (auto sounds = sys.resource<audio::SoundQueue>(); sounds.is_valid())
             sounds->play(level.sounds.hurt, { .volume = 0.8f, .pitch = random_between(0.95f, 1.05f) });
     }
@@ -190,6 +191,7 @@ void NetReceiveSystem::correct(Accessor& sys, Level& level)
     soldier->can_take_down = said.can_take_down;
     soldier->notice = said.notice;
     soldier->notices = said.notices;
+    soldier->hits = said.hits;
 
     if (said.input_tick <= level.corrected_tick)
         return;

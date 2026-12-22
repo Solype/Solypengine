@@ -79,6 +79,8 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         state.can_take_down = soldier.can_take_down;
         state.notice = soldier.notice;
         state.notices = soldier.notices;
+        state.hits = soldier.hits;
+        state.hurt_from = health.from;
     }
     for (auto [entity, mission] : sys.query<Mission>()) {
         mission.round = level.round;

@@ -384,9 +384,14 @@ void test_targets(Game& g)
     auto const targets = g.targets();
     CHECK(g.shoot_at(targets[0], BodyPart::Head), "no view of its head");
     CHECK(g.target(targets[0]).down && g.level().targets_down == 1, "alive, at %.0f", static_cast<double>(g.target(targets[0]).health));
+    g.frame();
+    CHECK(g.level().hud.marker > 0.0f && g.level().hud.brought_down, "no red hit marker");
+    CHECK(g.resource<ui::Values>().text("feed0").find("TÊTE") != std::string::npos, "the feed says \"%s\"", g.resource<ui::Values>().text("feed0").c_str());
 
     CHECK(g.shoot_at(targets[1], BodyPart::Torso), "no view of its torso");
     CHECK(!g.target(targets[1]).down && g.target(targets[1]).health == 60.0f, "at %.0f", static_cast<double>(g.target(targets[1]).health));
+    CHECK(g.level().hud.marker > 0.0f && !g.level().hud.brought_down && g.resource<ui::Values>().text("ammo") == "29", "no white hit marker, or %s rounds",
+        g.resource<ui::Values>().text("ammo").c_str());
     CHECK(g.shoot_at(targets[1], BodyPart::Torso) && g.shoot_at(targets[1], BodyPart::Torso), "no view of its torso");
     CHECK(g.target(targets[1]).down && g.level().targets_down == 2, "alive after three");
 
@@ -705,6 +710,9 @@ void test_enemies(Game& g)
     CHECK(g.player<Health>().left == 100.0f, "shot at once");
     g.frame(240);
     CHECK(g.player<Health>().left < 100.0f, "never hit in 4 seconds");
+    // Told where from: the robot.
+    glm::vec2 const from = glm::normalize(glm::vec2(g.level().hud.hurt_from - g.player<ecs::Transform>().get_local_position()));
+    CHECK(g.level().hud.hurt > 0.0f && glm::dot(from, -glm::normalize(glm::vec2(side))) > 0.9f, "hurt from %.2f %.2f", static_cast<double>(from.x), static_cast<double>(from.y));
     for (int i = 0; i < 30 && !g.level().lost; ++i)
         g.frame(60);
     CHECK(g.level().lost && g.player<Health>().left == 0.0f, "still up, at %.0f", static_cast<double>(g.player<Health>().left));

@@ -57,6 +57,8 @@ void write_soldier(Soldier const& soldier, net::ByteWriter& out)
     out.u8(static_cast<std::uint8_t>(state.stealth | (state.can_take_down ? 4 : 0)));
     out.u8(static_cast<std::uint8_t>(state.notice));
     out.u8(state.notices);
+    out.u8(state.hits);
+    write_vec(out, state.hurt_from);
 }
 bool read_soldier(net::ByteReader& in, Soldier& soldier)
 {
@@ -78,7 +80,9 @@ bool read_soldier(net::ByteReader& in, Soldier& soldier)
     state.can_take_down = (flags & 4) != 0;
     std::uint8_t const notice = in.u8();
     state.notices = in.u8();
-    if (!done(in) || !finite(state.position) || !finite({ state.yaw, state.pitch, state.health }) || state.stealth > 2
+    state.hits = in.u8();
+    state.hurt_from = read_vec(in);
+    if (!done(in) || !finite(state.hurt_from) || !finite(state.position) || !finite({ state.yaw, state.pitch, state.health }) || state.stealth > 2
         || notice > static_cast<std::uint8_t>(Notice::Friend))
         return false;
     state.notice = static_cast<Notice>(notice);

@@ -1,6 +1,7 @@
 #include "TacticalGame.hpp"
 #include "animation/Model.hpp"
 #include "Controls.hpp"
+#include "Hud.hpp"
 #include "Level.hpp"
 #include "Net.hpp"
 #include "components/Collider3D.hpp"
@@ -46,68 +47,6 @@ void add_weapon(ecs::registry& reg, tactical::Level const& level, ecs::entity vi
     reg.emplace_component<components3d::NotOccluding>(arms);
 }
 
-void add_label(ecs::registry& reg, renderer::AssetId font, glm::vec2 anchor, glm::vec2 offset, float size, std::string const& text)
-{
-    ecs::entity const entity = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(entity);
-    reg.emplace_component<ecs::Transform>(entity);
-    ui::Box box;
-    box.anchor = box.pivot = anchor;
-    box.offset = offset;
-    reg.emplace_component<ui::Box>(entity, box);
-    components2d::Text label;
-    label.font = font;
-    label.size = size;
-    reg.emplace_component<components2d::Text>(entity, label);
-    reg.emplace_component<ui::Label>(entity, ui::Label{ text });
-}
-
-void add_hurt_overlay(ecs::registry& reg)
-{
-    ecs::entity const entity = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(entity);
-    reg.emplace_component<ecs::Transform>(entity);
-    ui::Box box;
-    box.width = box.height = ui::Box::Size::Percent;
-    box.layer = -1;
-    reg.emplace_component<ui::Box>(entity, box);
-    reg.emplace_component<components2d::Rect>(entity, glm::vec2(0.0f), Color(0.0f, 0.0f, 0.0f, 0.0f));
-    reg.emplace_component<tactical::HurtOverlay>(entity);
-}
-
-// From the middle of the screen.
-ecs::entity add_bar(ecs::registry& reg, glm::vec2 offset, glm::vec2 size, Color color)
-{
-    ecs::entity const entity = reg.create_entity();
-    reg.emplace_component<ecs::GlobalTransform>(entity);
-    reg.emplace_component<ecs::Transform>(entity);
-    ui::Box box;
-    box.anchor = box.pivot = { 0.5f, 0.5f };
-    box.offset = offset;
-    box.width = box.height = ui::Box::Size::Pixels;
-    box.size = size;
-    reg.emplace_component<ui::Box>(entity, box);
-    reg.emplace_component<components2d::Rect>(entity, size, color);
-    return entity;
-}
-
-void add_crosshair(ecs::registry& reg)
-{
-    for (glm::vec4 const& bar : { glm::vec4{ -10, 0, 8, 2 }, glm::vec4{ 10, 0, 8, 2 }, glm::vec4{ 0, -10, 2, 8 }, glm::vec4{ 0, 10, 2, 8 } })
-        reg.emplace_component<tactical::Crosshair>(add_bar(reg, { bar.x, bar.y }, { bar.z, bar.w }, Color::White));
-
-    // The sight's: a dot, a ring around it, four marks.
-    Color const red = Color::from_rgba8(255, 50, 36);
-    constexpr float kRing = 22.0f;
-    constexpr int kSteps = 48;
-    reg.emplace_component<tactical::Reticle>(add_bar(reg, {}, glm::vec2(4.0f), red));
-    for (int i = 0; i < kSteps; ++i) {
-        float const angle = glm::radians(360.0f) * static_cast<float>(i) / static_cast<float>(kSteps);
-        reg.emplace_component<tactical::Reticle>(add_bar(reg, glm::vec2(std::cos(angle), std::sin(angle)) * kRing, glm::vec2(2.0f), red));
-    }
-    for (glm::vec2 const side : { glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1) })
-        reg.emplace_component<tactical::Reticle>(add_bar(reg, side * (kRing + 4.0f), glm::abs(side) * 6.0f + 2.0f, red));
-}
 
 }
 
@@ -231,15 +170,7 @@ void TacticalGame::on_init(ecs::registry& reg)
     light.intensity = 2.6f;
     light.direction = { 0.45f, -0.3f, -1.0f };
 
-    add_label(reg, font, { 0.0f, 0.0f }, { 20.0f, 16.0f }, 22.0f, "{objective}");
-    add_label(reg, font, { 0.0f, 1.0f }, { 20.0f, -16.0f }, 15.0f, "{help}");
-    add_label(reg, font, { 1.0f, 1.0f }, { -20.0f, -16.0f }, 30.0f, "{ammo}");
-    add_label(reg, font, { 1.0f, 1.0f }, { -20.0f, -56.0f }, 30.0f, "{health}");
-    add_label(reg, font, { 1.0f, 0.0f }, { -20.0f, 16.0f }, 22.0f, "{stealth}");
-    add_label(reg, font, { 0.5f, 0.58f }, { 0.0f, 0.0f }, 22.0f, "{message}");
-    add_label(reg, font, { 0.5f, 0.35f }, { 0.0f, 0.0f }, 36.0f, "{banner}");
-    add_crosshair(reg);
-    add_hurt_overlay(reg);
+    tactical::add_hud(reg, font);
 
     std::vector<std::string> arguments;
     if (auto state = reg.resource<ecs::EngineState>(); state.is_valid())

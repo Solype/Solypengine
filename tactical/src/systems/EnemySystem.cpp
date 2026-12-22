@@ -339,7 +339,7 @@ void EnemySystem::shoot(Accessor& sys, ecs::Command& command, Level& level, glm:
             shown.normal = wall->normal;
         }
     } else if (on_player) {
-        wound(sys, level, prey.entity, prey.health, kDamage);
+        wound(sys, level, prey.entity, prey.health, kDamage, muzzle);
     }
     level.effects.push_back(shown);
 }

@@ -11,7 +11,6 @@ using namespace tactical;
 namespace {
 
 constexpr float kShotInterval = 0.1f;
-constexpr float kReloadTime = 1.8f;
 constexpr float kReach = 6000.0f;
 // Soft walls a bullet goes through, weaker each time.
 constexpr int kPierced = 2;
@@ -71,7 +70,7 @@ void WeaponSystem::use(Context& context, Weapon& held, input::PlayerInput& given
         }
     } else if (weapon->ammo < Weapon::kMagazine
         && (input->just_pressed(controls::kReload) || (weapon->ammo == 0 && input->just_pressed(controls::kFire)))) {
-        weapon->reloading = kReloadTime;
+        weapon->reloading = Weapon::kReloadTime;
         if (auto sounds = context.sys.resource<audio::SoundQueue>(); sounds.is_valid() && context.here)
             sounds->play(context.level.sounds.reload);
     } else if (input->held(controls::kFire) && weapon->swing <= 0.0f && weapon->cooldown < dt * 0.5f && weapon->ammo > 0) {
@@ -169,6 +168,8 @@ void WeaponSystem::hit(Context& context, ecs::entity entity, glm::vec3 point, gl
 {
     if (auto& hitbox = context.sys.get<Hitbox>(entity)) {
         ++context.level.shots_hit;
+        if (context.soldier)
+            ++context.soldier->hits;
         play(context, context.level.sounds.hit, point, 0.8f, 2500.0f);
         sparks(context.command, point, normal);
         context.level.effects.push_back({ .kind = Effect::Kind::Hit, .by = context.level.by, .from = point, .to = point, .normal = normal });
@@ -211,9 +212,11 @@ void WeaponSystem::hit_mate(Context& context, Mate const& mate, float amount, gl
     sparks(context.command, mate.point, -direction);
     context.level.effects.push_back({ .kind = Effect::Kind::Hit, .by = context.level.by, .from = mate.point, .to = mate.point, .normal = -direction });
     if (auto& health = context.sys.get<Health>(mate.entity))
-        wound(context.sys, context.level, mate.entity, *health, amount);
-    if (context.soldier)
+        wound(context.sys, context.level, mate.entity, *health, amount, context.eye);
+    if (context.soldier) {
         context.soldier->tell(Notice::Friend);
+        ++context.soldier->hits;
+    }
 }
 
 void WeaponSystem::damage(Context& context, ecs::entity entity, BodyPart part, float amount, glm::vec3 direction)
@@ -408,7 +411,7 @@ void WeaponSystem::hold(Context& context, Weapon& weapon, input::PlayerInput con
     weapon.tucked = toward(weapon.tucked, wall ? 1.0f - wall->distance / kLength : 0.0f, dt / 0.12f);
 
     float const reload = weapon.reloading > 0.0f
-        ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / kReloadTime, 0.0f, 1.0f)) : 0.0f;
+        ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / Weapon::kReloadTime, 0.0f, 1.0f)) : 0.0f;
     float const aim = glm::smoothstep(0.0f, 1.0f, weapon.aim);
     glm::vec3 position = glm::mix(glm::vec3{ 11.0f, -34.0f, -9.0f }, glm::vec3{ 0.0f, -13.0f, 0.0f }, aim);
     position += glm::vec3{ 0.0f, weapon.kick * 1.8f + weapon.tucked * 34.0f, -reload * 10.0f - weapon.tucked * 8.0f };

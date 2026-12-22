@@ -169,8 +169,9 @@ void play_at(Accessor& sys, Level const& level, renderer::AssetId sound, glm::ve
 
 // A player, by an enemy or another player. The server's to say.
 template<typename Accessor>
-void wound(Accessor& sys, Level const& level, ecs::entity player, Health& health, float amount)
+void wound(Accessor& sys, Level const& level, ecs::entity player, Health& health, float amount, glm::vec3 from)
 {
+    health.from = from;
     health.left = std::max(health.left - amount, 0.0f);
     health.hurt = 1.0f;
     if (auto sounds = sys.template resource<audio::SoundQueue>(); sounds.is_valid() && player == level.player)
