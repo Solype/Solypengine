@@ -115,6 +115,9 @@ struct HudState {
 struct Level {
     net::Mode mode = net::Mode::Offline;
     bool headless = false;
+    // shortcut: no robots unless `--enemies` is given, to try the moves in
+    // peace; back on by default once that is done.
+    bool with_enemies = false;
     // Not on a client: it only predicts its own player.
     bool simulates() const { return mode != net::Mode::Client; }
     // Counts the buildings: see Mission. 0: none yet.

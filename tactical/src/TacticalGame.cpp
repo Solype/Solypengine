@@ -8,6 +8,7 @@
 #include "components/RigidBody3D.hpp"
 #include "components/components2d.hpp"
 #include "ecs/EngineState.hpp"
+#include <algorithm>
 #include "graphics/AssetStore.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
@@ -175,6 +176,7 @@ void TacticalGame::on_init(ecs::registry& reg)
     std::vector<std::string> arguments;
     if (auto state = reg.resource<ecs::EngineState>(); state.is_valid())
         arguments = state->arguments;
+    level.with_enemies = std::ranges::find(arguments, "--enemies") != arguments.end();
     // A client waits for the server's.
     if (level.simulates())
         tactical::build_level(reg, tactical::first_seed(arguments));

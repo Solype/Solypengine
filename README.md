@@ -264,7 +264,8 @@ systems: read them as relative weights and spikes, then confirm in Release.
 ## Playing tactical
 
 `./solypengine --game=tactical` (without `--game`, the engine asks which
-one), with `--seed=<n>` for a given building. Bring every robot down: one
+one), with `--seed=<n>` for a given building. For now the robots only come
+with `--enemies`. Bring every robot down: one
 bullet in the head, three in the body; in the legs, it stays down on
 them. They shoot back, and 100 points of health have to last the whole building.
 
@@ -276,7 +277,7 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | A (Q) | Slow and silent walk, on or off |
 | E | Climb through a window or over low furniture, or jump |
 | Fn, Ctrl or C | Crouch: slower, silent, hidden behind a counter. Few keyboards send Fn: ThinkPads do, on Linux, but keep some keys pressed with it to themselves (Fn Space, Fn S) |
-| Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower |
+| Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower. A press leans, another stands back up |
 | R | Reload |
 | V | Strike: a hole in a light wall, or half a robot's health; from behind one that knows nothing, take it down without a noise |
 | F | Stick a charge on a light wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |

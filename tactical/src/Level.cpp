@@ -235,7 +235,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     // BuildingSystem fills them: it has all of it to show.
     level.chunks.assign(static_cast<std::size_t>(Building::kChunksX * Building::kChunksY), {});
     level.time = 0.0f;
-    level.targets = static_cast<int>(level.building.targets().size());
+    level.targets = level.with_enemies ? static_cast<int>(level.building.targets().size()) : 0;
     level.targets_down = 0;
     level.shots = 0;
     level.shots_hit = 0;
@@ -247,7 +247,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     level.gone.clear();
     level.predicted.fill({});
     if (level.simulates()) {
-        for (std::size_t i = 0; i < level.building.targets().size(); ++i)
+        for (std::size_t i = 0; level.with_enemies && i < level.building.targets().size(); ++i)
             add_target(reg, level, level.building.targets()[i], i);
         for (glm::ivec2 const block : level.building.crates())
             add_crate(reg, block);

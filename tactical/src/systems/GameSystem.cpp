@@ -208,7 +208,7 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
         banner = "Pause";
         more = "Échap : reprendre   •   A : quitter\n\n"
                "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir\n"
-               "Alt / Espace : se pencher   E : sauter, passer une fenêtre   R : recharger\n"
+               "Alt / Espace : se pencher (appuyer encore : se redresser)   E : sauter, passer une fenêtre   R : recharger\n"
                "Clic droit : viser   V : frapper, neutraliser par derrière   F : charge sur un mur de brique\n"
                "B : recommencer   N : autre bâtiment";
     } else if (level.lost) {
