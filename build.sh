@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Debug (default): ASan on, no optimization — for day-to-day dev, catches
+# Debug (default): ASan on, little optimization (-DSOLYPENGINE_FAST_DEBUG=OFF: none) — for day-to-day dev, catches
 # memory bugs. Release: -O3, no ASan — for judging real perf/game feel.
 # Test: Debug (ASan) without the graphics library (no raylib download or
 # build), builds and runs only the headless tests.
@@ -10,9 +10,9 @@
 # no ASan; scenes and shaders are read from the source tree, as in Debug.
 usage() {
     cat <<EOF
-Usage: $0 [debug|release|editor|package|test]
+Usage: $0 [debug|release|editor|package|test] [target...]
 
-  debug    (default) -O0 and AddressSanitizer, in build/
+  debug    (default) -O1 and AddressSanitizer, in build/
   release  -O3, without the editor: to ship, in build-release/
   editor   opens in the editor, with a Play button; -O2, in build-editor/
   package  one executable with the renderer, the game, its plugins and its
@@ -20,9 +20,12 @@ Usage: $0 [debug|release|editor|package|test]
   test     builds and runs the headless tests, in build-tests/
 
 The first three give ./solypengine, to run from the repo root. The package
-runs from anywhere.
-Environment: JOBS, files compiled at once (default 4: each takes RAM).
-Example: JOBS=8 $0 editor
+runs from anywhere. With targets (bullethell, engine...), they build only
+those with the engine and the renderer: no other game, nor the tests.
+Environment: JOBS, files compiled at once (default: what the free RAM allows,
+from 2 to 8).
+Examples: $0 debug bullethell
+          JOBS=8 $0 editor
 EOF
 }
 
@@ -31,7 +34,11 @@ mode="${1:-debug}"
 # How many files are compiled at once. Never a bare -j: make then starts
 # them all together, and each compiler takes up to several hundred MB (a
 # PC with 12 cores and 15 GB of RAM froze on it).
-jobs="${JOBS:-4}"
+# One for each free GB, 3 GB left to the rest.
+free_gb="$(awk '/^MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null)"
+jobs="$(( ${free_gb:-7} - 3 ))"
+jobs="$(( jobs < 2 ? 2 : jobs > 8 ? 8 : jobs ))"
+jobs="${JOBS:-$jobs}"
 
 options=()
 case "$mode" in
@@ -73,4 +80,6 @@ case "$mode" in
 esac
 
 cmake -B "$build_dir" -DCMAKE_BUILD_TYPE="$build_type" "${options[@]}" || exit 1
-cmake --build "$build_dir" -j "$jobs"
+targets=("${@:2}")
+[ "${#targets[@]}" -gt 0 ] && targets=(--target engine graphics "${targets[@]}")
+cmake --build "$build_dir" -j "$jobs" "${targets[@]}"

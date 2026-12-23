@@ -173,10 +173,15 @@ function(solypengine_claim_output target)
     add_dependencies(${target} ${target}_claim)
 endfunction()
 
-# In Debug too, what does the most arithmetic is optimized (ASan stays): with
-# -O0, glm alone made a game with a dozen skeletons run at 5 fps. Turn it off
-# to step through those files.
-option(SOLYPENGINE_FAST_DEBUG "Optimize the hottest files in Debug" ON)
+# In Debug too, all is optimized a little, and what does the most arithmetic
+# as in Release (ASan and the asserts stay): with -O0, glm alone made a game
+# with a dozen skeletons run at 5 fps, and the rest took half of each frame.
+# Turn it off to step through the code line by line.
+option(SOLYPENGINE_FAST_DEBUG "Optimize Debug builds: -O1, the hottest files -O2" ON)
+if(SOLYPENGINE_FAST_DEBUG)
+    # Before the subdirectories; a file's own options, below, come after.
+    add_compile_options($<$<CONFIG:Debug>:-O1>)
+endif()
 # solypengine_hot(<source>...): from the directory their target is made in.
 function(solypengine_hot)
     if(SOLYPENGINE_FAST_DEBUG)
@@ -184,6 +189,16 @@ function(solypengine_hot)
             # Else the linker may keep the slow copy, made by another file.
             COMPILE_DEFINITIONS "$<$<CONFIG:Debug>:GLM_FORCE_INLINE>")
     endif()
+endfunction()
+
+# solypengine_components_in(<file> <source>...): the game's COMPONENTs are
+# registered by that file alone, which includes all their headers, and not
+# again by every source: more than half of their compile time otherwise
+# (engine/includes/ecs/Declare.hpp).
+function(solypengine_components_in file)
+    set(others ${ARGN})
+    list(REMOVE_ITEM others ${CMAKE_CURRENT_SOURCE_DIR}/${file})
+    set_property(SOURCE ${others} APPEND PROPERTY COMPILE_DEFINITIONS SOLYPENGINE_COMPONENTS_ELSEWHERE)
 endfunction()
 
 # Before the games: defines solypengine_add_plugin, and games may link
