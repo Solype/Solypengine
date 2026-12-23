@@ -6,6 +6,7 @@
 #include "components/RigidBody3D.hpp"
 #include "graphics/components3d.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <random>
 #include <numbers>
@@ -38,17 +39,25 @@ inline components3d::Surface surface_of(Material material)
         case Material::Fabric: return components3d::Surface::Fabric;
         case Material::Reinforced:
         case Material::Metal: return components3d::Surface::Metal;
+        case Material::Stairs: return components3d::Surface::Concrete;
         case Material::Ceramic:
         case Material::None: break;
     }
     return components3d::Surface::Flat;
 }
 
-inline renderer::Color color_of(Material material)
+// A wall is known by its surface: brick breaks, concrete doesn't, metal plates
+// take a charge. Its finish only changes the color.
+inline renderer::Color color_of(Material material, std::uint8_t finish = 0)
 {
+    using renderer::Color;
+    static std::array<Color, 4> const brick{ Color::from_rgba8(176, 112, 88), Color::from_rgba8(204, 196, 182), Color::from_rgba8(190, 152, 104), Color::from_rgba8(128, 86, 76) };
+    static std::array<Color, 4> const concrete{ Color::from_rgba8(124, 132, 142), Color::from_rgba8(182, 172, 154), Color::from_rgba8(122, 142, 130), Color::from_rgba8(108, 122, 144) };
+    static std::array<Color, 4> const plates{ Color::from_rgba8(150, 128, 92), Color::from_rgba8(132, 120, 74), Color::from_rgba8(144, 106, 78), Color::from_rgba8(164, 144, 108) };
     switch (material) {
-        case Material::Hard: return renderer::Color::from_rgba8(124, 132, 142);
-        case Material::Reinforced: return renderer::Color::from_rgba8(150, 128, 92);
+        case Material::Stairs: return concrete[0];
+        case Material::Hard: return concrete[finish % 4];
+        case Material::Reinforced: return plates[finish % 4];
         case Material::Wood: return renderer::Color::from_rgba8(166, 116, 70);
         case Material::Fabric: return renderer::Color::from_rgba8(66, 108, 142);
         case Material::Ceramic: return renderer::Color::from_rgba8(232, 234, 236);
@@ -56,7 +65,7 @@ inline renderer::Color color_of(Material material)
         case Material::None:
         case Material::Soft: break;
     }
-    return renderer::Color::from_rgba8(176, 112, 88);
+    return brick[finish % 4];
 }
 
 // Of a Building's Detail.
@@ -101,6 +110,10 @@ inline Paint paint_of(Look look)
         case Look::Red: return { rgb(198, 40, 36), 0.6f };
         case Look::Trim: return { rgb(92, 66, 48), 0.3f };
         case Look::Skirting: return { rgb(58, 60, 66), 0.3f };
+        case Look::Step: return { rgb(150, 148, 142), 0.2f, Surface::Concrete };
+        case Look::TilePanel: return { rgb(222, 226, 222), 0.8f, Surface::Tiles };
+        case Look::BlueTilePanel: return { rgb(126, 164, 172), 0.8f, Surface::Tiles };
+        case Look::WoodPanel: return { rgb(150, 106, 70), 0.3f, Surface::Planks };
         case Look::kCount: break;
     }
     return { rgb(255, 0, 255) };
@@ -136,7 +149,7 @@ void throw_blocks(Spawner& spawner, std::vector<Building::Block> const& blocks, 
     std::size_t const skip = blocks.size() / 60 + 1;
     for (std::size_t i = 0; i < blocks.size(); i += skip)
         for (int k = 0; k < each; ++k)
-            throw_piece(spawner, block_center(blocks[i].at) + random_in_cube(kBlock * 0.25f), size, color_of(blocks[i].material),
+            throw_piece(spawner, block_center(blocks[i].at) + random_in_cube(kBlock * 0.25f), size, color_of(blocks[i].material, blocks[i].finish),
                 direction * speed * random_between(0.4f, 1.0f) + random_in_cube(speed * 0.35f), random_between(2.0f, 4.0f));
 }
 

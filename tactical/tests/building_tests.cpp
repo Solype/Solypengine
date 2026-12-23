@@ -24,57 +24,84 @@ int g_above = 0;
         }                                                                                        \
     } while (0)
 
-// What can be walked on from the way in, without breaking anything: where a
-// square of three blocks fits, as high as a door.
+// The blocks linked to the ground.
+std::size_t standing(Building const& building)
+{
+    std::vector<bool> seen(static_cast<std::size_t>(kBlocks.x * kBlocks.y * kBlocks.z), false);
+    std::vector<glm::ivec3> found;
+    auto const visit = [&](glm::ivec3 at) {
+        if (building.at(at) == Material::None)
+            return;
+        auto here = seen[static_cast<std::size_t>((at.z * kBlocks.y + at.y) * kBlocks.x + at.x)];
+        if (!here)
+            found.push_back(at);
+        here = true;
+    };
+    for (int i = 0; i < kBlocks.x * kBlocks.y; ++i)
+        visit({ i % kBlocks.x, i / kBlocks.x, 0 });
+    for (std::size_t i = 0; i < found.size(); ++i)
+        for (int axis = 0; axis < 3; ++axis)
+            for (int const side : { -1, 1 }) {
+                glm::ivec3 at = found[i];
+                at[axis] += side;
+                visit(at);
+            }
+    return found.size();
+}
+
+std::size_t place(glm::ivec3 spot) { return static_cast<std::size_t>((spot.z * kBlocks.y + spot.y) * kBlocks.x + spot.x); }
+// What can be walked on from the way in, without breaking anything, the
+// stairs included.
 std::vector<bool> reached(Building const& building)
 {
-    std::vector<bool> seen(static_cast<std::size_t>(kBlocks.x * kBlocks.y), false);
-    std::vector<glm::ivec2> to_visit;
-    auto const visit = [&](int x, int y) {
-        if (x < 1 || y < 1 || x >= kBlocks.x - 1 || y >= kBlocks.y || seen[static_cast<std::size_t>(y * kBlocks.x + x)])
+    std::vector<bool> seen(static_cast<std::size_t>(kBlocks.x * kBlocks.y * kMaxStoreys), false);
+    std::vector<glm::ivec3> to_visit;
+    auto const visit = [&](glm::ivec3 spot) {
+        if (!building.walkable(spot) || seen[place(spot)])
             return;
-        for (int z = 0; z < kDoorHeight; ++z)
-            for (int j = -1; j <= 1; ++j)
-                for (int i = -1; i <= 1; ++i)
-                    if (building.at({ x + i, y + j, z }) != Material::None)
-                        return;
-        seen[static_cast<std::size_t>(y * kBlocks.x + x)] = true;
-        to_visit.push_back({ x, y });
+        seen[place(spot)] = true;
+        to_visit.push_back(spot);
     };
-    visit(building.entrance() * kCell + kCell / 2, kBlocks.y - 1);
+    visit({ building.entrance() * kCell + kCell / 2, kBlocks.y - 2, 0 });
     while (!to_visit.empty()) {
-        glm::ivec2 const at = to_visit.back();
+        glm::ivec3 const at = to_visit.back();
         to_visit.pop_back();
-        visit(at.x - 1, at.y);
-        visit(at.x + 1, at.y);
-        visit(at.x, at.y - 1);
-        visit(at.x, at.y + 1);
+        for (glm::ivec2 const way : { glm::ivec2{ 1, 0 }, glm::ivec2{ -1, 0 }, glm::ivec2{ 0, 1 }, glm::ivec2{ 0, -1 } }) {
+            visit(building.beside(at, way));
+        }
     }
     return seen;
 }
 
 void print(Building const& building)
 {
-    std::set<std::pair<int, int>> targets, crates;
-    for (auto const& target : building.targets())
-        targets.insert({ target.block.x, target.block.y });
-    for (glm::ivec2 const crate : building.crates())
-        for (int i = 0; i < 16; ++i)
-            crates.insert({ crate.x + i % 4, crate.y + i / 4 });
-    for (int y = 0; y < kBlocks.y; ++y) {
-        for (int x = 0; x < kBlocks.x; ++x) {
-            Material seen = Material::None;
-            for (int z = 0; z < kDoorHeight && seen == Material::None; ++z)
-                seen = building.at({ x, y, z });
-            bool const wall = seen == Material::Hard || seen == Material::Soft || seen == Material::Reinforced;
-            bool const window = wall && building.at({ x, y, 5 }) == Material::None;
-            bool const base = seen == Material::Hard && building.at({ x, y, 6 }) == Material::Soft;
-            std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : " +#%wfcm"[static_cast<int>(seen)]);
+    for (int storey = 0; storey < building.storeys(); ++storey) {
+        std::set<std::pair<int, int>> targets, crates;
+        for (auto const& target : building.targets())
+            if (target.storey == storey)
+                targets.insert({ target.block.x, target.block.y });
+        for (glm::ivec3 const crate : building.crates())
+            for (int i = 0; i < 16 && crate.z == storey; ++i)
+                crates.insert({ crate.x + i % 4, crate.y + i / 4 });
+        std::printf("Storey %d\n", storey);
+        for (int y = 0; y < kBlocks.y; ++y) {
+            for (int x = 0; x < kBlocks.x; ++x) {
+                auto const at = [&](int z) { return building.at({ x, y, storey * kStorey + z }); };
+                Material seen = Material::None;
+                for (int z = 0; z < kDoorHeight && seen == Material::None; ++z)
+                    seen = at(z);
+                bool const wall = seen == Material::Hard || seen == Material::Soft || seen == Material::Reinforced;
+                bool const window = wall && at(5) == Material::None;
+                bool const base = seen == Material::Hard && at(6) == Material::Soft;
+                bool const out = !building.covers({ x / kCell, y / kCell }) && seen == Material::None;
+                std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : out ? '.' : " +#%wfcm/"[static_cast<int>(seen)]);
+            }
+            std::putchar('\n');
         }
-        std::putchar('\n');
+        for (auto const& room : building.rooms())
+            if (room.storey == storey)
+                std::printf("%2d-%2d, %2d-%2d: %s\n", room.low.x, room.high.x, room.low.y, room.high.y, name_of(room.kind));
     }
-    for (auto const& room : building.rooms())
-        std::printf("%2d-%2d, %2d-%2d: %s\n", room.low.x, room.high.x, room.low.y, room.high.y, name_of(room.kind));
 }
 
 void check_plan(std::uint32_t seed)
@@ -86,12 +113,13 @@ void check_plan(std::uint32_t seed)
     for (int z = 0; z < kBlocks.z; ++z)
         for (int y = 0; y < kBlocks.y; ++y)
             for (int x = 0; x < kBlocks.x; ++x) {
-                same = same && building.at({ x, y, z }) == again.at({ x, y, z });
+                same = same && building.at({ x, y, z }) == again.at({ x, y, z }) && building.finish_at({ x, y, z }) == again.finish_at({ x, y, z });
                 solid += building.at({ x, y, z }) != Material::None;
             }
     CHECK(same, seed);
     CHECK(building.rooms().size() >= 6, seed);
-    CHECK(building.targets().size() >= 5, seed);
+    CHECK(building.targets().size() >= 5u * static_cast<std::size_t>(building.storeys()) - 2u, seed);
+    CHECK(building.storeys() >= 2 && building.storeys() <= kMaxStoreys && building.stairs().size() == 2, seed);
 
     auto const seen = reached(building);
     std::set<RoomKind> kinds;
@@ -102,22 +130,37 @@ void check_plan(std::uint32_t seed)
         int furniture = 0;
         for (int y = room.low.y * kCell + 1; y < room.high.y * kCell; ++y)
             for (int x = room.low.x * kCell + 1; x < room.high.x * kCell; ++x) {
-                walked += seen[static_cast<std::size_t>(y * kBlocks.x + x)];
-                furniture += building.at({ x, y, 0 }) != Material::None;
+                walked += seen[place({ x, y, room.storey })];
+                furniture += building.at({ x, y, room.storey * kStorey }) != Material::None;
             }
         int const size = (room.high.x - room.low.x) * (room.high.y - room.low.y);
         CHECK(walked >= size * 4, seed);
-        CHECK(furniture > 0, seed);
+        CHECK(furniture > 0 || room.kind == RoomKind::Stairs, seed);
         kinds.insert(room.kind);
         cells += size;
     }
-    CHECK(cells == kCellsX * kCellsY, seed);
+    // Not a plain box, the same on each storey, and no hole in its floors.
+    int covered_cells = 0;
+    for (int y = 0; y < kCellsY; ++y)
+        for (int x = 0; x < kCellsX; ++x) {
+            covered_cells += building.covers({ x, y });
+            for (int storey = 0; storey < building.storeys(); ++storey) {
+                glm::ivec2 const middle = glm::ivec2{ x, y } * kCell + kCell / 2;
+                bool stairs = false;
+                for (auto const& one : building.stairs())
+                    stairs = stairs || (glm::all(glm::greaterThanEqual(middle, one.low)) && glm::all(glm::lessThan(middle, one.high)));
+                bool const slab = building.at({ middle, storey * kStorey + kStorey - 1 }) != Material::None;
+                CHECK(slab == building.covers({ x, y }) || (stairs && storey + 1 < building.storeys()), seed);
+            }
+        }
+    CHECK(covered_cells < kCellsX * kCellsY && covered_cells > kCellsX * kCellsY / 2, seed);
+    CHECK(cells == covered_cells * building.storeys(), seed);
     CHECK(kinds.size() >= 6, seed);
     for (auto const& target : building.targets()) {
-        CHECK(seen[static_cast<std::size_t>(target.block.y * kBlocks.x + target.block.x)], seed);
-        CHECK(building.room_at(on_floor(target.block)) != nullptr, seed);
+        CHECK(seen[place({ target.block, target.storey })], seed);
+        CHECK(building.room_at(on_floor(target.block, target.storey)) != nullptr, seed);
     }
-    CHECK(building.take_loose().empty(), seed);
+    CHECK(standing(building) == solid, seed);
 
     // Walls in part hard, in part soft: side by side, and one above the other.
     int beside = 0;
@@ -145,19 +188,21 @@ void check_plan(std::uint32_t seed)
     g_above += above > 0;
 
     // Every block in one box, of its own material.
-    std::set<std::tuple<int, int, int>> covered;
+    std::vector<bool> covered(static_cast<std::size_t>(kBlocks.x * kBlocks.y * kBlocks.z), false);
     std::size_t total = 0;
-    for (int chunk = 0; chunk < Building::kChunksX * Building::kChunksY; ++chunk)
+    for (int chunk = 0; chunk < Building::kChunks; ++chunk)
         for (auto const& box : building.boxes(chunk))
             for (int z = 0; z < box.size.z; ++z)
                 for (int y = 0; y < box.size.y; ++y)
                     for (int x = 0; x < box.size.x; ++x) {
                         glm::ivec3 const at = box.low + glm::ivec3{ x, y, z };
                         CHECK(building.at(at) == box.material, seed);
-                        covered.insert({ at.x, at.y, at.z });
-                        ++total;
+                        auto once = covered[static_cast<std::size_t>((at.z * kBlocks.y + at.y) * kBlocks.x + at.x)];
+                        total += !once;
+                        CHECK(!once, seed);
+                        once = true;
                     }
-    CHECK(total == solid && covered.size() == solid, seed);
+    CHECK(total == solid, seed);
 }
 
 // Furniture is only seen by its details: each of its blocks shows, and what
@@ -169,7 +214,7 @@ void check_details(std::uint32_t seed)
     std::size_t count = 0;
     auto const all = [&building] {
         std::vector<Detail> every;
-        for (int chunk = 0; chunk < Building::kChunksX * Building::kChunksY; ++chunk)
+        for (int chunk = 0; chunk < Building::kChunks; ++chunk)
             for (Detail const& detail : building.details(chunk))
                 every.push_back(detail);
         return every;
@@ -185,12 +230,12 @@ void check_details(std::uint32_t seed)
                     shown.insert({ x, y, z });
     }
     // What is drawn at each frame.
-    CHECK(count > 1000 && count < 9000, seed);
+    CHECK(count > 1000 && count < 30000, seed);
     int unseen = 0;
     for (int z = 0; z < kBlocks.z; ++z)
         for (int y = 0; y < kBlocks.y; ++y)
             for (int x = 0; x < kBlocks.x; ++x) {
-                unseen += furniture(building.at({ x, y, z })) && !shown.contains({ x, y, z });
+                unseen += furniture(building.at({ x, y, z })) && building.at({ x, y, z }) != Material::Stairs && !shown.contains({ x, y, z });
                 if (building.at({ x, y, z }) != Material::None && x > kBlocks.x / 2)
                     building.set({ x, y, z }, Material::None);
             }
@@ -310,15 +355,25 @@ void check_falls()
 void check_paths(std::uint32_t seed)
 {
     Building const building(seed);
-    glm::vec2 const from(on_floor(building.targets().front().block));
+    glm::vec3 const from = on_floor(building.targets().front().block, building.targets().front().storey);
+    bool upstairs = false;
     for (auto const& target : building.targets()) {
-        auto way = building.path(from, glm::vec2(on_floor(target.block)));
-        CHECK(!way.empty() && glm::distance(way.front(), glm::vec2(on_floor(target.block))) < 1.0f, seed);
-        glm::vec2 at = from;
-        for (; !way.empty(); at = way.back(), way.pop_back())
-            for (int i = 0; i <= 200; ++i)
-                CHECK(building.walkable(block_under(glm::mix(at, way.back(), static_cast<float>(i) / 200.0f))), seed);
+        glm::vec3 const to = on_floor(target.block, target.storey);
+        auto way = building.path(from, to);
+        CHECK(!way.empty() && glm::distance(way.front(), to) < 1.0f, seed);
+        // As a robot walks it: with the floor under its feet, never a step too high.
+        glm::vec3 at = from;
+        for (glm::vec2 last(from); !way.empty(); last = glm::vec2(way.back()), way.pop_back())
+            for (int i = 0; i <= 200; ++i) {
+                glm::vec3 const next(glm::mix(last, glm::vec2(way.back()), static_cast<float>(i) / 200.0f), at.z);
+                float const floor = building.floor_under(next);
+                CHECK(building.walkable(building.spot_of(next)) && std::abs(floor - at.z) < 25.0f, seed);
+                upstairs = upstairs || building.stairs_under(next);
+                at = { glm::vec2(next), floor };
+            }
+        CHECK(std::abs(at.z - to.z) < 1.0f, seed);
     }
+    CHECK(upstairs, seed);
 }
 
 // A wall across: no way, then one through a hole high enough, not a hatch.
@@ -328,18 +383,18 @@ void check_way_through()
     for (int x = 0; x < kBlocks.x; ++x)
         for (int z = 0; z < kBlocks.z; ++z)
             building.set({ x, 50, z }, Material::Soft);
-    glm::vec2 const from(on_floor({ 40, 40 }));
-    glm::vec2 const to(on_floor({ 40, 60 }));
+    glm::vec3 const from = on_floor({ 40, 40 });
+    glm::vec3 const to = on_floor({ 40, 60 });
     CHECK(building.path(from, to).empty(), 0u);
     CHECK(!building.breach({ 60, 50, 2 }, { 0.0f, 1.0f, 0.0f }).empty(), 0u);
     CHECK(building.path(from, to).empty(), 0u);
     CHECK(!building.breach({ 60, 50, 6 }, { 0.0f, 1.0f, 0.0f }).empty(), 0u);
     CHECK(building.path(from, to).size() >= 2, 0u);
     // A crate in it.
-    CHECK(building.path(from, to, { glm::vec2(on_floor({ 60, 50 })) }).empty(), 0u);
+    CHECK(building.path(from, to, { on_floor({ 60, 50 }) }).empty(), 0u);
     // Already there, or nowhere near.
     CHECK(building.path(from, from).size() == 1, 0u);
-    CHECK(building.path(from, { 0.0f, 90000.0f }).empty(), 0u);
+    CHECK(building.path(from, { 0.0f, 90000.0f, 0.0f }).empty(), 0u);
 }
 
 }
@@ -348,7 +403,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s [--plan <seed>]\nTests the buildings of tactical, or prints the plan of one:\n"
-            "# hard wall, + soft wall, = soft above a hard base, o window, w wood, f fabric, c ceramic, m metal, x crate, T target.\nExample: %s --plan 7\n", argv[0], argv[0]);
+            "# hard wall, + soft wall, = soft above a hard base, o window, w wood, f fabric, c ceramic, m metal, / stairs, x crate, T target, . outside.\nExample: %s --plan 7\n", argv[0], argv[0]);
         return 0;
     }
     if (argc > 2 && !std::strcmp(argv[1], "--plan")) {

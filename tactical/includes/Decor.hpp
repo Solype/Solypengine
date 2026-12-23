@@ -19,7 +19,10 @@ struct Opening {
 
 // A piece of `size` blocks, put at `corner`, turned by quarters.
 void dress(std::vector<Detail>& details, Piece piece, glm::ivec2 size, glm::ivec2 corner, int turn);
-// Skirting boards, frames around the openings, what hangs on the walls.
-void dress_walls(std::vector<Detail>& details, Building const& building, std::vector<Opening> const& openings, std::uint32_t seed);
+// Of a storey, heights being from its floor: skirting boards, panels, frames
+// around the openings, what hangs on the walls.
+void dress_walls(std::vector<Detail>& details, Building const& building, std::vector<Opening> const& openings, int storey, std::uint32_t seed);
+// The steps up from that storey, where they are.
+void dress_stairs(std::vector<Detail>& details, Building::Stairs const& stairs, int storey);
 
 }

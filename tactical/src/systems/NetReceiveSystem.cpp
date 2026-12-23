@@ -122,8 +122,8 @@ void NetReceiveSystem::follow(Accessor& sys, ecs::Command& command, Level& level
         std::vector<Building::Block> out;
         for (glm::ivec3 const block : broken.blocks)
             if (Material const material = level.building.at(block); material != Material::None) {
+                out.push_back({ block, material, level.building.finish_at(block) });
                 level.building.set(block, Material::None);
-                out.push_back({ block, material });
             }
         if (broken.speed > 0.0f && !out.empty()) {
             throw_blocks(command, out, broken.direction, broken.speed);

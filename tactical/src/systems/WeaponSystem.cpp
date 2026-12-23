@@ -389,10 +389,11 @@ void WeaponSystem::blow_charges(Accessor& sys, ecs::Command& command, Level& lev
         flash(context.command, center + charge.normal * 40.0f, 1200.0f, 0.12f);
         play(context, level.sounds.breach, center, 1.0f, 8000.0f);
 
+        float const floor = static_cast<float>(charge.block.z / kStorey) * kStoreyHeight;
         // Not through the walls still there.
         auto const reached = [&](glm::vec3 feet, float height) {
             glm::vec3 const chest = feet + glm::vec3(0.0f, 0.0f, height) - center;
-            return glm::length(feet - glm::vec3(center.x, center.y, 0.0f)) < kBlast && !level.building.trace(center, chest, glm::length(chest));
+            return glm::length(feet - glm::vec3(center.x, center.y, floor)) < kBlast && !level.building.trace(center, chest, glm::length(chest));
         };
         // Whoever placed it had it in hand, and knows: only the others.
         for (auto [mate, soldier, transform, stance, health] : sys.query<Soldier, ecs::Transform, Stance, Health>())
@@ -400,7 +401,7 @@ void WeaponSystem::blow_charges(Accessor& sys, ecs::Command& command, Level& lev
                 hit_mate(context, { mate, transform.get_local_position() + glm::vec3(0.0f, 0.0f, chest_height(stance)), BodyPart::Torso }, 100.0f, -charge.normal);
         std::vector<std::pair<ecs::entity, glm::vec3>> caught;
         for (auto [target_entity, target, transform] : context.sys.query<Target, ecs::Transform>()) {
-            glm::vec3 const away = transform.get_local_position() - glm::vec3(center.x, center.y, 0.0f);
+            glm::vec3 const away = transform.get_local_position() - glm::vec3(center.x, center.y, floor);
             if (!target.down && reached(transform.get_local_position(), 80.0f))
                 caught.emplace_back(target_entity, glm::normalize(away + glm::vec3(0.0f, 0.0f, 1.0f)));
         }

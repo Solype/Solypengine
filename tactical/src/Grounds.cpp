@@ -1,4 +1,4 @@
-// What isn't made of blocks: the street and what stands along it, the roof,
+// What isn't made of blocks: the street and what stands along it, the edge of the roof,
 // the floors and lamps of the rooms.
 #include "Level.hpp"
 #include <algorithm>
@@ -13,7 +13,6 @@ using components3d::CuboidChunk;
 using components3d::Surface;
 using renderer::Color;
 
-constexpr float kRoof = static_cast<float>(kBlocks.z) * kBlock;
 // Half the building, along x, and how deep it is.
 constexpr float kHalf = static_cast<float>(kBlocks.x) * kBlock * 0.5f;
 constexpr float kDepth = static_cast<float>(kBlocks.y) * kBlock;
@@ -33,7 +32,7 @@ void box(CuboidChunk& chunk, glm::vec3 at, glm::vec3 size, Color color, float sp
     chunk.add({ at, { size.x, size.z, size.y }, color, specular, surface });
 }
 
-void ground(ecs::registry& reg, glm::vec2 low, glm::vec2 high, float height, Color color, Surface surface, float specular)
+ecs::entity ground(ecs::registry& reg, glm::vec2 low, glm::vec2 high, float height, Color color, Surface surface, float specular)
 {
     ecs::Transform transform = at(glm::vec3((low + high) * 0.5f, height));
     ecs::GlobalTransform global = placed(transform);
@@ -42,7 +41,7 @@ void ground(ecs::registry& reg, glm::vec2 low, glm::vec2 high, float height, Col
     plane.color = color;
     plane.surface = surface;
     plane.specular = specular;
-    reg.create_entity(std::move(global), std::move(transform), std::move(plane), components3d::NotOccluding{});
+    return reg.create_entity(std::move(global), std::move(transform), std::move(plane), components3d::NotOccluding{});
 }
 
 // Something that stays there, and stops people and bullets over `half`, up
@@ -133,21 +132,30 @@ void block_of_flats(ecs::registry& reg, glm::vec2 position, glm::vec3 size, Colo
     stand(reg, glm::vec3(position, 0.0f), 0.0f, std::move(look), size * 0.5f);
 }
 
-void add_roof(ecs::registry& reg)
+// The edge of the roof, what stands on it, and the grass of the yards.
+void add_top(ecs::registry& reg, Building const& building)
 {
+    constexpr float kSide = static_cast<float>(kCell) * kBlock;
+    glm::vec2 const corner = glm::vec2(block_corner({ 0, 0, 0 })) + kBlock * 0.5f;
+    float const top = static_cast<float>(building.storeys()) * kStoreyHeight;
     CuboidChunk look;
-    // Seen from under: the ceiling's own squares.
-    box(look, { 0, 0, 0 }, { kHalf * 2, kDepth, 6 }, Color::from_rgba8(222, 222, 216), 0.0f, Surface::Tiles);
-    box(look, { 0, 0, 6 }, { kHalf * 2, kDepth, 24 }, Color::from_rgba8(120, 120, 118), 0.0f, Surface::Concrete);
-    for (float const side : { -1.0f, 1.0f }) {
-        box(look, { 0, side * (kDepth * 0.5f), -6 }, { kHalf * 2 + 40, 40, 62 }, kCurb, 0.1f, Surface::Concrete);
-        box(look, { side * kHalf, 0, -6 }, { 40, kDepth + 40, 62 }, kCurb, 0.1f, Surface::Concrete);
-    }
-    for (glm::vec2 const fan : { glm::vec2{ -900, 500 }, glm::vec2{ -500, 500 }, glm::vec2{ 760, -420 } }) {
-        box(look, { fan, 30 }, { 220, 150, 120 }, Color::from_rgba8(170, 174, 176), 0.5f, Surface::Metal);
-        box(look, { fan, 150 }, { 130, 110, 8 }, kMetal);
-    }
-    stand(reg, { 0.0f, -kDepth * 0.5f, kRoof }, 0.0f, std::move(look), { kHalf, kDepth * 0.5f, 15.0f });
+    for (int y = 0; y < kCellsY; ++y)
+        for (int x = 0; x < kCellsX; ++x) {
+            glm::vec2 const middle = corner + (glm::vec2(x, y) + 0.5f) * kSide;
+            if (!building.covers({ x, y })) {
+                ecs::entity const lawn = ground(reg, middle - kSide * 0.5f, middle + kSide * 0.5f, 0.9f, Color::from_rgba8(96, 132, 72), Surface::Grass, 0.0f);
+                reg.emplace_component<LevelPiece>(lawn);
+                continue;
+            }
+            for (glm::ivec2 const way : { glm::ivec2{ 1, 0 }, glm::ivec2{ -1, 0 }, glm::ivec2{ 0, 1 }, glm::ivec2{ 0, -1 } })
+                if (!building.covers({ x + way.x, y + way.y }))
+                    box(look, glm::vec3(middle + glm::vec2(way) * kSide * 0.5f, top - 6.0f), { way.x != 0 ? 40.0f : kSide + 40.0f, way.y != 0 ? 40.0f : kSide + 40.0f, 62.0f }, kCurb, 0.1f, Surface::Concrete);
+            if ((x * 7 + y * 5) % 41 == 0) {
+                box(look, glm::vec3(middle, top), { 170, 150, 110 }, Color::from_rgba8(170, 174, 176), 0.5f, Surface::Metal);
+                box(look, glm::vec3(middle, top + 110.0f), { 120, 110, 8 }, kMetal);
+            }
+        }
+    reg.create_entity(placed(ecs::Transform{}), ecs::Transform{}, std::move(look), LevelPiece{});
 }
 
 }
@@ -156,7 +164,6 @@ void add_grounds(ecs::registry& reg)
 {
     // Always the same one.
     std::mt19937 random(20261223u);
-    add_roof(reg);
 
     // In front of the way in, wherever it is; then the street.
     ground(reg, { -kHalf - 160, 0 }, { kHalf + 160, 1100 }, 0.6f, kPaving, Surface::Tiles, 0.2f);
@@ -222,6 +229,7 @@ void add_grounds(ecs::registry& reg)
 
 void add_rooms(ecs::registry& reg, Building const& building)
 {
+    add_top(reg, building);
     struct Floor {
         Color color;
         Surface surface;
@@ -241,6 +249,7 @@ void add_rooms(ecs::registry& reg, Building const& building)
             case Servers: return { Color::from_rgba8(120, 126, 134), Surface::Tiles, 0.6f };
             case Storage:
             case Archive:
+            case Stairs:
             case Lockers: break;
         }
         return { Color::from_rgba8(138, 136, 130), Surface::Concrete, 0.2f };
@@ -248,10 +257,20 @@ void add_rooms(ecs::registry& reg, Building const& building)
     constexpr float kSide = static_cast<float>(kCell) * kBlock;
     glm::vec2 const corner(block_corner({ 0, 0, 0 }));
     for (Building::Room const& room : building.rooms()) {
-        glm::vec2 const low = corner + glm::vec2(room.low) * kSide + kBlock * 0.5f;
-        glm::vec2 const high = corner + glm::vec2(room.high) * kSide + kBlock * 0.5f;
+        glm::vec2 low = corner + glm::vec2(room.low) * kSide + kBlock * 0.5f;
+        glm::vec2 high = corner + glm::vec2(room.high) * kSide + kBlock * 0.5f;
+        float const base = static_cast<float>(room.storey) * kStoreyHeight;
+        // Short of the flights: there, a hole.
+        if (room.kind == RoomKind::Stairs)
+            for (Building::Stairs const& stairs : building.stairs())
+                if (glm::ivec2 const cell = stairs.low / kCell; cell.x >= room.low.x && cell.y >= room.low.y && cell.x < room.high.x && cell.y < room.high.y) {
+                    if (stairs.way > 0)
+                        high[stairs.along] = corner[stairs.along] + static_cast<float>(stairs.low[stairs.along]) * kBlock;
+                    else
+                        low[stairs.along] = corner[stairs.along] + static_cast<float>(stairs.high[stairs.along]) * kBlock;
+                }
         Floor const floor = floor_of(room.kind);
-        ecs::Transform transform = at(glm::vec3((low + high) * 0.5f, 1.0f));
+        ecs::Transform transform = at(glm::vec3((low + high) * 0.5f, base + 1.0f));
         ecs::GlobalTransform global = placed(transform);
         components3d::Plane plane;
         plane.size = high - low;
@@ -260,8 +279,12 @@ void add_rooms(ecs::registry& reg, Building const& building)
         plane.specular = floor.specular;
         reg.create_entity(std::move(global), std::move(transform), std::move(plane), components3d::NotOccluding{}, LevelPiece{});
 
+        CuboidChunk ceiling;
+        box(ceiling, glm::vec3((low + high) * 0.5f, base + kStoreyHeight - kBlock - 2.0f), glm::vec3(high - low, 2.0f), Color::from_rgba8(222, 222, 216), 0.0f, Surface::Tiles);
+        reg.create_entity(placed(ecs::Transform{}), ecs::Transform{}, std::move(ceiling), components3d::NotOccluding{}, LevelPiece{});
+
         // One lamp for every 4 x 4 cells or so, its light right under it.
-        glm::ivec2 const count = glm::max((room.high - room.low + 2) / 4, glm::ivec2(1));
+        glm::ivec2 const count = glm::max((glm::ivec2((high - low) / kSide + 0.5f) + 2) / 4, glm::ivec2(1));
         glm::vec2 const step = (high - low) / glm::vec2(count);
         bool const along_x = step.x >= step.y;
         for (int y = 0; y < count.y; ++y)
@@ -276,9 +299,10 @@ void add_rooms(ecs::registry& reg, Building const& building)
                 light.color = room.kind == RoomKind::Lounge || room.kind == RoomKind::Meeting ? Color::from_rgba8(255, 214, 160) : Color::from_rgba8(255, 238, 212);
                 light.intensity = 2.4f;
                 light.range = std::max(step.x, step.y) * 0.5f + 420.0f;
-                ecs::Transform hung = at(glm::vec3(middle, kRoof - 60.0f));
+                ecs::Transform hung = at(glm::vec3(middle, base + kStoreyHeight - kBlock - 60.0f));
                 ecs::GlobalTransform there = placed(hung);
-                reg.create_entity(std::move(there), std::move(hung), std::move(look), std::move(light), components3d::NotOccluding{}, LevelPiece{});
+                reg.create_entity(std::move(there), std::move(hung), std::move(look), std::move(light), Lamp{ .floor = base, .intensity = 2.4f, .range = std::max(step.x, step.y) * 0.5f + 420.0f },
+                    components3d::NotOccluding{}, LevelPiece{});
             }
     }
 }

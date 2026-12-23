@@ -27,7 +27,8 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
             ecs::Transform transform = at(block_corner(box.low) + glm::vec3(size.x, size.y, 0.0f) * 0.5f);
             physics::Collider3D collider = physics::Collider3D::box(size * 0.5f);
             collider.offset = { 0.0f, 0.0f, size.z * 0.5f };
-            collider.channels = channel::kSolid | channel::kDebris;
+            // Players and robots climb by Building::stairs_under.
+            collider.channels = box.material == Material::Stairs ? channel::kDebris : channel::kSolid | channel::kDebris;
             ecs::GlobalTransform global = placed(transform);
             // Seen by its details, below.
             if (furniture(box.material)) {
@@ -35,7 +36,7 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
                 continue;
             }
             shown.push_back(command.create_entity(std::move(global), std::move(transform),
-                components3d::Cuboid{ glm::vec3(size.x, size.z, size.y), color_of(box.material), 0.25f, surface_of(box.material) }, std::move(collider),
+                components3d::Cuboid{ glm::vec3(size.x, size.z, size.y), color_of(box.material, box.finish), 0.25f, surface_of(box.material) }, std::move(collider),
                 LevelPiece{}));
         }
         if (level->headless)

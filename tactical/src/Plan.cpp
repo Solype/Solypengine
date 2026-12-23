@@ -8,7 +8,8 @@ namespace tactical {
 
 namespace {
 
-constexpr std::size_t kMaxTargets = 12;
+// On each storey.
+constexpr int kTargets = 5;
 // The main corridor, in cells. Those that cross it are one wide.
 constexpr int kCorridorWidth = 2;
 
@@ -99,16 +100,18 @@ Shape reception()
 // Between two people who'd rather not see each other: one hides behind it,
 // crouched or not quite upright.
 Shape screen() { return { Piece::Screen, { 7, 1 }, { { { 0, 0, 0 }, { 7, 1, 6 }, kFabric } } }; }
-Shape pillar() { return { Piece::None, { 2, 2 }, { { { 0, 0, 0 }, { 2, 2, kBlocks.z }, Material::Hard } } }; }
+Shape pillar() { return { Piece::None, { 2, 2 }, { { { 0, 0, 0 }, { 2, 2, kStorey - 1 }, Material::Hard } } }; }
 Shape crate() { return { Piece::None, { 4, 4 }, {}, true }; }
 
 struct Builder {
     Building& building;
     std::mt19937& random;
-    // Apart: which walls are reinforced changes nothing else of a seed.
-    std::mt19937 steel;
+    // Counts the walls with something light: one in four is reinforced.
+    std::uint32_t light_walls;
+    // Apart: the looks change nothing else of a seed.
+    std::mt19937 paint;
     std::vector<Building::Room>& rooms;
-    std::vector<glm::ivec2>& crates;
+    std::vector<glm::ivec3>& crates;
     std::vector<Detail>& details;
     struct Door {
         glm::ivec2 middle;
@@ -119,7 +122,26 @@ struct Builder {
     // Where nobody stands, and where nothing may be put.
     std::vector<bool> blocked = std::vector<bool>(static_cast<std::size_t>(kBlocks.x * kBlocks.y), false);
     std::vector<bool> reserved = blocked;
+    // The storey under way, and the look most of its walls have.
+    int storey = 0;
+    std::uint8_t finish = 0;
 
+    void start(int which)
+    {
+        storey = which;
+        finish = static_cast<std::uint8_t>(paint() % 4u);
+        doors.clear();
+        openings.clear();
+        blocked.assign(blocked.size(), false);
+        reserved = blocked;
+        for (Building::Stairs const& stairs : building.stairs())
+            for (glm::ivec2 at = stairs.low; at.y < stairs.high.y; ++at.y)
+                for (at.x = stairs.low.x; at.x < stairs.high.x; ++at.x)
+                    blocked[spot(at)] = true;
+    }
+    // Of the storey: `at.z` from its floor.
+    glm::ivec3 up(glm::ivec3 at) const { return at + glm::ivec3{ 0, 0, storey * kStorey }; }
+    Material material_at(glm::ivec3 at) const { return building.at(up(at)); }
     int below(int count) { return static_cast<int>(random() % static_cast<std::uint32_t>(count)); }
     static std::size_t spot(glm::ivec2 at) { return static_cast<std::size_t>(at.y * kBlocks.x + at.x); }
     static glm::ivec3 block(bool along_x, int line, int i, int z)
@@ -130,8 +152,7 @@ struct Builder {
     // What breaks in a wall: all of it, nothing, some of its cells, or what is
     // above a hard base, as high as the windows' sills.
     enum class WallKind { Soft, Hard, Panels, Base };
-    // Wall `line` (in cells), over the cells [from, to) along it, its ends
-    // hard: that is where walls meet.
+    // Wall `line` (in cells), over the cells [from, to) along it.
     void wall(bool along_x, int line, int from, int to, WallKind kind)
     {
         // Panels: one or two cells of each in turn.
@@ -146,24 +167,125 @@ struct Builder {
                     now = !now;
             }
         }
-        // One light cell in four, all its height.
-        std::vector<bool> reinforced(hard.size());
-        for (std::size_t cell = 0; cell < reinforced.size(); ++cell)
-            reinforced[cell] = steel() % 4 == 0;
+        // All of what is light in it, one wall in four.
+        Material const light = kind != WallKind::Hard && light_walls++ % 4u == 0 ? Material::Reinforced : Material::Soft;
+        build(along_x, line, from, hard, kind == WallKind::Base, light, paint() % 3u != 0 ? finish : static_cast<std::uint8_t>(paint() % 4u));
+    }
+    // Its ends hard: that is where walls meet.
+    void build(bool along_x, int line, int from, std::vector<bool> const& hard, bool base, Material light, std::uint8_t look)
+    {
+        int const to = from + static_cast<int>(hard.size());
         for (int i = from * kCell; i <= to * kCell; ++i) {
             bool const end = i == from * kCell || i == to * kCell;
-            for (int z = 0; z < kBlocks.z; ++z) {
-                bool const held = end || hard[static_cast<std::size_t>(i / kCell - from)] || (kind == WallKind::Base && z < kWindowFrom);
-                building.set(block(along_x, line, i, z), held ? Material::Hard
-                    : reinforced[static_cast<std::size_t>(i / kCell - from)] ? Material::Reinforced : Material::Soft);
+            for (int z = 0; z < kStorey; ++z) {
+                bool const held = end || hard[static_cast<std::size_t>(i / kCell - from)] || (base && z < kWindowFrom);
+                building.set(up(block(along_x, line, i, z)), held ? Material::Hard : light, look);
             }
         }
+    }
+
+    // The walls around, as an architect draws them: one look for the whole
+    // building, its windows one over the other.
+    struct Facade {
+        bool brick = false; // over a hard base; or hard, with light bays
+        int every = 2;      // a cell in that many has no window
+        std::uint8_t look = 0;
+        std::vector<Opening> ways;          // on the ground floor; windows above
+        std::vector<glm::ivec4> blind;      // cells [x, z) by [y, w), no window: stairs
+    };
+    void around(Facade const& facade)
+    {
+        for (bool const along_x : { true, false }) {
+            int const lines = along_x ? kCellsY : kCellsX;
+            int const cells = along_x ? kCellsX : kCellsY;
+            auto const sides = [along_x](int line, int cell) {
+                return along_x ? std::pair{ glm::ivec2{ cell, line - 1 }, glm::ivec2{ cell, line } } : std::pair{ glm::ivec2{ line - 1, cell }, glm::ivec2{ line, cell } };
+            };
+            for (int line = 0; line <= lines; ++line)
+                for (int from = 0; from < cells;) {
+                    int to = from;
+                    while (to < cells && building.covers(sides(line, to).first) != building.covers(sides(line, to).second))
+                        ++to;
+                    if (to == from) {
+                        ++from;
+                        continue;
+                    }
+                    auto const window = [&](int cell) {
+                        for (glm::ivec4 const& blind : facade.blind)
+                            for (glm::ivec2 const at : { sides(line, cell).first, sides(line, cell).second })
+                                if (building.covers(at) && at.x >= blind.x && at.y >= blind.y && at.x < blind.z && at.y < blind.w)
+                                    return false;
+                        return (cell + line) % facade.every != 0;
+                    };
+                    std::vector<bool> hard;
+                    for (int cell = from; cell < to; ++cell)
+                        hard.push_back(!facade.brick && window(cell));
+                    build(along_x, line, from, hard, facade.brick, Material::Soft, facade.look);
+                    for (int cell = from; cell < to; ++cell) {
+                        bool const way = std::ranges::any_of(facade.ways, [&](Opening const& one) { return one.along_x == along_x && one.line == line && one.cell == cell; });
+                        if (way || window(cell))
+                            open(along_x, line, cell, way && storey == 0 ? 0 : kWindowFrom);
+                    }
+                    from = to;
+                }
+        }
+    }
+    // Over the storey, all but the way of the stairs.
+    void slab(bool last)
+    {
+        for (int y = 0; y < kBlocks.y; ++y)
+            for (int x = 0; x < kBlocks.x; ++x) {
+                bool const inside = building.covers({ x / kCell, y / kCell }) || building.covers({ (x - 1) / kCell, y / kCell })
+                    || building.covers({ x / kCell, (y - 1) / kCell }) || building.covers({ (x - 1) / kCell, (y - 1) / kCell });
+                bool const open = !last && std::ranges::any_of(building.stairs(), [&](Building::Stairs const& stairs) {
+                    return x >= stairs.low.x && y >= stairs.low.y && x < stairs.high.x && y < stairs.high.y;
+                });
+                if (inside && !open)
+                    building.set(up({ x, y, kStorey - 1 }), Material::Hard);
+            }
+    }
+    // The flights up from here; from the last storey, what keeps one from
+    // falling into those below.
+    void climb(Building::Stairs const& stairs, bool last)
+    {
+        int const across = 1 - stairs.along;
+        int const width = stairs.high[across] - stairs.low[across];
+        for (int row = 0; row < Building::kFlight + Building::kLanding; ++row)
+            for (int column = 0; column < width; ++column) {
+                glm::ivec2 at;
+                at[stairs.along] = stairs.way > 0 ? stairs.low[stairs.along] + row : stairs.high[stairs.along] - 1 - row;
+                at[across] = stairs.low[across] + column;
+                auto const fill = [&](int from, int to, Material material) {
+                    for (int z = from; z < to; ++z)
+                        building.set(up({ at, z }), material, finish);
+                };
+                bool const middle = column == Building::kFlightWidth;
+                if (last) {
+                    if (row < Building::kFlight && (middle || (row == 0 && column < Building::kFlightWidth)))
+                        fill(0, kWindowFrom, Material::Hard);
+                } else if (row >= Building::kFlight) {
+                    fill(kStorey / 2 - 1, kStorey / 2, Material::Stairs);
+                } else if (middle) {
+                    fill(0, kStorey, Material::Hard);
+                } else if (column < Building::kFlightWidth) {
+                    int const top = row / 2;
+                    fill(storey == 0 ? 0 : top - 2, top, Material::Stairs);
+                } else {
+                    int const top = kStorey - (row + 2) / 2;
+                    fill(top - 2, top, Material::Stairs);
+                    // Nobody goes under them.
+                    if (storey == 0 && row == 0)
+                        fill(0, top - 2, Material::Hard);
+                }
+            }
+        if (!last)
+            dress_stairs(details, stairs, storey);
     }
     void open(bool along_x, int line, int cell, int bottom)
     {
         for (int i = kDoorFrom; i <= kDoorTo; ++i)
             for (int z = bottom; z < kDoorHeight; ++z)
-                building.set(block(along_x, line, cell * kCell + i, z), Material::None);
+                building.set(up(block(along_x, line, cell * kCell + i, z)), Material::None);
         openings.push_back({ along_x, line, cell, bottom });
         if (bottom == 0)
             doors.push_back({ glm::ivec2(block(along_x, line, cell * kCell + kCell / 2, 0)), along_x });
@@ -186,13 +308,15 @@ struct Builder {
         room.low[1 - axis] = std::min(a, b);
         room.high[1 - axis] = std::max(a, b);
         room.kind = kind;
+        room.storey = storey;
         rooms.push_back(room);
     }
 
     // Along the main corridor, on one side of it.
     struct Slot {
         int from, to;
-        enum { Rooms, Long, Passage } kind = Rooms;
+        // A yard is outside: the building goes around it.
+        enum { Rooms, Long, Passage, Stairs, Yard } kind = Rooms;
     };
 
     // [from, to) without a passage: big rooms, and maybe a long narrow one.
@@ -231,7 +355,12 @@ struct Builder {
         int const side = far > near ? 1 : -1;
         int const depth = std::abs(far - near);
         int const width = slot.to - slot.from;
-        wall(along_x, near, slot.from, slot.to, inner_wall());
+        wall(along_x, near, slot.from, slot.to, slot.kind == Slot::Stairs ? WallKind::Hard : inner_wall());
+        if (slot.kind == Slot::Stairs) {
+            open(along_x, near, slot.from + below(width), 0);
+            add_room(axis, slot.from, slot.to, near, far, RoomKind::Stairs);
+            return;
+        }
         int const door = slot.from + below(width);
         open(along_x, near, door, 0);
         for (int cell = slot.from; cell < slot.to; ++cell)
@@ -258,13 +387,16 @@ struct Builder {
         add_room(axis, slot.from, slot.to, behind, far, RoomKind::Office);
     }
 
-    // The rooms on one side of the corridor, and the passages between them
-    // to the outside wall. With a hall, gives the cell of the way in.
-    int side(int axis, int near, int far, bool with_hall)
+    // The rooms on one side of the corridor, and the passages between them to
+    // the outside wall: the same on every storey.
+    struct Wing {
+        int axis, near, far;
+        std::vector<Slot> slots;
+        std::size_t hall; // which one, or none
+    };
+    Wing lay_out(int axis, int near, int far, bool with_hall)
     {
         int const length = axis == 0 ? kCellsX : kCellsY;
-        int const low = std::min(near, far);
-        int const high = std::max(near, far);
         std::vector<Slot> slots;
         int from = 0;
         auto const passage = [&](int at) {
@@ -281,42 +413,84 @@ struct Builder {
         }
         fill(slots, from, length);
 
-        for (Slot const& one : slots)
-            if (one.to < length)
-                wall(axis != 0, one.to, low, high, inner_wall());
-        std::vector<std::size_t> halls;
+        // The stairs, beside the largest room.
+        std::size_t widest = 0;
+        for (std::size_t i = 1; i < slots.size(); ++i)
+            if (slots[i].kind == Slot::Rooms && (slots[widest].kind != Slot::Rooms || slots[i].to - slots[i].from > slots[widest].to - slots[widest].from))
+                widest = i;
+        Slot stairs = slots[widest];
+        stairs.kind = Slot::Stairs;
+        bool const before = below(2) == 0;
+        if (before)
+            slots[widest].from = stairs.to = stairs.from + 2;
+        else
+            slots[widest].to = stairs.from = stairs.to - 2;
+        if (slots[widest].to - slots[widest].from <= 2)
+            slots[widest].kind = Slot::Long;
+        slots.insert(slots.begin() + static_cast<std::ptrdiff_t>(widest + (before ? 0 : 1)), stairs);
+
+        std::vector<std::size_t> large;
         for (std::size_t i = 0; i < slots.size(); ++i)
             if (slots[i].kind == Slot::Rooms)
-                halls.push_back(i);
-        std::size_t const hall = with_hall ? halls[static_cast<std::size_t>(below(static_cast<int>(halls.size())))] : slots.size();
+                large.push_back(i);
+        std::size_t const hall = with_hall && !large.empty() ? large[static_cast<std::size_t>(below(static_cast<int>(large.size())))] : slots.size();
+        return { axis, near, far, std::move(slots), hall };
+    }
+    // One of its large rooms left out: the building is an L, a T or a U.
+    // False: none can be.
+    bool cut(Wing& wing)
+    {
+        std::vector<std::size_t> large;
+        for (std::size_t i = 0; i < wing.slots.size(); ++i)
+            if (wing.slots[i].kind == Slot::Rooms && i != wing.hall)
+                large.push_back(i);
+        if (large.empty())
+            return false;
+        wing.slots[large[static_cast<std::size_t>(below(static_cast<int>(large.size())))]].kind = Slot::Yard;
+        return true;
+    }
+
+    void side(Wing const& wing)
+    {
+        auto const& [axis, near, far, slots, hall] = wing;
+        int const length = axis == 0 ? kCellsX : kCellsY;
+        int const low = std::min(near, far);
+        int const high = std::max(near, far);
+        auto const is = [&](std::size_t i, auto kind) { return i < slots.size() && slots[i].kind == kind; };
+        for (std::size_t i = 0; i < slots.size(); ++i)
+            // Next to a yard, it is the wall around.
+            if (slots[i].to < length && !is(i, Slot::Yard) && !is(i + 1, Slot::Yard))
+                wall(axis != 0, slots[i].to, low, high, is(i, Slot::Stairs) || is(i + 1, Slot::Stairs) ? WallKind::Hard : inner_wall());
 
         for (std::size_t i = 0; i < slots.size(); ++i) {
             Slot const& one = slots[i];
+            if (one.kind == Slot::Yard)
+                continue;
             if (one.kind == Slot::Passage) {
                 add_room(axis, one.from, one.to, near, far, RoomKind::Corridor);
                 // Nothing stands where it meets the main one.
                 doors.push_back({ glm::ivec2(block(axis == 0, near, one.from * kCell + kCell / 2, 0)), axis == 0 });
-                // Another way in, or some light.
-                open(axis == 0, far, one.from, below(2) == 0 ? 0 : kWindowFrom);
                 continue;
             }
             std::vector<int> passages;
-            if (i > 0 && slots[i - 1].kind == Slot::Passage)
+            if (i > 0 && is(i - 1, Slot::Passage))
                 passages.push_back(one.from);
-            if (i + 1 < slots.size() && slots[i + 1].kind == Slot::Passage)
+            if (is(i + 1, Slot::Passage))
                 passages.push_back(one.to);
-            slot(axis, one, near, far, i == hall, passages);
+            slot(axis, one, near, far, i == hall && storey == 0, passages);
             // From one to the next without the corridor.
-            if (i + 1 < slots.size() && slots[i + 1].kind != Slot::Passage && below(2) == 0)
+            auto const joins = [&](std::size_t k) { return is(k, Slot::Rooms) || is(k, Slot::Long); };
+            if (joins(i) && joins(i + 1) && below(2) == 0)
                 open(axis != 0, one.to, low + below(high - low), 0);
         }
-        return with_hall ? slots[hall].from + below(slots[hall].to - slots[hall].from) : -1;
     }
 
     void give_kinds()
     {
         std::array<int, kRoomKinds> given{};
         for (Building::Room& room : rooms) {
+            if (room.storey != storey)
+                continue;
             // Long ones are for either.
             if (room.kind == RoomKind::Archive && below(2) == 0)
                 room.kind = RoomKind::Lockers;
@@ -325,9 +499,14 @@ struct Builder {
             glm::ivec2 const size = room.high - room.low;
             int const cells = size.x * size.y;
             using enum RoomKind;
-            std::vector<RoomKind> const fit = cells <= 12 ? std::vector{ Restroom, Storage, Servers, Office, Kitchen }
-                : cells <= 20 ? std::vector{ Kitchen, Meeting, Office, Lounge, Storage, Servers }
-                             : std::vector{ OpenSpace, Lounge, Meeting, Kitchen, Storage };
+            // People come in and eat on the ground floor, and work above.
+            std::vector<RoomKind> const fit = storey == 0
+                ? (cells <= 12 ? std::vector{ Restroom, Storage, Office, Kitchen }
+                    : cells <= 20 ? std::vector{ Kitchen, Lounge, Storage, Meeting }
+                                  : std::vector{ Lounge, Kitchen, Meeting, Storage })
+                : (cells <= 12 ? std::vector{ Restroom, Office, Servers, Storage }
+                    : cells <= 20 ? std::vector{ Office, Meeting, Servers, Lounge }
+                                  : std::vector{ OpenSpace, Meeting, OpenSpace, Lounge });
             // The one there are the fewest of.
             std::size_t const first = static_cast<std::size_t>(below(static_cast<int>(fit.size())));
             RoomKind best = fit[first];
@@ -410,7 +589,7 @@ struct Builder {
         // Not in front of a window, when it hides it.
         if (on_wall && height > kWindowFrom)
             for (int x = 0; x < shape.size.x; ++x)
-                if (building.at({ place(x, -1), kWindowFrom + 1 }) == Material::None)
+                if (material_at({ place(x, -1), kWindowFrom + 1 }) == Material::None)
                     return false;
 
         std::vector<glm::ivec2> taken;
@@ -434,12 +613,12 @@ struct Builder {
             return false;
         }
         if (shape.crate)
-            crates.push_back(corner);
+            crates.push_back({ corner, storey });
         for (Part const& part : shape.parts)
             for (int z = 0; z < part.size.z; ++z)
                 for (int y = 0; y < part.size.y; ++y)
                     for (int x = 0; x < part.size.x; ++x)
-                        building.set({ place(part.low.x + x, part.low.y + y), part.low.z + z }, part.material);
+                        building.set(up({ place(part.low.x + x, part.low.y + y), part.low.z + z }), part.material);
         dress(details, shape.piece, shape.size, corner, turn);
         return true;
     }
@@ -553,6 +732,10 @@ struct Builder {
                 add(room, bench(), cells / 4, kFree);
                 add(room, basins(), 1, kOnWall);
                 break;
+            case RoomKind::Stairs:
+                add(room, bench(), 1 + cells / 12, kOnWall);
+                add(room, locker(), cells / 12, kOnWall);
+                break;
         }
     }
 
@@ -560,13 +743,22 @@ struct Builder {
     {
         for (glm::ivec2 at{ 0, 0 }; at.y < kBlocks.y; ++at.y)
             for (at.x = 0; at.x < kBlocks.x; ++at.x)
-                blocked[spot(at)] = building.at({ at, 0 }) != Material::None;
+                blocked[spot(at)] = blocked[spot(at)] || material_at({ at, 0 }) != Material::None;
         for (Door const& door : doors)
             for (int away = -4; away <= 4; ++away)
                 for (int i = -2; i <= 2; ++i) {
                     glm::ivec2 const at = door.middle + (door.along_x ? glm::ivec2{ i, away } : glm::ivec2{ away, i });
                     if (at.x >= 0 && at.y >= 0 && at.x < kBlocks.x && at.y < kBlocks.y)
                         reserved[spot(at)] = true;
+                }
+        // At the foot of the stairs.
+        for (Building::Stairs const& stairs : building.stairs())
+            for (int row = 1; row <= 5; ++row)
+                for (int i = stairs.low[1 - stairs.along]; i < stairs.high[1 - stairs.along]; ++i) {
+                    glm::ivec2 at;
+                    at[stairs.along] = stairs.way > 0 ? stairs.low[stairs.along] - row : stairs.high[stairs.along] - 1 + row;
+                    at[1 - stairs.along] = i;
+                    reserved[spot(at)] = true;
                 }
     }
 
@@ -582,7 +774,7 @@ struct Builder {
             at.y = low.y + below(size.y);
             glm::ivec2 const away = glm::abs(at - entrance);
             // Not right behind the way in.
-            if (away.x + away.y < 30)
+            if (storey == 0 && away.x + away.y < 30)
                 continue;
             bool free = true;
             for (int y = -2; y <= 2; ++y)
@@ -594,13 +786,13 @@ struct Builder {
             int turn = below(8);
             auto const open_to = [&](int way) {
                 int steps = 0;
-                while (steps < 12 && building.at({ at + kWays[way] * (steps + 1), 5 }) == Material::None)
+                while (steps < 12 && material_at({ at + kWays[way] * (steps + 1), 5 }) == Material::None)
                     ++steps;
                 return steps;
             };
             for (int i = 0; i < 8 && open_to(turn) < 8; ++i)
                 turn = (turn + 3) % 8;
-            return Building::Place{ at, turn };
+            return Building::Place{ at, turn, storey };
         }
         return std::nullopt;
     }
@@ -623,6 +815,7 @@ char const *name_of(RoomKind kind)
         case RoomKind::Restroom: return "Sanitaires";
         case RoomKind::Archive: return "Archives";
         case RoomKind::Lockers: return "Vestiaires";
+        case RoomKind::Stairs: return "Escalier";
     }
     return "";
 }
@@ -631,65 +824,119 @@ Building::Building(std::uint32_t seed) : Building()
 {
     // Its output is set by the standard, unlike the distributions'.
     std::mt19937 random(seed);
-    Builder builder{ .building = *this, .random = random, .steel = std::mt19937(seed ^ 0x57ee1u), .rooms = _rooms, .crates = _crates, .details = _details, .doors = {}, .openings = {} };
-
-    // Around: hard, with windows and a few panels to blow up.
-    for (bool const along_x : { true, false }) {
-        int const cells = along_x ? kCellsX : kCellsY;
-        for (int const line : { 0, along_x ? kCellsY : kCellsX }) {
-            for (int cell = 0; cell < cells; ++cell) {
-                int const kind = builder.below(6);
-                using WallKind = Builder::WallKind;
-                builder.wall(along_x, line, cell, cell + 1, kind == 0 ? WallKind::Soft : kind == 2 ? WallKind::Base : WallKind::Hard);
-                if (kind == 1)
-                    builder.open(along_x, line, cell, kWindowFrom);
-            }
-        }
-    }
+    Builder builder{ .building = *this, .random = random, .light_walls = seed, .paint = std::mt19937(seed ^ 0xc0105u), .rooms = _rooms, .crates = _crates, .details = _details, .doors = {}, .openings = {} };
+    using Slot = Builder::Slot;
 
     // A corridor from one side to the other, rooms on both sides. It starts
     // at the way in, or a hall leads to it.
     int const axis = builder.below(2);
-    Room corridor;
-    corridor.kind = RoomKind::Corridor;
+    _storeys = 2 + builder.below(kMaxStoreys - 1);
+    int const length = axis == 0 ? kCellsX : kCellsY;
     int const across = axis == 0 ? kCellsY : kCellsX;
     int const line = (across - kCorridorWidth) / 2 - 1 + builder.below(3);
-    corridor.low[axis] = 0;
-    corridor.high[axis] = axis == 0 ? kCellsX : kCellsY;
-    corridor.low[1 - axis] = line;
-    corridor.high[1 - axis] = line + kCorridorWidth;
-    builder.side(axis, line, 0, false);
-    int const way_in = builder.side(axis, line + kCorridorWidth, across, axis == 0);
-    _entrance = axis == 0 ? way_in : line + builder.below(kCorridorWidth);
-    int const back = line + builder.below(kCorridorWidth);
-    builder.open(axis != 0, axis == 0 ? builder.below(2) * kCellsX : 0, back, 0);
-    builder.open(true, kCellsY, _entrance, 0);
-    _rooms.push_back(corridor);
+    std::array<Builder::Wing, 2> wings{ builder.lay_out(axis, line, 0, false), builder.lay_out(axis, line + kCorridorWidth, across, axis == 0) };
+    bool const first = builder.below(3) != 0 && builder.cut(wings[0]);
+    if (!first || builder.below(3) == 0)
+        builder.cut(wings[1]);
 
-    builder.give_kinds();
-    builder.keep_doors_clear();
-    for (Room const& room : _rooms)
-        builder.furnish(room);
+    Builder::Facade facade;
+    facade.brick = builder.paint() % 2u == 0;
+    facade.every = 2 + static_cast<int>(builder.paint() % 2u);
+    facade.look = static_cast<std::uint8_t>(builder.paint() % 4u);
+    _covered.assign(static_cast<std::size_t>(kCellsX * kCellsY), true);
+    for (Builder::Wing const& wing : wings) {
+        int const low = std::min(wing.near, wing.far);
+        int const high = std::max(wing.near, wing.far);
+        for (Slot const& slot : wing.slots) {
+            glm::ivec2 from, to;
+            from[axis] = slot.from;
+            to[axis] = slot.to;
+            from[1 - axis] = low;
+            to[1 - axis] = high;
+            if (slot.kind == Slot::Yard)
+                for (int y = from.y; y < to.y; ++y)
+                    for (int x = from.x; x < to.x; ++x)
+                        _covered[static_cast<std::size_t>(y * kCellsX + x)] = false;
+            // Another way in.
+            if (slot.kind == Slot::Passage && builder.below(2) == 0)
+                facade.ways.push_back({ axis == 0, wing.far, slot.from, 0 });
+            if (slot.kind == Slot::Stairs) {
+                facade.blind.push_back({ from, to });
+                // Against the outside wall, what is left before them a lobby.
+                Stairs stairs{ .low = from * kCell + 1, .high = to * kCell, .along = 1 - axis, .way = wing.far > wing.near ? 1 : -1 };
+                if (stairs.way > 0)
+                    stairs.low[stairs.along] = stairs.high[stairs.along] - kFlight - kLanding;
+                else
+                    stairs.high[stairs.along] = stairs.low[stairs.along] + kFlight + kLanding;
+                add_stairs(stairs);
+            }
+        }
+    }
+    if (axis == 0) {
+        Slot const& hall = wings[1].slots[wings[1].hall < wings[1].slots.size() ? wings[1].hall : 0];
+        _entrance = hall.from + builder.below(hall.to - hall.from);
+    } else {
+        _entrance = line + builder.below(kCorridorWidth);
+    }
+    facade.ways.push_back({ true, kCellsY, _entrance, 0 });
+    facade.ways.push_back({ axis != 0, axis == 0 ? builder.below(2) * kCellsX : 0, line + builder.below(kCorridorWidth), 0 });
 
-    // One in each, in no order.
-    std::vector<Room> order = _rooms;
-    for (std::size_t i = order.size(); i > 1; --i)
-        std::swap(order[i - 1], order[static_cast<std::size_t>(builder.below(static_cast<int>(i)))]);
-    for (Room const& room : order)
-        if (_targets.size() < kMaxTargets)
-            if (auto const place = builder.stand_in(room, { _entrance * kCell + kCell / 2, kBlocks.y - 1 }))
-                _targets.push_back(*place);
-    dress_walls(_details, *this, builder.openings, seed);
+    for (int storey = 0; storey < _storeys; ++storey) {
+        bool const last = storey == _storeys - 1;
+        std::size_t const seen = _details.size();
+        builder.start(storey);
+        builder.around(facade);
+        for (Builder::Wing const& wing : wings)
+            builder.side(wing);
+        builder.add_room(axis, 0, length, line, line + kCorridorWidth, RoomKind::Corridor);
+        builder.slab(last);
+
+        builder.give_kinds();
+        builder.keep_doors_clear();
+        std::vector<Room> order;
+        for (Room const& room : _rooms)
+            if (room.storey == storey)
+                order.push_back(room);
+        for (Room const& room : order)
+            builder.furnish(room);
+
+        // One in each, in no order.
+        for (std::size_t i = order.size(); i > 1; --i)
+            std::swap(order[i - 1], order[static_cast<std::size_t>(builder.below(static_cast<int>(i)))]);
+        int left = kTargets;
+        for (Room const& room : order)
+            if (left > 0 && room.kind != RoomKind::Stairs)
+                if (auto const place = builder.stand_in(room, { _entrance * kCell + kCell / 2, kBlocks.y - 1 })) {
+                    _targets.push_back(*place);
+                    --left;
+                }
+        dress_walls(_details, *this, builder.openings, storey, seed);
+        // Made from the floor up.
+        for (std::size_t i = seen; i < _details.size(); ++i) {
+            Detail& detail = _details[i];
+            detail.low.z += static_cast<float>(storey) * kStoreyHeight;
+            detail.high.z += static_cast<float>(storey) * kStoreyHeight;
+            if (detail.whole) {
+                detail.held.z += storey * kStorey;
+                if (detail.held_to.x >= 0)
+                    detail.held_to.z += storey * kStorey;
+            }
+        }
+        for (Stairs const& stairs : _stairs)
+            builder.climb(stairs, last);
+    }
     sort_details();
     _changed.fill(true);
+    _gone.clear();
 }
 
 Building::Room const *Building::room_at(glm::vec3 position) const
 {
     glm::vec3 const in = (position - block_corner({ 0, 0, 0 })) / (kBlock * static_cast<float>(kCell));
     glm::ivec2 const cell(glm::floor(glm::vec2(in)));
+    int const storey = spot_of(position).z;
     for (Room const& room : _rooms)
-        if (cell.x >= room.low.x && cell.y >= room.low.y && cell.x < room.high.x && cell.y < room.high.y)
+        if (room.storey == storey && cell.x >= room.low.x && cell.y >= room.low.y && cell.x < room.high.x && cell.y < room.high.y)
             return &room;
     return nullptr;
 }

@@ -188,7 +188,7 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
         std::string room;
         auto& transform = sys.get<ecs::Transform>(level.player);
         if (auto const *in = transform ? level.building.room_at(transform->get_local_position()) : nullptr)
-            room = tactical::name_of(in->kind);
+            room = std::string(tactical::name_of(in->kind)) + (in->storey == 0 ? "   •   Rez-de-chaussée" : in->storey == 1 ? "   •   1er étage" : "   •   2e étage");
         if (auto& bindings = sys.get<input::InputBindings>(level.player); bindings && (bindings->toggled & tactical::controls::kWalk))
             room += room.empty() ? "Marche lente" : "   •   Marche lente";
         values->set("room", room);

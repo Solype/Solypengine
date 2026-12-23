@@ -28,13 +28,13 @@ private:
     // Who is where, for a tick.
     struct Around {
         std::vector<Prey> preys;
-        std::vector<glm::vec2> crates;
-        std::vector<glm::vec2> robots;
+        std::vector<glm::vec3> crates;
+        std::vector<glm::vec3> robots;
         int hunting = 0;
         // One way a tick for them all: it takes a while to find.
         bool searched = false;
     };
-    static void decide(tactical::Level const& level, tactical::Target& target, glm::vec2 own, bool seen, Around& around, float dt);
+    static void decide(tactical::Level const& level, tactical::Target& target, glm::vec3 own, bool seen, Around& around, float dt);
     // How fast it goes now: units a second.
     static float walk(Accessor& sys, tactical::Level const& level, tactical::Target& target, ecs::Transform& transform, Around const& around, float dt);
     static void shoot(Accessor& sys, ecs::Command& command, tactical::Level& level, glm::vec3 muzzle, Prey const& prey, glm::vec3 aimed);

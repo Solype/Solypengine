@@ -9,7 +9,7 @@ namespace {
 
 // More than anybody runs or falls, in a tick, and some for what the server
 // did meanwhile.
-constexpr float kMostPerTick = 15.0f;
+constexpr float kMostPerTick = 22.0f;
 constexpr float kSlack = 80.0f;
 
 // What its player says of the input just played, if it can be.

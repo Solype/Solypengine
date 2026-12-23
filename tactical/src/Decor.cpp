@@ -1,5 +1,6 @@
 #include "Decor.hpp"
 #include <algorithm>
+#include <optional>
 #include <random>
 
 namespace tactical {
@@ -8,7 +9,7 @@ namespace {
 
 using enum Look;
 
-constexpr float kWallHeight = static_cast<float>(kBlocks.z) * kBlock;
+constexpr float kWallHeight = static_cast<float>(kStorey - 1) * kBlock;
 
 // One piece: x to its right, y from its back to its front, z up, from its
 // corner, in units. What is outside its blocks isn't shown.
@@ -523,6 +524,8 @@ void frame(std::vector<Detail>& details, Opening const& opening)
 struct Hanger {
     std::vector<Detail>& details;
     Building const& building;
+    // The first block up of the storey: what is made here is from its floor.
+    int floor;
     std::mt19937 random;
 
     int below(int count) { return static_cast<int>(random() % static_cast<std::uint32_t>(count)); }
@@ -533,19 +536,21 @@ struct Hanger {
     {
         for (int i = from; i < from + width; ++i)
             for (int z = 3; z < kDoorHeight; ++z)
-                if (building.at(side.block(i, z)) == Material::None || building.at(side.before(i, z)) != Material::None)
+                if (building.at(side.block(i, floor + z)) == Material::None || building.at(side.before(i, floor + z)) != Material::None)
                     return false;
         return true;
     }
     void hang(Side const& side, int from, int width, RoomKind kind)
     {
         float const middle = (static_cast<float>(from) + static_cast<float>(width) * 0.5f) * kBlock;
-        glm::ivec3 const holder = side.block(from + width / 2, 6);
+        // All it covers: it falls with the first of them.
         // `x` from the middle, each over the ones before.
         auto const part = [&](float x, float z, float w, float h, float thick, Look look) {
             side.add(details, middle + x, middle + x + w, z, z + h, thick, look);
-            details.back().held = holder;
-            details.back().whole = true;
+            Detail& last = details.back();
+            last.whole = true;
+            last.held = side.block(from + 1, 5);
+            last.held_to = side.block(from + width - 2, 7);
         };
         using enum RoomKind;
         bool const works = kind == Storage || kind == Servers || kind == Archive || kind == Lockers;
@@ -604,12 +609,21 @@ void dress(std::vector<Detail>& details, Piece piece, glm::ivec2 size, glm::ivec
     dresser.draw(piece);
 }
 
-void dress_walls(std::vector<Detail>& details, Building const& building, std::vector<Opening> const& openings, std::uint32_t seed)
+void dress_walls(std::vector<Detail>& details, Building const& building, std::vector<Opening> const& openings, int storey, std::uint32_t seed)
 {
     for (Opening const& opening : openings)
         frame(details, opening);
-    Hanger hanger{ details, building, std::mt19937(seed ^ 0xD1C0u) };
-    for (Building::Room const& room : building.rooms())
+    Hanger hanger{ details, building, storey * kStorey, std::mt19937(seed ^ 0xD1C0u ^ (static_cast<std::uint32_t>(storey) << 20)) };
+    for (Building::Room const& room : building.rooms()) {
+        if (room.storey != storey || room.kind == RoomKind::Stairs)
+            continue;
+        // The bottom of the walls: tiled, panelled or bare. Above, they show what
+        // they are made of.
+        using enum RoomKind;
+        bool const wet = room.kind == Restroom || room.kind == Kitchen || room.kind == Lockers;
+        bool const smart = room.kind == Meeting || room.kind == Lounge || room.kind == Hall || room.kind == Office;
+        std::optional<Look> const panel = wet ? std::optional(hanger.one_of({ TilePanel, BlueTilePanel }))
+            : smart && hanger.below(2) == 0 ? std::optional(WoodPanel) : std::nullopt;
         for (bool const along_x : { true, false })
             for (bool const low : { true, false }) {
                 int const along = along_x ? 0 : 1;
@@ -617,6 +631,8 @@ void dress_walls(std::vector<Detail>& details, Building const& building, std::ve
                 int const first = room.low[along] * kCell + 1;
                 int const last = room.high[along] * kCell;
                 side.add(details, static_cast<float>(first) * kBlock, static_cast<float>(last) * kBlock, 0, 9, 1.8f, Skirting);
+                if (panel)
+                    side.add(details, static_cast<float>(first) * kBlock, static_cast<float>(last) * kBlock, 9, *panel == WoodPanel ? 85.0f : 95.0f, 1.2f, *panel);
                 // One where there is room, now and then.
                 constexpr int kWidth = 6;
                 for (int from = first + 1; from + kWidth < last; ++from)
@@ -625,6 +641,49 @@ void dress_walls(std::vector<Detail>& details, Building const& building, std::ve
                         from += kWidth + 6;
                     }
             }
+    }
+}
+
+void dress_stairs(std::vector<Detail>& details, Building::Stairs const& stairs, int storey)
+{
+    constexpr int kSteps = 10;
+    constexpr float kRun = static_cast<float>(Building::kFlight) * kBlock / static_cast<float>(kSteps);
+    constexpr float kRise = kStoreyHeight * 0.5f / static_cast<float>(kSteps);
+    constexpr float kThick = 22.0f;
+    int const across = 1 - stairs.along;
+    float const base = static_cast<float>(storey) * kStoreyHeight;
+    float const start = static_cast<float>(stairs.way > 0 ? stairs.low[stairs.along] : stairs.high[stairs.along]) * kBlock;
+    float const side = static_cast<float>(stairs.low[across]) * kBlock;
+    // One on the landing: nothing breaks them.
+    glm::ivec3 holder{ 0, 0, storey * kStorey + kStorey / 2 - 1 };
+    holder[stairs.along] = stairs.way > 0 ? stairs.high[stairs.along] - 1 : stairs.low[stairs.along];
+    holder[across] = stairs.low[across];
+    // `from`, `to`: away from the start.
+    auto const box = [&](float from, float to, float left, float right, float low, float high, Look look) {
+        Detail detail{ .low = {}, .high = {}, .look = look, .held = holder, .whole = true };
+        float const a = start + from * static_cast<float>(stairs.way);
+        float const b = start + to * static_cast<float>(stairs.way);
+        detail.low[stairs.along] = std::min(a, b);
+        detail.high[stairs.along] = std::max(a, b);
+        detail.low[across] = side + left;
+        detail.high[across] = side + right;
+        detail.low.z = base + low;
+        detail.high.z = base + high;
+        details.push_back(detail);
+    };
+    constexpr float kFlightLength = static_cast<float>(Building::kFlight) * kBlock;
+    constexpr float kWide = static_cast<float>(Building::kFlightWidth) * kBlock;
+    float const whole = static_cast<float>(stairs.high[across] - stairs.low[across]) * kBlock;
+    for (int i = 0; i < kSteps; ++i) {
+        float const away = kRun * static_cast<float>(i);
+        float const top = kRise * static_cast<float>(i + 1);
+        box(away, away + kRun, 0.0f, kWide, top - kRise - kThick, top, Step);
+        box(away - 0.4f, away + 5.0f, 0.0f, kWide, top - 4.0f, top + 0.4f, BookYellow);
+        float const back = kFlightLength - away;
+        box(back - kRun, back, whole - kWide, whole, kStoreyHeight * 0.5f + top - kRise - kThick, kStoreyHeight * 0.5f + top, Step);
+        box(back - 5.0f, back + 0.4f, whole - kWide, whole, kStoreyHeight * 0.5f + top - 4.0f, kStoreyHeight * 0.5f + top + 0.4f, BookYellow);
+    }
+    box(kFlightLength, kFlightLength + static_cast<float>(Building::kLanding) * kBlock, 0.0f, whole, kStoreyHeight * 0.5f - kThick, kStoreyHeight * 0.5f, Step);
 }
 
 }

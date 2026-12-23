@@ -293,8 +293,9 @@ void test_start(Game& g)
     CHECK(std::abs(g.player<ecs::Transform>().get_local_position().z) < 2.0f, "the player isn't on the ground");
     // The hitboxes are where the body is: the head over the legs.
     for (ecs::entity const target : g.targets()) {
-        float const head = g.middle(g.hitbox_of(target, BodyPart::Head)).z;
-        float const leg = g.middle(g.hitbox_of(target, BodyPart::Leg)).z;
+        float const feet = g.reg.get_components<ecs::Transform>()[target]->get_local_position().z;
+        float const head = g.middle(g.hitbox_of(target, BodyPart::Head)).z - feet;
+        float const leg = g.middle(g.hitbox_of(target, BodyPart::Leg)).z - feet;
         CHECK(head > 145.0f && head < 180.0f && leg < 90.0f, "head at %.0f, leg at %.0f", static_cast<double>(head), static_cast<double>(leg));
     }
 
@@ -581,7 +582,7 @@ void test_walls(Game& g)
 {
     auto const soft = find_wall(g, Material::Soft);
     auto const hard = find_wall(g, Material::Hard);
-    CHECK(soft && hard, "no such walls");
+    CHECK(soft && hard, "no such walls, %d %d", soft.has_value(), hard.has_value());
     if (!soft || !hard)
         return;
     auto const stand = [&g](View const& view) {
@@ -690,7 +691,7 @@ void test_walls(Game& g)
             boxes += solid;
         }
     std::size_t wanted = 0;
-    for (int chunk = 0; chunk < Building::kChunksX * Building::kChunksY; ++chunk)
+    for (int chunk = 0; chunk < Building::kChunks; ++chunk)
         wanted += g.level().building.boxes(chunk).size();
     CHECK(boxes == wanted, "%zu boxes, not %zu", boxes, wanted);
     g.frame(300);
@@ -989,7 +990,8 @@ void test_moves(Game& g)
                 glm::vec2 const now = place(targets[k]);
                 fastest = std::max(fastest, glm::distance(now, last[k]) * 60.0f);
                 went[k] = std::max(went[k], glm::distance(now, start[k]));
-                walled += !building.empty({ now - 20.0f, 5.0f }, { now + 20.0f, 180.0f });
+                glm::vec3 const feet = g.reg.get_components<ecs::Transform>()[targets[k]]->get_local_position();
+                walled += !building.stairs_under(feet) && !building.empty(feet + glm::vec3(-20.0f, -20.0f, 5.0f), feet + glm::vec3(20.0f, 20.0f, 180.0f));
                 last[k] = now;
             }
         }
@@ -1010,7 +1012,7 @@ void test_moves(Game& g)
         ++caller;
     glm::vec2 noise = last[caller];
     for (Building::Place const& there : building.targets())
-        if (float const away = glm::distance(glm::vec2(on_floor(there.block)), last[caller]); away > 700.0f && away < 1400.0f)
+        if (float const away = glm::distance(glm::vec2(on_floor(there.block)), last[caller]); there.storey == 0 && away > 700.0f && away < 1400.0f)
             noise = glm::vec2(on_floor(there.block));
     CHECK(noise != last[caller], "no other room");
     fastest = 0.0f;
@@ -1030,7 +1032,8 @@ void test_moves(Game& g)
     CHECK(hunting >= 1 && hunting <= 3 && nearest < 150.0f, "%d came, to %.0f", hunting, static_cast<double>(nearest));
     CHECK(fastest > 250.0f && fastest < 420.0f, "at %.0f", static_cast<double>(fastest));
     CHECK(walled == 0, "%d times in a wall", walled);
-    for (int i = 0; i < 15 && std::ranges::any_of(targets, [&g](ecs::entity robot) { return g.target(robot).alarm > 0.0f || g.target(robot).hunts; }); ++i)
+    // Those of another storey have a long way.
+    for (int i = 0; i < 45 && std::ranges::any_of(targets, [&g](ecs::entity robot) { return g.target(robot).alarm > 0.0f || g.target(robot).hunts; }); ++i)
         follow(60);
     for (ecs::entity const robot : targets)
         CHECK(!g.target(robot).hunts && g.target(robot).alarm == 0.0f, "it still looks for somebody");
@@ -1040,6 +1043,98 @@ void test_moves(Game& g)
     glm::vec2 const hurt = place(targets[caller]);
     follow(60 * 5);
     CHECK(place(targets[caller]) == hurt, "it walks");
+}
+
+// Up to the last storey and back, by the stairs; a robot too.
+void test_stairs(Game& g)
+{
+    Building const& building = g.level().building;
+    CHECK(building.storeys() >= 2 && !building.stairs().empty(), "no stairs");
+    auto const body = [&g]() -> ecs::Transform& { return g.player<ecs::Transform>(); };
+    for (Building::Stairs const& stairs : building.stairs()) {
+        int const across = 1 - stairs.along;
+        // `away` from the foot of the stairs, over the flight up or the other.
+        auto const point = [&](float away, bool up, float z) {
+            glm::vec3 at = block_corner({ stairs.low, 0 });
+            at[stairs.along] += stairs.way > 0 ? away : static_cast<float>(stairs.high[stairs.along] - stairs.low[stairs.along]) * kBlock - away;
+            at[across] += up ? 87.5f : 287.5f;
+            at.z = z;
+            return at;
+        };
+        float steepest = 0.0f;
+        float off = 0.0f;
+        auto const walk_to = [&](glm::vec3 to, std::uint32_t buttons) {
+            for (int i = 0; i < 400 && glm::distance(glm::vec2(body().get_local_position()), glm::vec2(to)) > 12.0f; ++i) {
+                glm::vec3 const was = body().get_local_position();
+                g.look_at(glm::vec3(glm::vec2(to), g.eye().z));
+                g.input().buttons = controls::kForward | buttons;
+                g.frame();
+                glm::vec3 const now = body().get_local_position();
+                steepest = std::max(steepest, std::abs(now.z - was.z));
+                if (auto const height = building.stairs_under(now))
+                    off = std::max(off, std::abs(*height - now.z));
+            }
+            g.input().buttons = 0;
+        };
+        for (std::uint32_t const buttons : { 0u, static_cast<std::uint32_t>(controls::kSprint) }) {
+            body().teleport(point(-60.0f, true, 0.0f));
+            g.player<physics::RigidBody3D>().linear_velocity = {};
+            g.frame(5);
+            for (int storey = 0; storey + 1 < building.storeys(); ++storey) {
+                float const base = static_cast<float>(storey) * kStoreyHeight;
+                walk_to(point(425.0f, true, 0.0f), buttons);
+                CHECK(std::abs(body().get_local_position().z - base - 175.0f) < 8.0f, "the landing at %.0f", static_cast<double>(body().get_local_position().z));
+                walk_to(point(425.0f, false, 0.0f), buttons);
+                walk_to(point(-60.0f, false, 0.0f), buttons);
+                g.frame(20);
+                CHECK(std::abs(body().get_local_position().z - base - kStoreyHeight) < 3.0f, "storey %d at %.0f", storey + 1, static_cast<double>(body().get_local_position().z));
+                walk_to(point(-60.0f, true, 0.0f), buttons);
+            }
+            for (int storey = building.storeys() - 1; storey > 0; --storey) {
+                walk_to(point(-60.0f, false, 0.0f), buttons);
+                walk_to(point(425.0f, false, 0.0f), buttons);
+                walk_to(point(425.0f, true, 0.0f), buttons);
+                walk_to(point(-60.0f, true, 0.0f), buttons);
+            }
+            g.frame(20);
+            CHECK(std::abs(body().get_local_position().z) < 3.0f, "back down at %.0f", static_cast<double>(body().get_local_position().z));
+        }
+        CHECK(steepest < 9.0f && off < 12.0f, "a step of %.1f, %.1f off the stairs", static_cast<double>(steepest), static_cast<double>(off));
+
+        // Still, one stays there; jumping, one comes back.
+        body().teleport(point(175.0f, true, 90.0f));
+        g.player<physics::RigidBody3D>().linear_velocity = {};
+        g.frame(30);
+        glm::vec3 const stood = body().get_local_position();
+        g.frame(120);
+        CHECK(glm::distance(stood, body().get_local_position()) < 1.0f, "it slides by %.1f", static_cast<double>(glm::distance(stood, body().get_local_position())));
+        g.hold(controls::kJump, 1);
+        g.frame(8);
+        CHECK(body().get_local_position().z > stood.z + 20.0f, "no jump");
+        g.frame(60);
+        CHECK(glm::distance(stood, body().get_local_position()) < 3.0f, "it falls to %.0f", static_cast<double>(body().get_local_position().z));
+    }
+
+    // Something heard above: one comes up for it.
+    glm::vec3 const above = on_floor(building.targets().back().block, building.targets().back().storey);
+    body().teleport({ 0.0f, 5000.0f, 0.0f });
+    auto const robots = g.targets();
+    ecs::entity const robot = robots.front();
+    for (ecs::entity const other : robots)
+        g.target(other).down = other != robot;
+    g.target(robot).stays = false;
+    g.target(robot).alarm = 6.0f;
+    g.target(robot).watched = above;
+    glm::vec3 at{ 0.0f };
+    float step = 0.0f;
+    for (int i = 0; i < 60 * 60 && glm::distance(at, above) > 120.0f; ++i) {
+        glm::vec3 const was = g.reg.get_components<ecs::Transform>()[robot]->get_local_position();
+        g.frame();
+        at = g.reg.get_components<ecs::Transform>()[robot]->get_local_position();
+        step = std::max(step, std::abs(at.z - was.z));
+    }
+    CHECK(above.z > 300.0f && glm::distance(at, above) <= 120.0f && step < 15.0f, "it goes to %.0f %.0f %.0f, by steps of %.1f", static_cast<double>(at.x), static_cast<double>(at.y),
+        static_cast<double>(at.z), static_cast<double>(step));
 }
 
 // Over a real socket and a bad network: a dedicated server, this client, and
@@ -1483,7 +1578,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s <test> <game library> <directory of its systems, or \"\"> <plugin library>...\n"
-            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, flow, menu, net, host, lag, rewind or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
+            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, stairs, flow, menu, net, host, lag, rewind or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
         return 0;
     }
     if (argc < 5) {
@@ -1518,11 +1613,12 @@ int main(int argc, char **argv)
         test_host({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s host\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
-    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "friends", test_friends }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "flow", test_flow } }) {
+    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "friends", test_friends }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "stairs", test_stairs }, Test{ "flow", test_flow } }) {
         if (std::strcmp(argv[1], "all") && std::strcmp(argv[1], test.name))
             continue;
         int const before = g_failures;
-        Game game(argv[2], argv[3], { argv + 4, argv + argc });
+        // One with light walls to try on the ground floor.
+        Game game(argv[2], argv[3], { argv + 4, argv + argc }, { test.run == test_walls ? "--seed=8" : "--seed=7" });
         if (test.run != test_enemies && test.run != test_stealth && test.run != test_moves)
             game.disarm();
         game.frame(60);

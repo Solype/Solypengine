@@ -184,9 +184,9 @@ std::uint32_t random_seed();
 void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round = 0);
 
 // What is around the building, the same for all: a lawn, a street, trees,
-// cars to hide behind; and its roof. Once, in on_init (Grounds.cpp).
+// cars to hide behind. Once, in on_init (Grounds.cpp).
 void add_grounds(ecs::registry& reg);
-// The floor of each room, and its lamps.
+// The floor and ceiling of each room, its lamps, and what is over them all.
 void add_rooms(ecs::registry& reg, Building const& building);
 
 // Where client `client` (0: the one at the server) starts, outside.
