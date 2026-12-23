@@ -582,7 +582,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         };
 
         auto draw_world = [&](bool shadow_pass) {
-            // Shadow pass: skip what's outside the shadow area anyway.
+            // Shadow pass: skip what's outside the shadow area anyway. All boxes in
+            // one batch: a shadow has no look.
             float const shadow_reach = environment.shadow_area * 0.75f;
             auto outside_shadow_area = [&](Vec3 const& pos) {
                 float const dx = pos.x - camera_look_at.x;
@@ -622,7 +623,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     continue;
                 components3d::Material const* material = material_of(entity);
                 if (!defer(entity, material, 1))
-                    _cube_batches[batch_key(to_raylib_color(cuboid.color), cuboid.specular, cuboid.surface)].push_back(to_raylib_matrix(box));
+                    _cube_batches[shadow_pass ? 0 : batch_key(to_raylib_color(cuboid.color), cuboid.specular, cuboid.surface)].push_back(to_raylib_matrix(box));
             }
             // Static chunks: their bounds tested once, against the view (or
             // the shadow area), then every box into the cube batches.
@@ -640,10 +641,25 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 } else if (!frustum.sees_sphere(bounds.center, bounds.radius)) {
                     continue;
                 }
-                glm::mat4 const placement = entity_render_matrix(*global);
-                for (components3d::CuboidChunk::Box const& box : chunk.boxes())
-                    _cube_batches[batch_key(to_raylib_color(box.color), box.specular, box.surface)].push_back(
-                        to_raylib_matrix(chunk_box_render_matrix(placement, box)));
+                ChunkBoxes& ready = _chunk_boxes[static_cast<std::size_t>(entity)];
+                ready.last_drawn = _frames_drawn;
+                if (ready.revision != chunk.revision() || ready.placement != global->matrix) {
+                    ready.revision = chunk.revision();
+                    ready.placement = global->matrix;
+                    ready.looks.clear();
+                    glm::mat4 const placement = entity_render_matrix(*global);
+                    for (components3d::CuboidChunk::Box const& box : chunk.boxes()) {
+                        std::uint64_t const key = batch_key(to_raylib_color(box.color), box.specular, box.surface);
+                        auto look = std::ranges::find(ready.looks, key, &decltype(ready.looks)::value_type::first);
+                        if (look == ready.looks.end())
+                            look = ready.looks.insert(look, { key, {} });
+                        look->second.push_back(to_raylib_matrix(chunk_box_render_matrix(placement, box)));
+                    }
+                }
+                for (auto const& [key, matrices] : ready.looks) {
+                    std::vector<Matrix>& batch = _cube_batches[shadow_pass ? 0 : key];
+                    batch.insert(batch.end(), matrices.begin(), matrices.end());
+                }
             }
             for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
@@ -1158,6 +1174,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         _renderer.draw_ui_overlay(*overlay.operator->().operator->());
 #endif
 
+    // Those of the chunks gone, or long out of sight.
+    if (++_frames_drawn % 600 == 0)
+        std::erase_if(_chunk_boxes, [this](auto const& ready) { return _frames_drawn - ready.second.last_drawn > 600; });
     EndDrawing();
 
     // Handed over, not copied: the resource gets this frame's, and

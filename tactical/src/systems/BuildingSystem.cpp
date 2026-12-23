@@ -26,6 +26,7 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
         for (ecs::entity const& entity : shown)
             command.delete_entity(entity);
         shown.clear();
+        components3d::CuboidChunk walls;
         for (Building::Box const& box : level->building.boxes(chunk)) {
             glm::vec3 const size = glm::vec3(box.size) * kBlock;
             ecs::Transform transform = at(block_corner(box.low) + glm::vec3(size.x, size.y, 0.0f) * 0.5f);
@@ -34,17 +35,16 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
             // Players and robots climb by Building::stairs_under.
             collider.channels = box.material == Material::Stairs ? channel::kDebris : channel::kSolid | channel::kDebris;
             ecs::GlobalTransform global = placed(transform);
-            // Seen by its details, below.
-            if (furniture(box.material)) {
-                shown.push_back(command.create_entity(std::move(global), std::move(transform), std::move(collider), LevelPiece{}));
-                continue;
-            }
-            shown.push_back(command.create_entity(std::move(global), std::move(transform),
-                components3d::Cuboid{ glm::vec3(size.x, size.z, size.y), color_of(box.material, box.finish), 0.25f, surface_of(box.material) }, std::move(collider),
-                LevelPiece{}));
+            // Furniture is seen by its details, below.
+            if (!furniture(box.material))
+                walls.add({ transform.get_local_position(), glm::vec3(size.x, size.z, size.y), color_of(box.material, box.finish), 0.25f, surface_of(box.material) });
+            shown.push_back(command.create_entity(std::move(global), std::move(transform), std::move(collider), LevelPiece{}));
         }
         if (level->headless)
             continue;
+        // Drawn as one: far cheaper than a Cuboid for each.
+        if (!walls.boxes().empty())
+            shown.push_back(command.create_entity(placed(ecs::Transform{}), ecs::Transform{}, std::move(walls), LevelPiece{}));
         glm::vec3 const corner = block_corner({ 0, 0, 0 });
         components3d::CuboidChunk look;
         for (Detail const& detail : level->building.details(chunk)) {

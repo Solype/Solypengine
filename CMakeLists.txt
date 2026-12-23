@@ -173,10 +173,15 @@ function(solypengine_claim_output target)
     add_dependencies(${target} ${target}_claim)
 endfunction()
 
-# In Debug too, what does the most arithmetic is optimized (ASan stays): with
-# -O0, glm alone made a game with a dozen skeletons run at 5 fps. Turn it off
-# to step through those files.
-option(SOLYPENGINE_FAST_DEBUG "Optimize the hottest files in Debug" ON)
+# In Debug too, all is optimized a little, and what does the most arithmetic
+# as in Release (ASan and the asserts stay): with -O0, glm alone made a game
+# with a dozen skeletons run at 5 fps, and the rest took half of each frame.
+# Turn it off to step through the code line by line.
+option(SOLYPENGINE_FAST_DEBUG "Optimize Debug builds: -O1, the hottest files -O2" ON)
+if(SOLYPENGINE_FAST_DEBUG)
+    # Before the subdirectories; a file's own options, below, come after.
+    add_compile_options($<$<CONFIG:Debug>:-O1>)
+endif()
 # solypengine_hot(<source>...): from the directory their target is made in.
 function(solypengine_hot)
     if(SOLYPENGINE_FAST_DEBUG)
