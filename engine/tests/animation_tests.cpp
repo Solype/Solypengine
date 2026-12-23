@@ -86,6 +86,34 @@ void test_robot(anim::Model const& robot)
     CHECK(is_under("Torso") && is_under("Palm1.R") && is_under("Head") && !is_under("Hips") && !is_under("UpperLeg.L"), "under the torso");
 }
 
+// What place_bones and blend_pose shorten, against glm's long way.
+void test_shortcuts(anim::Model const& robot)
+{
+    anim::LocalPose from;
+    anim::LocalPose to;
+    for (float const apart : { 0.0f, 1.0f / 60.0f, 0.3f }) {
+        anim::sample_clip(robot, 6, 0.2f, true, from);
+        anim::sample_clip(robot, 6, 0.2f + apart, true, to);
+        from[3].scale = { 1.0f, 2.0f, 0.5f };
+        to[4].rotation = -to[4].rotation; // the same turn, said the other way
+        anim::LocalPose blended = from;
+        anim::blend_pose(blended, to, 0.4f);
+        std::vector<glm::mat4> bones;
+        anim::place_bones(robot, blended, bones);
+        std::vector<glm::mat4> expected(bones.size());
+        for (int const index : robot.parents_first) {
+            auto const i = static_cast<std::size_t>(index);
+            glm::mat4 const local = glm::translate(glm::mat4(1.0f), glm::mix(from[i].translation, to[i].translation, 0.4f))
+                * glm::mat4_cast(glm::normalize(glm::slerp(from[i].rotation, to[i].rotation, 0.4f)))
+                * glm::scale(glm::mat4(1.0f), glm::mix(from[i].scale, to[i].scale, 0.4f));
+            int const parent = robot.bones[i].parent;
+            expected[i] = parent < 0 ? local : expected[static_cast<std::size_t>(parent)] * local;
+            for (int column = 0; column < 4; ++column)
+                CHECK(glm::distance(bones[i][column], expected[i][column]) < 1e-4f, "bone %d, %f apart", index, apart);
+        }
+    }
+}
+
 void test_clips(anim::Model const& robot)
 {
     int const run = robot.find_clip("Robot_Running");
@@ -380,7 +408,8 @@ int main(int argc, char **argv)
     CHECK(robot != nullptr, "%s", error.c_str());
     if (robot) {
         test_robot(*robot);
-        test_clips(*robot);
+        test_shortcuts(*robot);
+    test_clips(*robot);
         test_pose();
         test_layers();
         test_bone_rotations();

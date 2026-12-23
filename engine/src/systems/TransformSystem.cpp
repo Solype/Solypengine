@@ -10,15 +10,16 @@ void TransformSystem::execute(float, Accessor sys_con, ecs::Command &command)
     // see the .hpp for why this beats two hash containers rebuilt every
     // frame.
     std::fill(_state.begin(), _state.end(), ResolveState::Unvisited);
+    std::fill(_changed.begin(), _changed.end(), false);
+    std::fill(_teleported.begin(), _teleported.end(), false);
+    auto& globals = sys_con.components<ecs::GlobalTransform>();
 
     for (auto [entity, local] : sys_con.query<ecs::Transform>()) {
         // Most of a scene: on its own, and still.
         std::size_t const id = static_cast<std::size_t>(entity);
         if (id < _state.size() && _state[id] == ResolveState::Unvisited && !local.is_dirty())
-            if (auto const& global = sys_con.get<ecs::GlobalTransform>(entity); global && !global->_parent) {
+            if (globals.contains(id) && !globals[id]->_parent) {
                 _state[id] = ResolveState::Done;
-                _changed[id] = false;
-                _teleported[id] = false;
                 continue;
             }
         resolve_global(entity, sys_con, command);
