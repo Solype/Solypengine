@@ -71,7 +71,8 @@ struct Noise {
 
 // What everybody sees or hears, sent to the clients. Solo, nobody reads it.
 struct Effect {
-    enum class Kind : std::uint8_t { Shot, RobotShot, Hit, Strike, Blast };
+    // Pierce: a wall still there, entered at `from`, toward `to`.
+    enum class Kind : std::uint8_t { Shot, RobotShot, Hit, Strike, Blast, Pierce };
     Kind kind = Kind::Shot;
     net::ClientId by = 0;
     glm::vec3 from{ 0.0f };
@@ -122,9 +123,9 @@ struct Level {
     // there was made with.
     bool with_enemies = true;
     bool built_with_enemies = true;
-    // F3, or the menus: the hitboxes, as wires. shortcut: shown from the start while the
-    // lean is tried; off by default once that is done.
-    bool show_hitboxes = true;
+    // F3, or the menus: the hitboxes, as wires. Slow with
+    // all the robots of a building.
+    bool show_hitboxes = false;
     // Not on a client: it only predicts its own player.
     bool simulates() const { return mode != net::Mode::Client; }
     // Counts the buildings: see Mission. 0: none yet.

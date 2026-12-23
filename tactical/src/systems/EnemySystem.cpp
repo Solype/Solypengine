@@ -331,12 +331,12 @@ void EnemySystem::shoot(Accessor& sys, ecs::Command& command, Level& level, glm:
 
     if (other) {
         play_at(sys, level, level.sounds.impact, other->point, 0.4f, 2000.0f);
-        leave_mark(command, other->point, other->normal);
+        leave_mark(command, level, other->point, other->normal);
         shown.normal = other->normal;
     } else if (wall) {
         play_at(sys, level, level.sounds.impact, wall->point, 0.5f, 2500.0f);
-        if (!break_block(command, level, wall->block, direction)) {
-            leave_mark(command, wall->point, wall->normal);
+        if (!break_block(command, level, *wall, direction, Weapon::kPunch)) {
+            leave_mark(command, level, wall->point, wall->normal);
             shown.normal = wall->normal;
         }
     } else if (on_player) {

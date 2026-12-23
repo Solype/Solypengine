@@ -121,6 +121,7 @@ add_executable(scene_tests
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/components/Velocity.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Mesh3D.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/systems/PhysicsSystem3D.cpp
     ${CMAKE_SOURCE_DIR}/plugins/ui/src/Descriptions.cpp
 )

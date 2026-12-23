@@ -42,6 +42,7 @@ void Building::set(glm::ivec3 block, Material material)
         material == Material::None ? --count : ++count;
     }
     there = material;
+    _worn[index(block)] = 0;
     _changed[static_cast<std::size_t>(block.y / kCell * kChunksX + block.x / kCell)] = true;
 }
 
@@ -81,6 +82,45 @@ std::optional<Building::Hit> Building::trace(glm::vec3 origin, glm::vec3 directi
     return std::nullopt;
 }
 
+Building::Exit Building::through(glm::ivec3 block, glm::vec3 point, glm::vec3 direction)
+{
+    glm::vec3 const low = block_corner(block);
+    float least = std::numeric_limits<float>::infinity();
+    glm::vec3 normal{ 0.0f };
+    for (int i = 0; i < 3; ++i) {
+        if (direction[i] == 0.0f)
+            continue;
+        float const away = (low[i] + (direction[i] > 0.0f ? kBlock : 0.0f) - point[i]) / direction[i];
+        if (away < least) {
+            least = away;
+            normal = glm::vec3(0.0f);
+            normal[i] = direction[i] > 0.0f ? 1.0f : -1.0f;
+        }
+    }
+    return { point + direction * least, normal };
+}
+
+std::vector<Building::Block> Building::shoot(glm::ivec3 block, glm::vec3 normal, Punch punch)
+{
+    glm::ivec3 const along = along_wall(normal);
+    std::vector<Block> out;
+    for (int z = -punch.reach; z <= punch.reach; ++z)
+        for (int i = -punch.reach; i <= punch.reach; ++i) {
+            glm::ivec3 const there = block + along * i + glm::ivec3{ 0, 0, z };
+            if (i * i + z * z > punch.reach * punch.reach)
+                continue;
+            if (at(there) == Material::Soft) {
+                std::uint8_t& worn = _worn[index(there)];
+                worn = static_cast<std::uint8_t>(std::min(worn + punch.power, kWallStrength));
+                if (worn < kWallStrength)
+                    continue;
+            }
+            if (auto const taken = shoot_out(there))
+                out.push_back(*taken);
+        }
+    return out;
+}
+
 std::optional<Building::Block> Building::shoot_out(glm::ivec3 block)
 {
     Material const material = at(block);
@@ -97,8 +137,10 @@ std::vector<Building::Block> Building::breach(glm::ivec3 block, glm::vec3 normal
     std::vector<Block> out;
     for (int i = -2; i <= 2; ++i)
         for (int z = window ? kWindowFrom : 0; z < (window ? kDoorHeight : kHatchHeight); ++z)
-            if (auto const taken = shoot_out({ block.x + along.x * i, block.y + along.y * i, z }))
-                out.push_back(*taken);
+            if (glm::ivec3 const there{ block.x + along.x * i, block.y + along.y * i, z }; blows_up(at(there))) {
+                out.push_back({ there, at(there) });
+                set(there, Material::None);
+            }
     return out;
 }
 

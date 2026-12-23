@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Building.hpp"
 #include "ecs/Declare.hpp"
 #include "ecs/Entity.hpp"
 #include <cstdint>
@@ -30,9 +31,16 @@ COMPONENT(Lifetime) {
     FIELD(float, left, 1.0f)
 };
 
+// Of a bullet, on a block of the building (none: z < 0): goes with it.
+COMPONENT(Mark) {
+    glm::ivec3 block{ 0, 0, -1 };
+};
+
 COMPONENT(Weapon) {
     static constexpr int kMagazine = 30;
     static constexpr float kReloadTime = 1.8f;
+    // shortcut: the only weapon's; each its own once there are several.
+    static constexpr Punch kPunch{};
 
     FIELD(int, ammo, kMagazine)
     FIELD(int, charges, 4)

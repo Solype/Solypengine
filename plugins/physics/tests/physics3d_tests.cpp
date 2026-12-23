@@ -544,6 +544,66 @@ void test_capsule_raycast_and_overlap()
     CHECK(world.overlap_sphere({14, 0, 60}, 5.0f).size() == 1 && world.overlap_sphere({16, 0, 60}, 5.0f).empty(), "overlap");
 }
 
+// A block of 40 x 40 x 20 with a notch of 20 x 20 from its top to its
+// bottom, open toward +x: a U seen from above.
+std::shared_ptr<physics::Mesh3D const> notched()
+{
+    std::vector<glm::vec2> const outline = { {-20, -20}, {20, -20}, {20, -10}, {0, -10}, {0, 10}, {20, 10}, {20, 20}, {-20, 20} };
+    std::vector<glm::vec3> points;
+    for (float const z : { -10.0f, 10.0f })
+        for (glm::vec2 const at : outline)
+            points.emplace_back(at, z);
+    std::vector<physics::Mesh3D::Triangle> triangles;
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        std::uint32_t const next = (i + 1) % 8;
+        triangles.push_back({ i, next, next + 8 });
+        triangles.push_back({ i, next + 8, i + 8 });
+    }
+    // Its top, then its bottom the other way around.
+    for (auto const& [a, b, c] : std::vector<physics::Mesh3D::Triangle>{ {0, 1, 2}, {0, 2, 3}, {0, 3, 7}, {3, 4, 7}, {4, 5, 6}, {4, 6, 7} }) {
+        triangles.push_back({ a + 8, b + 8, c + 8 });
+        triangles.push_back({ a, c, b });
+    }
+    return physics::make_mesh(points, triangles);
+}
+
+void test_mesh()
+{
+    CHECK(!physics::make_mesh({}, {}) && !physics::make_mesh({ {0, 0, 0} }, { { 0, 0, 1 } }), "a mesh of nothing");
+    PhysicsWorld3D world;
+    Body3D hollow;
+    hollow.id = 1;
+    hollow.shape = Body3D::Shape::Mesh;
+    hollow.type = Body3D::Type::Static;
+    hollow.mesh = notched();
+    hollow.half_extents = hollow.mesh->half_extents();
+    hollow.position = { 100, 0, 50 };
+    // A ball that rests in what is solid: only rays see a mesh.
+    Body3D ball = sphere(2, { 90, 0, 50 }, 5);
+    ball.gravity_scale = 0.0f;
+    ball.channels = 2;
+    hollow.channels = 3;
+    world.bodies = { hollow, ball };
+    world.step(1.0f / 60.0f);
+    CHECK(world.contacts().empty() && near(find(world, 2).position.x, 90.0f, 1e-3f), "a mesh pushes");
+
+    // Down the notch: through. On its arms, and at its end: hit.
+    CHECK(!world.raycast({110, 0, 200}, {0, 0, -1}, 1000.0f, 1), "the hollow stops a ray");
+    auto hit = world.raycast({110, 15, 200}, {0, 0, -1}, 1000.0f, 1);
+    CHECK(hit && near(hit->distance, 140.0f, 1e-3f) && near(hit->normal.z, 1.0f, 1e-3f), "arm at %.3f", hit ? hit->distance : -1.0f);
+    hit = world.raycast({200, 0, 50}, {-1, 0, 0}, 1000.0f, 1);
+    CHECK(hit && near(hit->distance, 100.0f, 1e-3f) && near(hit->normal.x, 1.0f, 1e-3f), "end of the notch at %.3f", hit ? hit->distance : -1.0f);
+    // From inside the notch, then from inside the block.
+    hit = world.raycast({110, 0, 50}, {0, 1, 0}, 1000.0f, 1);
+    CHECK(hit && near(hit->distance, 10.0f, 1e-3f) && near(hit->normal.y, -1.0f, 1e-3f), "side of the notch at %.3f", hit ? hit->distance : -1.0f);
+    hit = world.raycast({90, 0, 50}, {0, 1, 0}, 1000.0f, 1);
+    CHECK(hit && hit->distance == 0.0f, "missed from inside");
+    // Turned a quarter, the notch looks along +y.
+    world.bodies[0].rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3{0, 0, 1});
+    hit = world.raycast({100, 100, 50}, {0, -1, 0}, 1000.0f, 1);
+    CHECK(hit && near(hit->distance, 100.0f, 1e-3f) && near(hit->normal.y, 1.0f, 1e-3f), "turned, at %.3f", hit ? hit->distance : -1.0f);
+}
+
 // --- broad phase: cached grid of resting bodies ----------------------------
 
 void test_moving_wakes_resting_pile()
@@ -688,6 +748,7 @@ int main()
         { "drop and rest", test_drop_and_rest },
         { "capsules rest", test_capsule_rests },
         { "capsule raycast and overlap", test_capsule_raycast_and_overlap },
+        { "mesh raycast", test_mesh },
         { "frame rate independence", test_frame_rate_independence },
         { "bounce", test_bounce },
         { "stack of boxes", test_stack },

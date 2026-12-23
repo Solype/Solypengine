@@ -66,10 +66,10 @@ void print(Building const& building)
             Material seen = Material::None;
             for (int z = 0; z < kDoorHeight && seen == Material::None; ++z)
                 seen = building.at({ x, y, z });
-            bool const wall = seen == Material::Hard || seen == Material::Soft;
+            bool const wall = seen == Material::Hard || seen == Material::Soft || seen == Material::Reinforced;
             bool const window = wall && building.at({ x, y, 5 }) == Material::None;
             bool const base = seen == Material::Hard && building.at({ x, y, 6 }) == Material::Soft;
-            std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : " +#wfcm"[static_cast<int>(seen)]);
+            std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : " +#%wfcm"[static_cast<int>(seen)]);
         }
         std::putchar('\n');
     }
@@ -122,20 +122,26 @@ void check_plan(std::uint32_t seed)
     // Walls in part hard, in part soft: side by side, and one above the other.
     int beside = 0;
     int above = 0;
+    int reinforced = 0;
+    int soft = 0;
     for (int y = 1; y < kBlocks.y - 1; ++y)
         for (int x = 1; x < kBlocks.x - 1; ++x) {
             glm::ivec3 const at{ x, y, 0 };
-            above += building.at(at) == Material::Hard && building.at({ x, y, 6 }) == Material::Soft;
+            auto const light = [&](glm::ivec3 there) { return building.at(there) == Material::Soft || building.at(there) == Material::Reinforced; };
+            above += building.at(at) == Material::Hard && light({ x, y, 6 });
+            reinforced += building.at({ x, y, 6 }) == Material::Reinforced;
+            soft += building.at({ x, y, 6 }) == Material::Soft;
             for (glm::ivec3 const way : { glm::ivec3{ 1, 0, 0 }, glm::ivec3{ 0, 1, 0 } }) {
                 // Three of each: not only where walls meet.
                 bool whole = true;
                 for (int i = 0; i < 3; ++i)
-                    whole = whole && at.x + way.x * 3 < kBlocks.x && at.y + way.y * 3 < kBlocks.y && building.at(at + way * i) == Material::Soft
+                    whole = whole && at.x + way.x * 3 < kBlocks.x && at.y + way.y * 3 < kBlocks.y && light(at + way * i)
                         && building.at(at - way * (i + 1)) == Material::Hard;
                 beside += whole;
             }
         }
     CHECK(beside > 0, seed);
+    CHECK(reinforced > 0 && soft > reinforced, seed);
     g_above += above > 0;
 
     // Every block in one box, of its own material.
@@ -235,6 +241,35 @@ void check_shots()
 
     building.set({ 14, 12, 4 }, Material::Hard);
     CHECK(!building.shoot_out({ 14, 12, 4 }), 0u);
+
+    // A wall holds for a few bullets, each block its own; furniture doesn't.
+    auto const shoot = [&building](glm::ivec3 block, Punch punch = {}) { return building.shoot(block, { 0.0f, 1.0f, 0.0f }, punch).size(); };
+    for (int i = 1; i < kWallStrength; ++i)
+        CHECK(shoot({ 16, 12, 5 }) == 0, 0u);
+    CHECK(shoot({ 17, 12, 5 }) == 0 && shoot({ 16, 12, 5 }) == 1 && shoot({ 16, 12, 5 }) == 0, 0u);
+    building.set({ 16, 12, 5 }, Material::Soft);
+    CHECK(shoot({ 16, 12, 5 }) == 0, 0u);
+    building.set({ 16, 12, 5 }, Material::Wood);
+    CHECK(shoot({ 16, 12, 5 }) == 1, 0u);
+    // Other weapons: at once, sooner, or several blocks.
+    CHECK(shoot({ 12, 12, 8 }, { .power = kWallStrength }) == 1, 0u);
+    CHECK(shoot({ 12, 12, 5 }, { .power = 2 }) == 0 && shoot({ 12, 12, 5 }, { .power = 2 }) == 1, 0u);
+    CHECK(shoot({ 16, 12, 10 }, { .power = 100, .reach = 1 }) == 5 && building.at({ 17, 12, 11 }) == Material::Soft, 0u);
+
+    // Reinforced: a charge only.
+    building.set({ 14, 12, 6 }, Material::Reinforced);
+    for (int i = 0; i < 50; ++i)
+        CHECK(shoot({ 14, 12, 6 }, { .power = kWallStrength }) == 0, 0u);
+    building.smash({ 14, 12, 6 }, { 0.0f, 1.0f, 0.0f });
+    CHECK(building.at({ 14, 12, 6 }) == Material::Reinforced, 0u);
+    building.breach({ 14, 12, 6 }, { 0.0f, 1.0f, 0.0f });
+    CHECK(building.at({ 14, 12, 6 }) == Material::None, 0u);
+
+    // In by one side, out by the other.
+    glm::vec3 const in = block_corner({ 14, 12, 5 }) + glm::vec3(5.0f, kBlock, 5.0f);
+    Building::Exit const exit = Building::through({ 14, 12, 5 }, in, { 0.0f, -1.0f, 0.0f });
+    CHECK(glm::distance(exit.point, in - glm::vec3(0.0f, kBlock, 0.0f)) < 0.01f && exit.normal == glm::vec3(0.0f, -1.0f, 0.0f), 0u);
+    CHECK(block_behind(in, { 0.0f, 1.0f, 0.0f }) == glm::ivec3(14, 12, 5) && block_behind(exit.point, exit.normal) == glm::ivec3(14, 12, 5), 0u);
 }
 
 void check_falls()

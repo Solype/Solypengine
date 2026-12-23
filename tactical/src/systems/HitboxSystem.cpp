@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace {
 
@@ -95,9 +96,19 @@ void HitboxSystem::execute(float, Accessor sys, ecs::Command& command)
                 sphere(command, (capsule.from + capsule.to) * 0.5f, capsule.radius, color);
         }
     }
-    // The robots': boxes on their bones.
+    // The robots': boxes on their bones, or meshes.
     for (auto [entity, hitbox, collider, global] : sys.query<Hitbox, physics::Collider3D, ecs::GlobalTransform>()) {
         renderer::Color const color = hitbox.part == BodyPart::Head ? head : hitbox.part == BodyPart::Leg ? legs : hitbox.part == BodyPart::Arm ? arms : back;
+        if (collider.shape == physics::Collider3D::Shape::Mesh) {
+            auto const placed_at = [&](std::uint32_t i) { return glm::vec3(global.matrix * glm::vec4(collider.offset + collider.mesh->points()[i], 1.0f)); };
+            if (collider.mesh)
+                for (auto const& [a, b, c] : collider.mesh->triangles())
+                    // Each edge is of two triangles, one each way.
+                    for (auto const& [from, to] : { std::pair{ a, b }, std::pair{ b, c }, std::pair{ c, a } })
+                        if (from < to)
+                            line(command, placed_at(from), placed_at(to), color);
+            continue;
+        }
         auto const corner = [&](int i) {
             glm::vec3 const sign(i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f);
             return glm::vec3(global.matrix * glm::vec4(collider.offset + collider.half_extents * sign, 1.0f));

@@ -499,14 +499,14 @@ void test_friends(Game& g)
     state.pitch = state.crouch = state.lean = 0.0f;
     stance = stance_of(state);
     auto const joints = joints_of(stance, glm::vec3(0.0f));
-    // Its hitbox shows as wires, until F3.
+    // Its hitbox shows as wires, from F3 to F3.
+    g.tap(KeyCode::F3);
     state.round = g.level().round;
     g.frame(2);
     std::size_t const wires = g.count<HitboxWire>();
     g.tap(KeyCode::F3);
     g.frame(2);
     CHECK(wires > 50 && g.count<HitboxWire>() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
-    g.tap(KeyCode::F3);
     CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
     CHECK(shoot((joints[joint::UpperLegL] + joints[joint::LowerLegL]) * 0.5f) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
@@ -581,8 +581,16 @@ void test_walls(Game& g)
 
     stand(*soft);
     g.hold(controls::kFire | controls::kAim, 1);
-    CHECK(g.level().building.at(soft->hit.block) == Material::None, "the block is still there");
+    CHECK(g.level().building.at(soft->hit.block) == Material::Soft && g.count<Mark>() >= 2, "one bullet breaks it, or leaves no mark: %zu", g.count<Mark>());
     CHECK(g.player<Weapon>().ammo == Weapon::kMagazine - 1 && g.input().axes[controls::kPitchAxis] < 0.0f, "no recoil");
+    for (int i = 1; i < kWallStrength; ++i) {
+        stand(*soft);
+        g.hold(controls::kFire | controls::kAim, 1);
+    }
+    g.frame(2);
+    CHECK(g.level().building.at(soft->hit.block) == Material::None, "the block is still there");
+    for (std::size_t const id : g.reg.get_components<Mark>().used_indices())
+        CHECK(g.reg.get_components<Mark>()[id]->block != soft->hit.block, "a mark in the air");
     CHECK(g.count<Lifetime>() > 0, "no debris");
 
     stand(*hard);
@@ -610,6 +618,18 @@ void test_walls(Game& g)
         g.look_at(glm::vec3(soft->wall.x, soft->wall.y, kEyeHeight));
     };
     auto const open_at = [&](int z) { return building.at(middle + glm::ivec3{ 0, 0, z }) == Material::None; };
+
+    // Reinforced: not under bullets nor blows, only a charge.
+    fill();
+    for (int i = -2; i <= 2; ++i)
+        for (int z = 0; z < kDoorHeight; ++z)
+            building.set(middle + along * i + glm::ivec3{ 0, 0, z }, Material::Reinforced);
+    stand(*soft);
+    g.hold(controls::kFire | controls::kAim, 90);
+    g.hold(controls::kMelee, 1);
+    CHECK(building.at(soft->hit.block) == Material::Reinforced, "bullets or a blow break what is reinforced");
+    blow(200.0f);
+    CHECK(open_at(kWindowFrom) && open_at(kDoorHeight - 1), "a charge doesn't");
 
     // High, a window: one doesn't walk through, one climbs.
     fill();
@@ -1143,6 +1163,15 @@ void test_net(Libraries const& libraries)
             g.look_at(hit->point - hit->normal * 5.0f);
             g.input().buttons = controls::kAim;
             play(g, 0.3, [](int) {});
+            for (int i = 1; i < kWallStrength; ++i) {
+                g.look_at(hit->point - hit->normal * 5.0f);
+                g.input().buttons = controls::kAim | controls::kFire;
+                g.frame(1);
+                g.input().buttons = controls::kAim;
+                play(g, 0.2, [](int) {});
+            }
+            CHECK(g.level().building.at(hit->block) == Material::Soft && g.count<Mark>() >= 2, "too soon, or no mark: %zu", g.count<Mark>());
+            g.look_at(hit->point - hit->normal * 5.0f);
             g.input().buttons = controls::kAim | controls::kFire;
             g.frame(2);
             CHECK(g.level().building.at(hit->block) == Material::Soft, "it breaks the walls by itself");

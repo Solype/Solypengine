@@ -152,7 +152,7 @@ void NetReceiveSystem::show(Accessor& sys, ecs::Command& command, Level& level, 
                 tracer(command, effect.from, glm::normalize(way), glm::length(way));
             if (glm::length(effect.normal) > 0.5f) {
                 play_at(sys, level, level.sounds.impact, effect.to, 0.5f, 2500.0f);
-                leave_mark(command, effect.to, effect.normal);
+                leave_mark(command, level, effect.to, effect.normal);
             }
             return;
         case Effect::Kind::Hit:
@@ -166,6 +166,17 @@ void NetReceiveSystem::show(Accessor& sys, ecs::Command& command, Level& level, 
             flash(command, effect.to + effect.normal * 40.0f, 1200.0f, 0.12f);
             play_at(sys, level, level.sounds.breach, effect.to, 1.0f, 8000.0f);
             return;
+        case Effect::Kind::Pierce: {
+            glm::ivec3 const block = block_behind(effect.from, effect.normal);
+            // Broken since, or not a way.
+            if (level.building.at(block) == Material::None || glm::length(way) < 0.5f)
+                return;
+            // Its own player's went in at once.
+            if (!mine)
+                leave_mark(command, level, effect.from, effect.normal);
+            leave_exit(command, level, block, Building::through(block, effect.from, glm::normalize(way)));
+            return;
+        }
     }
 }
 

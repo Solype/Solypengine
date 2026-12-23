@@ -283,7 +283,7 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower. A press leans, another stands back up |
 | R | Reload |
 | V | Strike: a hole in a light wall, or half a robot's health; from behind one that knows nothing, take it down without a noise |
-| F | Stick a charge on a light wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
+| F | Stick a charge on a light or reinforced wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
 | B / N | The same building again / another one |
 | Escape | Pause: the settings, the main menu, quit |
 
@@ -303,11 +303,14 @@ piece that would close a passage isn't put there. Wood, fabric and ceramic
 break; metal (dark) doesn't. `building_tests --plan <seed>` prints one.
 
 A wall is light, hard, hard up to the height of a window's sill, or light in
-some cells and hard in the others.
+some cells and hard in the others. One light cell in four is reinforced.
 
-1 unit is 1 cm. Light walls (`Material::Soft`) lose the block a bullet
-hits, which goes on weaker, through two of them at most; dark ones stop
-it. `Building` (`tactical/includes/Building.hpp`) holds the blocks, knows
+1 unit is 1 cm. A bullet leaves a hole on both sides of a light wall
+(`Material::Soft`, brick) and goes on weaker, through two of them at most; a
+block breaks at the fourth (`kWallStrength`; `Weapon::kPunch` says what a bullet does, to one block or
+several). Reinforced walls (metal plates)
+stop bullets and blows: only a charge opens them. Nothing breaks the hard
+ones (concrete). `Building` (`tactical/includes/Building.hpp`) holds the blocks, knows
 nothing of entities, and answers bullets itself (`trace`): no physics body
 per block. `BuildingSystem` shows it as a few boxes per square of 8 x 8
 blocks, put together again when one changes. What no longer holds to the
@@ -637,7 +640,8 @@ reg.emplace_component<components3d::AttachToBone>(weapon).bone = "Palm1.R";
 
 - A clip changes over `SkeletalAnimation::fade` seconds (0: at once).
 - A child with a `Collider3D` and an `AttachToBone` is a hitbox that follows
-  its limb. `anim::bone_placement` gives a bone's place in the world.
+  its limb. A concave one: `Collider3D::hollow(physics::make_mesh(points,
+  triangles))`, for rays only, nothing collides with it. `anim::bone_placement` gives a bone's place in the world.
 - Bones have the names of the file's nodes, empties included. A name that
   doesn't exist is said once on stderr, and changes nothing.
 - The files are read by the engine (`animation/Model.hpp`, no library but

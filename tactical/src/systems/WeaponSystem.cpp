@@ -141,17 +141,27 @@ void WeaponSystem::shoot(Context& context, Weapon& weapon, input::PlayerInput& i
             break;
         shown.to = wall->point;
         play(context, level.sounds.impact, wall->point, 0.5f, 2500.0f);
-        // What breaks is the server's to say.
-        if (!level.simulates() && breaks(wall->material))
-            break;
-        if (!break_block(context.command, level, wall->block, direction)) {
-            leave_mark(context.command, wall->point, wall->normal);
+        if (!breaks(wall->material)) {
+            leave_mark(context.command, level, wall->point, wall->normal);
             shown.normal = wall->normal;
             break;
         }
+        // What breaks is the server's to say.
+        if (!level.simulates()) {
+            leave_mark(context.command, level, wall->point, wall->normal);
+            break;
+        }
+        from = wall->point;
+        if (!break_block(context.command, level, *wall, direction, Weapon::kPunch)) {
+            // It holds, and the bullet goes on behind.
+            Building::Exit const exit = Building::through(wall->block, wall->point, direction);
+            leave_mark(context.command, level, wall->point, wall->normal);
+            leave_exit(context.command, level, wall->block, exit);
+            level.effects.push_back({ .kind = Effect::Kind::Pierce, .by = level.by, .from = wall->point, .to = wall->point + direction, .normal = wall->normal });
+            from = exit.point + direction * 0.05f;
+        }
         if (walls == kPierced)
             break;
-        from = wall->point;
         strength *= kAfterWall;
     }
 
@@ -184,7 +194,7 @@ void WeaponSystem::hit(Context& context, ecs::entity entity, glm::vec3 point, gl
     if (auto& body = context.sys.get<physics::RigidBody3D>(entity))
         body->apply_impulse(direction * 160.0f);
     else
-        leave_mark(context.command, point, normal);
+        leave_mark(context.command, context.level, point, normal);
 }
 
 // The server's to say, as for the enemies.
@@ -325,7 +335,7 @@ void WeaponSystem::strike(Context& context, Weapon& weapon)
     }
     if (!breaks(wall->material)) {
         play(context, level.sounds.impact, wall->point, 0.8f, 1500.0f);
-        leave_mark(context.command, wall->point, wall->normal);
+        leave_mark(context.command, level, wall->point, wall->normal);
         return;
     }
     play(context, level.sounds.smash, wall->point, 0.9f, 2000.0f);
@@ -345,7 +355,7 @@ void WeaponSystem::place_charge(Context& context, Weapon& weapon)
         context.soldier->tell(Notice::NoWall);
         return;
     }
-    if (!breaks(wall->material)) {
+    if (!blows_up(wall->material)) {
         context.soldier->tell(wall->material == Material::Hard ? Notice::Armored : Notice::TooHard);
         return;
     }

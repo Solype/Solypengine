@@ -105,6 +105,8 @@ Shape crate() { return { Piece::None, { 4, 4 }, {}, true }; }
 struct Builder {
     Building& building;
     std::mt19937& random;
+    // Apart: which walls are reinforced changes nothing else of a seed.
+    std::mt19937 steel;
     std::vector<Building::Room>& rooms;
     std::vector<glm::ivec2>& crates;
     std::vector<Detail>& details;
@@ -144,11 +146,16 @@ struct Builder {
                     now = !now;
             }
         }
+        // One light cell in four, all its height.
+        std::vector<bool> reinforced(hard.size());
+        for (std::size_t cell = 0; cell < reinforced.size(); ++cell)
+            reinforced[cell] = steel() % 4 == 0;
         for (int i = from * kCell; i <= to * kCell; ++i) {
             bool const end = i == from * kCell || i == to * kCell;
             for (int z = 0; z < kBlocks.z; ++z) {
                 bool const held = end || hard[static_cast<std::size_t>(i / kCell - from)] || (kind == WallKind::Base && z < kWindowFrom);
-                building.set(block(along_x, line, i, z), held ? Material::Hard : Material::Soft);
+                building.set(block(along_x, line, i, z), held ? Material::Hard
+                    : reinforced[static_cast<std::size_t>(i / kCell - from)] ? Material::Reinforced : Material::Soft);
             }
         }
     }
@@ -624,7 +631,7 @@ Building::Building(std::uint32_t seed) : Building()
 {
     // Its output is set by the standard, unlike the distributions'.
     std::mt19937 random(seed);
-    Builder builder{ .building = *this, .random = random, .rooms = _rooms, .crates = _crates, .details = _details, .doors = {}, .openings = {} };
+    Builder builder{ .building = *this, .random = random, .steel = std::mt19937(seed ^ 0x57ee1u), .rooms = _rooms, .crates = _crates, .details = _details, .doors = {}, .openings = {} };
 
     // Around: hard, with windows and a few panels to blow up.
     for (bool const along_x : { true, false }) {

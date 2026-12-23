@@ -62,6 +62,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
         src/Decor.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Mesh3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ui/src/Values.cpp
         $<FILTER:$<TARGET_OBJECTS:engine>,EXCLUDE,main\\.cpp>)
     target_include_directories(tactical_tests PRIVATE

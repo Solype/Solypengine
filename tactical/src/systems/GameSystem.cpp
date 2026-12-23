@@ -18,7 +18,7 @@ char const *text_of(tactical::Notice notice)
         case Silent: return "Neutralisé en silence";
         case NoCharge: return "Plus de charge";
         case NoWall: return "Approche-toi d'un mur";
-        case Armored: return "Cette partie est blindée";
+        case Armored: return "Trop solide, même pour une charge";
         case TooHard: return "Trop solide";
         case Friend: return "Tir allié !";
     }

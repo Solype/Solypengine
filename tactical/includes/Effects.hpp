@@ -36,6 +36,7 @@ inline components3d::Surface surface_of(Material material)
         case Material::Hard: return components3d::Surface::Concrete;
         case Material::Wood: return components3d::Surface::Wood;
         case Material::Fabric: return components3d::Surface::Fabric;
+        case Material::Reinforced:
         case Material::Metal: return components3d::Surface::Metal;
         case Material::Ceramic:
         case Material::None: break;
@@ -47,6 +48,7 @@ inline renderer::Color color_of(Material material)
 {
     switch (material) {
         case Material::Hard: return renderer::Color::from_rgba8(124, 132, 142);
+        case Material::Reinforced: return renderer::Color::from_rgba8(150, 128, 92);
         case Material::Wood: return renderer::Color::from_rgba8(166, 116, 70);
         case Material::Fabric: return renderer::Color::from_rgba8(66, 108, 142);
         case Material::Ceramic: return renderer::Color::from_rgba8(232, 234, 236);
@@ -161,29 +163,40 @@ void collapse(Spawner& spawner, Level& level)
     fly_off(spawner, level, level.building.take_loose(), { 0.0f, 0.0f, -1.0f }, 60.0f);
 }
 
-// A dark spot where a bullet stopped.
+// A dark spot where a bullet stopped, or went through.
 template<typename Spawner>
-void leave_mark(Spawner& spawner, glm::vec3 point, glm::vec3 normal)
+void leave_mark(Spawner& spawner, Level const& level, glm::vec3 point, glm::vec3 normal)
 {
+    Mark mark;
+    if (glm::ivec3 const block = block_behind(point, normal); level.building.at(block) != Material::None)
+        mark.block = block;
     ecs::Transform transform = at(point - glm::vec3(0.0f, 0.0f, 2.0f));
     ecs::GlobalTransform global = placed(transform);
     // Sizes in the render's axes: y up.
     glm::vec3 const flat = glm::mix(glm::vec3(4.0f), glm::vec3(0.6f), glm::abs(glm::vec3(normal.x, normal.z, normal.y)));
     spawner.create_entity(std::move(global), std::move(transform),
         components3d::Cuboid{ flat, renderer::Color::from_rgba8(25, 25, 28), 0.0f }, Lifetime{ .left = 20.0f }, LevelPiece{},
-        components3d::NotOccluding{});
+        components3d::NotOccluding{}, std::move(mark));
+}
+// On the far side of a block it went through, unless another is there.
+template<typename Spawner>
+void leave_exit(Spawner& spawner, Level const& level, glm::ivec3 block, Building::Exit const& exit)
+{
+    if (level.building.at(block + glm::ivec3(exit.normal)) == Material::None)
+        leave_mark(spawner, level, exit.point, exit.normal);
 }
 
-// Takes a block out and lets what it held fall. False: it's too hard.
+// A bullet on a wall: takes out what breaks and lets what it held fall.
+// False: the block it hit holds.
 template<typename Spawner>
-bool break_block(Spawner& spawner, Level& level, glm::ivec3 at, glm::vec3 direction)
+bool break_block(Spawner& spawner, Level& level, Building::Hit const& hit, glm::vec3 direction, Punch punch)
 {
-    auto const block = level.building.shoot_out(at);
-    if (!block)
+    auto const blocks = level.building.shoot(hit.block, hit.normal, punch);
+    if (blocks.empty())
         return false;
-    fly_off(spawner, level, { *block }, direction, 260.0f);
+    fly_off(spawner, level, blocks, direction, 260.0f);
     collapse(spawner, level);
-    return true;
+    return level.building.at(hit.block) == Material::None;
 }
 
 // The way of a bullet, for an instant.

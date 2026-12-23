@@ -11,7 +11,13 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
 {
     using namespace tactical;
     auto level = sys.resource<Level>();
-    for (int const chunk : level->building.take_changed()) {
+    std::vector<int> const changed = level->building.take_changed();
+    // The marks on a block go with it.
+    if (!changed.empty())
+        for (auto [entity, mark] : sys.query<Mark>())
+            if (mark.block.z >= 0 && level->building.at(mark.block) == Material::None)
+                command.delete_entity(entity);
+    for (int const chunk : changed) {
         auto& shown = level->chunks[static_cast<std::size_t>(chunk)];
         for (ecs::entity const& entity : shown)
             command.delete_entity(entity);

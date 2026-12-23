@@ -212,7 +212,7 @@ bool read_effects(std::span<std::uint8_t const> message, std::vector<Effect>& ef
         effect.from = read_vec(in);
         effect.to = read_vec(in);
         effect.normal = read_way(in);
-        if (!in.ok() || kind > static_cast<std::uint8_t>(Effect::Kind::Blast) || !finite(effect.from) || !finite(effect.to))
+        if (!in.ok() || kind > static_cast<std::uint8_t>(Effect::Kind::Pierce) || !finite(effect.from) || !finite(effect.to))
             return false;
         effect.kind = static_cast<Effect::Kind>(kind);
         read.push_back(effect);

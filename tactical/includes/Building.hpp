@@ -34,12 +34,24 @@ inline constexpr int kHatchHeight = 5;
 inline constexpr int kWalkHeight = 8;
 
 // Walls, then furniture.
-enum class Material : std::uint8_t { None, Soft, Hard, Wood, Fabric, Ceramic, Metal };
-// Under a bullet or a charge.
+enum class Material : std::uint8_t { None, Soft, Hard, Reinforced, Wood, Fabric, Ceramic, Metal };
+// Under bullets or a blow.
 constexpr bool breaks(Material material)
 {
-    return material != Material::None && material != Material::Hard && material != Material::Metal;
+    return material != Material::None && material != Material::Hard && material != Material::Reinforced && material != Material::Metal;
 }
+// Under a charge.
+constexpr bool blows_up(Material material) { return breaks(material) || material == Material::Reinforced; }
+// What a block of a light wall takes before it breaks: four of the rifle's
+// bullets.
+inline constexpr int kWallStrength = 4;
+// What a bullet does to a wall, a weapon's own (Weapon::kPunch). Of
+// kWallStrength, it breaks a block at once; `reach`: the blocks around that
+// take it too, 0 for none, 1 for the four beside...
+struct Punch {
+    int power = 1;
+    int reach = 0;
+};
 
 // Furniture is shown by its details, walls by their blocks.
 constexpr bool furniture(Material material) { return material >= Material::Wood; }
@@ -55,6 +67,11 @@ inline glm::vec3 block_corner(glm::ivec3 block)
         static_cast<float>(block.y - kBlocks.y) * kBlock, static_cast<float>(block.z) * kBlock };
 }
 inline glm::vec3 block_center(glm::ivec3 block) { return block_corner(block) + kBlock * 0.5f; }
+// The one with that point of its side, which looks along `normal`.
+inline glm::ivec3 block_behind(glm::vec3 point, glm::vec3 normal)
+{
+    return glm::ivec3(glm::floor((point - normal - block_corner({ 0, 0, 0 })) / kBlock));
+}
 // The middle of a cell, on the floor.
 inline glm::vec3 cell_center(glm::ivec2 cell)
 {
@@ -128,6 +145,7 @@ public:
     static constexpr int kChunksY = kCellsY + 1;
 
     Building() : _blocks(static_cast<std::size_t>(kBlocks.x) * kBlocks.y * kBlocks.z, Material::None),
+        _worn(_blocks.size(), 0),
         _in_the_way(static_cast<std::size_t>(kBlocks.x) * kBlocks.y, 0) {}
     // Plan.cpp.
     explicit Building(std::uint32_t seed);
@@ -148,6 +166,16 @@ public:
     // The first block a ray meets.
     std::optional<Hit> trace(glm::vec3 origin, glm::vec3 direction, float max_distance) const;
 
+    // Where a ray that entered a block at `point` comes out of it.
+    struct Exit {
+        glm::vec3 point;
+        glm::vec3 normal;
+    };
+    static Exit through(glm::ivec3 block, glm::vec3 point, glm::vec3 direction);
+
+    // A bullet, on the side `normal`: gives the blocks that broke. Furniture
+    // doesn't hold, a wall does for a while (kWallStrength).
+    std::vector<Block> shoot(glm::ivec3 block, glm::vec3 normal, Punch punch);
     // Takes one out. Nothing for what is hard, or not there.
     std::optional<Block> shoot_out(glm::ivec3 block);
     // Opens what breaks around a block hit on the side `normal`: a window if
@@ -180,6 +208,8 @@ private:
     void sort_details();
 
     std::vector<Material> _blocks;
+    // What each took from bullets.
+    std::vector<std::uint8_t> _worn;
     // How many blocks each place of the floor has below kWalkHeight.
     std::vector<std::uint8_t> _in_the_way;
     std::vector<Room> _rooms;
