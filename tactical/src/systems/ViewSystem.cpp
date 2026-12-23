@@ -27,7 +27,10 @@ void ViewSystem::execute(float dt, Accessor sys, ecs::Command&)
     if (!input || !weapon || !camera || !drawn)
         return;
     camera->pitch = input->axes[tactical::controls::kPitchAxis];
-    camera->fov = glm::mix(70.0f, 48.0f, glm::smoothstep(0.0f, 1.0f, weapon->aim));
+    float const aim = glm::smoothstep(0.0f, 1.0f, weapon->aim);
+    camera->fov = glm::mix(70.0f, 48.0f, aim);
+    if (auto& bindings = sys.get<input::InputBindings>(level->player))
+        bindings->mouse_axes = tactical::controls::look_axes(aim);
     auto& stance = sys.get<tactical::Stance>(level->player);
     // At every frame, the lean only at every tick.
     float const roll = stance ? stance->lean * kLeanRoll : 0.0f;

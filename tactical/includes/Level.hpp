@@ -113,7 +113,7 @@ struct HudState {
 };
 
 // What is over the game, see MenuSystem.
-enum class Screen { None, Main, Join, Pause };
+enum class Screen { None, Main, Join, Style, Pause };
 
 // Resource: the game under way.
 struct Level {
@@ -147,6 +147,9 @@ struct Level {
     int shots = 0;
     int shots_hit = 0;
     Screen screen = Screen::None;
+    // This player's, from the menu, and the file it is kept in.
+    Style style;
+    std::string style_file;
     bool paused() const { return screen != Screen::None; }
     // The click that closed a menu is still held: it isn't a shot.
     bool clicking = false;

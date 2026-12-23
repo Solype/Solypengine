@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Building.hpp"
+#include "Style.hpp"
 #include "ecs/Declare.hpp"
 #include "ecs/Entity.hpp"
 #include <cstdint>
@@ -124,6 +125,7 @@ struct SoldierState {
     std::uint8_t hits = 0;
     // Where what last hurt it came from.
     glm::vec3 hurt_from{ 0.0f };
+    Style style;
 };
 
 // A player's stance as the others know it, from what is sent of it: the

@@ -48,6 +48,8 @@ inline constexpr std::uint8_t kBroken = net::kFirstGameMessage + 1;
 inline constexpr std::uint8_t kBuild = net::kFirstGameMessage + 2;
 // Client to server: its last Moved, again in case one is lost.
 inline constexpr std::uint8_t kMoved = net::kFirstGameMessage + 3;
+// Client to server: its Style, until the server says the same (3 bytes).
+inline constexpr std::uint8_t kStyle = net::kFirstGameMessage + 4;
 inline constexpr std::size_t kMovedRepeated = 6;
 }
 

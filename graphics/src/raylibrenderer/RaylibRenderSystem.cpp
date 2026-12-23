@@ -567,6 +567,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             auto &pose = sys_con.get<components3d::Pose>(entity);
             return pose ? &*pose : nullptr;
         };
+        auto colors_of = [&](ecs::entity entity) -> components3d::MaterialColors const* {
+            auto &colors = sys_con.get<components3d::MaterialColors>(entity);
+            return colors ? &*colors : nullptr;
+        };
         auto draw_mesh = [&](ecs::entity entity, components3d::MeshRenderer const& mesh, ecs::GlobalTransform const& global,
             components3d::Material const* material) {
             int clip = -1;
@@ -578,7 +582,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 looping = anim->looping;
             }
             _renderer.draw_model(mesh.model, raylib_mesh_matrix(global, mesh),
-                to_raylib_color(mesh.tint), clip, time, looping, mesh.specular, material, pose_of(entity));
+                to_raylib_color(mesh.tint), clip, time, looping, mesh.specular, material, pose_of(entity), colors_of(entity));
         };
 
         auto draw_world = [&](bool shadow_pass) {
@@ -693,8 +697,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 components3d::Material const* material = material_of(entity);
                 if (defer(entity, material, 3))
                     continue;
-                // Its pose is its own: drawn alone.
-                if (pose_of(entity)) {
+                // Its pose or its colors are its own: drawn alone.
+                if (pose_of(entity) || colors_of(entity)) {
                     draw_mesh(entity, mesh, *global, nullptr);
                     continue;
                 }

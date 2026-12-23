@@ -278,7 +278,7 @@ them. They shoot back, and 100 points of health have to last the whole building.
 
 | Input | Action |
 |---|---|
-| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held |
+| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held, and half the mouse's (`kAimedSpeed`, `Controls.hpp`) |
 | ZQSD (WASD) | Move: heard from close |
 | Shift, held | Sprint, forward only: heard from far |
 | A (Q) | Slow and silent walk, on or off |
@@ -364,6 +364,16 @@ the same for every seed. Bullets stop on those, which don't break.
 
 The menus are boxes of the `ui` plugin (`add_menus`, `Hud.cpp`), and
 `MenuSystem` does what their buttons say.
+
+**Personnaliser**, in the main menu, picks the player's outfit, skin and weapon
+colors (`Style`, `tactical/includes/Style.hpp`: one line per choice, to add
+others). They show on its own arms and rifle, and on its body for the other
+players: a client sends its `Style`, the server checks it and puts it in the
+`SoldierState` everybody receives. Kept in `games/tactical/player.cfg`, or in
+the file `--profile=<path>` names (two games started from the same directory
+share the first). The models are the same: `components3d::MaterialColors`, next
+to a `MeshRenderer`, replaces the colors of its glTF materials, for that
+entity only (raylib renderer only).
 
 Several can play the same building (`tactical/includes/Net.hpp`), 4 clients
 at most unless `--max-clients` says more. From the menu, the host's pause

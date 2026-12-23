@@ -11,6 +11,14 @@ namespace {
 // In the hand of an enemy: its barrel ahead when Clip kPointing is.
 glm::vec3 const kInHand(0.0f, 0.0f, 8.0f);
 glm::quat const kInHandTurn(0.5365f, -0.5480f, -0.4682f, 0.4390f);
+// Where this player sees its own body while it picks its look: ahead, to the
+// right of the menu and of its rifle.
+glm::vec3 shown_at(float yaw)
+{
+    glm::vec3 const ahead(std::cos(yaw), std::sin(yaw), 0.0f);
+    return ahead * 260.0f + glm::vec3(-ahead.y, ahead.x, 0.0f) * 165.0f;
+}
+
 constexpr float kPistolScale = 12.0f;
 
 // In those of a player: as printed by models/make_player.py.
@@ -34,7 +42,18 @@ void AppearanceSystem::execute(float, Accessor sys, ecs::Command& command)
             command.delete_entity(entity);
             continue;
         }
-        SoldierState const& state = sys.get<Soldier>(body.soldier)->state;
+        SoldierState state = sys.get<Soldier>(body.soldier)->state;
+        if (body.soldier == level->player) {
+            // This one's, in front of its eyes and turned to them.
+            if (level->screen != Screen::Style) {
+                command.delete_entity(entity);
+                continue;
+            }
+            transform.set_local_position(shown_at(state.yaw));
+            state = { .yaw = state.yaw + std::numbers::pi_v<float> + 0.2f, .style = level->style };
+        }
+        if (auto& colors = sys.get<components3d::MaterialColors>(entity))
+            *colors = body_colors(state.style);
         bool const down = state.health <= 0.0f;
         glm::quat const yaw = glm::angleAxis(state.yaw + std::numbers::pi_v<float> / 2.0f, glm::vec3(0.0f, 0.0f, 1.0f));
         // To its right, around its forward, from the hips: as its eyes.
@@ -62,14 +81,15 @@ void AppearanceSystem::execute(float, Accessor sys, ecs::Command& command)
     }
 
     for (auto [entity, soldier] : sys.query<Soldier>()) {
-        if (entity == level->player)
+        bool const own = entity == level->player;
+        if (own && level->screen != Screen::Style)
             continue;
         bool dressed = false;
         for (auto [other, body] : sys.query<SoldierBody>())
             dressed = dressed || body.soldier == entity;
         if (dressed)
             continue;
-        if (!sys.get<ecs::GlobalTransform>(entity))
+        if (!own && !sys.get<ecs::GlobalTransform>(entity))
             if (auto& transform = sys.get<ecs::Transform>(entity)) {
                 command.add_component(entity, placed(*transform));
                 physics::Collider3D collider = physics::Collider3D::capsule(kPlayerRadius, kPlayerHeight * 0.5f);
@@ -79,15 +99,37 @@ void AppearanceSystem::execute(float, Accessor sys, ecs::Command& command)
             }
         ecs::GlobalTransform attached;
         attached._parent = entity;
-        command.create_entity(std::move(attached), ecs::Transform{}, soldier_mesh(*level),
+        // This one's there at once: anywhere else, it is over the camera.
+        ecs::Transform where;
+        if (own)
+            where.set_local_position(shown_at(soldier.state.yaw));
+        command.create_entity(std::move(attached), std::move(where), soldier_mesh(*level),
             components3d::SkeletalAnimation{ .clip = player::kIdle, .fade = 0.15f }, components3d::Pose{}, bent_back(),
             components3d::AnimationLayers{ { { .clip = player::kRifle, .from_bone = "Abdomen" }, { .clip = player::kRifleCrouched, .from_bone = "Abdomen", .weight = 0.0f } } },
-            SoldierBody{ .soldier = entity });
+            components3d::MaterialColors{}, SoldierBody{ .soldier = entity });
     }
 
-    for (auto [entity, weapon] : sys.query<HeldWeapon>())
-        if (!sys.is_entity_valid(weapon.by) || !(sys.get<Target>(weapon.by) || sys.get<SoldierBody>(weapon.by)))
+    for (auto [entity, weapon] : sys.query<HeldWeapon>()) {
+        if (!sys.is_entity_valid(weapon.by) || !(sys.get<Target>(weapon.by) || sys.get<SoldierBody>(weapon.by))) {
             command.delete_entity(entity);
+            continue;
+        }
+        auto& body = sys.get<SoldierBody>(weapon.by);
+        if (!body || !sys.is_entity_valid(body->soldier) || !sys.get<Soldier>(body->soldier))
+            continue;
+        // Not the robots': without colors of their own, theirs are drawn together.
+        Style const& style = body->soldier == level->player ? level->style : sys.get<Soldier>(body->soldier)->state.style;
+        if (auto& colors = sys.get<components3d::MaterialColors>(entity))
+            *colors = weapon_colors(style);
+        else
+            command.add_component(entity, weapon_colors(style));
+    }
+    // In this one's own hands.
+    for (auto [entity, mesh, colors] : sys.query<components3d::MeshRenderer, components3d::MaterialColors>())
+        if (sys.get<WeaponModel>(entity))
+            colors = weapon_colors(level->style);
+        else if (mesh.model == level->arms)
+            colors = body_colors(level->style);
     auto const arm = [&](ecs::entity by, ecs::Transform&& in_hand, components3d::MeshRenderer&& mesh) {
         for (auto [other, weapon] : sys.query<HeldWeapon>())
             if (weapon.by == by)

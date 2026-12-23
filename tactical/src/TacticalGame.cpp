@@ -17,6 +17,7 @@
 #include "ui/Components.hpp"
 #include "ui/Values.hpp"
 #include <cmath>
+#include <fstream>
 #include <string>
 
 // The beginning of a tactical FPS, solo: a building made from a seed, robots
@@ -48,6 +49,9 @@ void add_weapon(ecs::registry& reg, tactical::Level const& level, ecs::entity vi
     auto& mesh = reg.emplace_component<components3d::MeshRenderer>(arms, tactical::rifle_mesh(level));
     mesh.model = level.arms;
     reg.emplace_component<components3d::NotOccluding>(arms);
+    // AppearanceSystem's to fill.
+    reg.emplace_component<components3d::MaterialColors>(weapon);
+    reg.emplace_component<components3d::MaterialColors>(arms);
 }
 
 
@@ -177,6 +181,20 @@ void TacticalGame::on_init(ecs::registry& reg)
             level.with_enemies = values->text("robots") == "oui";
         if (values->has("hitboxes"))
             level.show_hitboxes = values->text("hitboxes") == "oui";
+        // Kept in a file from one launch to the next.
+        constexpr std::string_view kProfile = "--profile=";
+        level.style_file = "./games/tactical/player.cfg";
+        for (std::string const& argument : arguments)
+            if (argument.starts_with(kProfile))
+                level.style_file = argument.substr(kProfile.size());
+        if (values->has("style")) {
+            level.style = tactical::style_from(values->text("style"));
+        } else if (!level.headless) {
+            std::string line;
+            std::ifstream file(level.style_file);
+            std::getline(file, line);
+            level.style = tactical::style_from(line);
+        }
         // A building asked for by its number is played at once.
         bool const asked = std::ranges::any_of(arguments, [](std::string const& argument) { return argument.starts_with("--seed="); });
         if (!level.headless && level.mode == net::Mode::Offline && (!asked || !values->text("to_menu").empty()))

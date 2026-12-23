@@ -35,6 +35,22 @@ inline constexpr float kStartYaw = -std::numbers::pi_v<float> / 2.0f;
 inline constexpr std::size_t kPitchAxis = 1;
 inline constexpr float kMaxPitch = 85.0f;
 
+// How far the view turns with the mouse, for each pixel: radians, degrees.
+inline constexpr float kYawSpeed = 0.0022f;
+inline constexpr float kPitchSpeed = 0.126f;
+// Times that, down the sights.
+inline constexpr float kAimedSpeed = 0.5f;
+
+// `aim`: from 0, at the hip, to 1.
+inline std::vector<input::InputBindings::Axis> look_axes(float aim)
+{
+    float const speed = 1.0f + (kAimedSpeed - 1.0f) * aim;
+    return {
+        { input::InputBindings::MouseAxis::MotionX, kYawAxis, kYawSpeed * speed },
+        { input::InputBindings::MouseAxis::MotionY, kPitchAxis, kPitchSpeed * speed },
+    };
+}
+
 // The keys are named after where they are on a QWERTY keyboard: ZQSD.
 inline input::InputBindings bindings()
 {
@@ -59,10 +75,7 @@ inline input::InputBindings bindings()
     };
     bindings.toggles = kWalk;
     bindings.mouse_buttons = { { input::MouseButton::Left, kFire }, { input::MouseButton::Right, kAim } };
-    bindings.mouse_axes = {
-        { input::InputBindings::MouseAxis::MotionX, kYawAxis, 0.0022f },
-        { input::InputBindings::MouseAxis::MotionY, kPitchAxis, 0.126f },
-    };
+    bindings.mouse_axes = look_axes(0.0f);
     bindings.axis_ranges[kPitchAxis] = { -kMaxPitch, kMaxPitch };
     return bindings;
 }

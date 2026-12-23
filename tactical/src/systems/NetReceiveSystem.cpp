@@ -65,6 +65,13 @@ void NetReceiveSystem::serve(Accessor& sys, ecs::Command& command, Level& level)
                         }
             continue;
         }
+        if (message.data.size() == 4 && message.data[0] == wire::kStyle) {
+            Style const style{ message.data[1], message.data[2], message.data[3] };
+            for (auto [entity, owner, soldier] : sys.query<net::Owner, Soldier>())
+                if (owner.client == message.client && owner.client != 0 && exists(style))
+                    soldier.state.style = style;
+            continue;
+        }
         // Only once it is over: one doesn't end it for the others.
         if (message.data.size() != 2 || message.data[0] != wire::kBuild || !(level.won() || level.lost))
             continue;

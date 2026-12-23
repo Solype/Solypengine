@@ -39,6 +39,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <set>
 #include <string>
@@ -100,6 +102,7 @@ struct Game {
         reg.register_component<input::PlayerInput>();
         reg.register_component<input::InputBindings>();
         reg.register_component<components3d::NotOccluding>();
+        reg.register_component<components3d::MaterialColors>();
         reg.register_component<components3d::CuboidChunk>();
         reg.register_component<components3d::Pose>();
         reg.register_component<components3d::AnimationLayers>();
@@ -347,6 +350,15 @@ void test_keys(Game& g)
         CHECK(std::abs(speed(kForward | kAim | others) - aiming) < 0.5f, "another speed aiming with %u", others);
     CHECK(std::abs(speed(kForward | kAim, 6) - aiming) < 0.5f && std::abs(speed(kLeft | kAim) - aiming) < 0.5f, "its speed changes as it aims");
     CHECK(speed(kForward | kSprint | kCrouch) < slow, "it sprints crouched");
+
+    // Down the sights, the mouse turns the view slower; as before once back.
+    auto const turning = [&g] { return g.player<input::InputBindings>().mouse_axes[0].scale; };
+    g.input().buttons = kAim;
+    g.frame(20);
+    CHECK(std::abs(turning() - kYawSpeed * kAimedSpeed) < 1e-6f, "aiming, the mouse turns %f", static_cast<double>(turning()));
+    g.input().buttons = 0;
+    g.frame(20);
+    CHECK(std::abs(turning() - kYawSpeed) < 1e-6f, "at the hip, the mouse turns %f", static_cast<double>(turning()));
 
     // The keys, through the engine: AZERTY's A is Q here.
     ecs::registry reg;
@@ -1304,6 +1316,9 @@ int serve(Libraries const& libraries, std::string const& port)
     return g_failures;
 }
 
+// By the one who is there from the start.
+constexpr Style kWorn{ 3, 2, 4 };
+
 int join_late(Libraries const& libraries, std::string const& address)
 {
     std::this_thread::sleep_for(std::chrono::milliseconds(5500));
@@ -1312,6 +1327,8 @@ int join_late(Libraries const& libraries, std::string const& address)
     CHECK(g.level().round == 1, "round %u", g.level().round);
     CHECK(standing(g.level().building) < standing(Building(7)), "it doesn't know what broke");
     CHECK(g.count<Soldier>() == 2, "%zu players", g.count<Soldier>());
+    auto& soldiers = g.reg.get_components<Soldier>();
+    CHECK(std::ranges::any_of(soldiers.used_indices(), [&](std::size_t id) { return soldiers[id]->state.style == kWorn; }), "the other one isn't dressed as it chose");
     leave(g);
     return g_failures;
 }
@@ -1335,6 +1352,7 @@ void test_net(Libraries const& libraries)
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
         Game g(libraries.game, libraries.systems, libraries.plugins, { address, "--net-latency=40", "--net-jitter=8", "--net-loss=5" });
         CHECK(g.level().round == 0 && g.count<Target>() == 0, "it plays alone");
+        g.level().style = kWorn;
         play(g, 1.5, [](int) {});
         CHECK(g.level().round == 1 && g.level().seed == 7, "round %u, seed %u", g.level().round, g.level().seed);
         CHECK(g.level().targets >= 5 && g.count<Target>() == static_cast<std::size_t>(g.level().targets), "%zu robots of %d", g.count<Target>(), g.level().targets);
@@ -1585,7 +1603,9 @@ void test_rewind(Libraries const& libraries)
 void test_menu(Libraries const& libraries)
 {
     using tactical::Screen;
-    Game g(libraries.game, libraries.systems, libraries.plugins, {});
+    // Not the player's own.
+    std::string const profile = (std::filesystem::temp_directory_path() / ("tactical_style_" + std::to_string(getpid()))).string();
+    Game g(libraries.game, libraries.systems, libraries.plugins, { "--profile=" + profile });
     auto& values = g.resource<ui::Values>();
     auto const click = [&](char const *action) {
         g.resource<ui::Clicks>().add({ action, g.level().player });
@@ -1605,6 +1625,37 @@ void test_menu(Libraries const& libraries)
     CHECK(g.state->library_requests.empty(), "connects to nothing");
     g.tap(KeyCode::Escape);
     CHECK(g.level().screen == Screen::Main, "no way back");
+
+    // Its look: shown in front of it, on its own hands, and kept.
+    click("style");
+    CHECK(g.level().screen == Screen::Style && g.count<SoldierBody>() == 1, "%zu bodies to look at", g.count<SoldierBody>());
+    click("outfit");
+    click("outfit");
+    click("skin");
+    click("weapon");
+    Style const picked{ 2, 1, 1 };
+    CHECK(g.level().style == picked && values.text("outfit") == style::kOutfits[2].name, "picked %s", to_text(g.level().style).c_str());
+    auto const wears = [&](renderer::Color const& color) {
+        int count = 0;
+        auto& all = g.reg.get_components<components3d::MaterialColors>();
+        for (std::size_t const id : all.used_indices())
+            count += !all[id]->colors.empty() && all[id]->colors[0].r() == color.r() && all[id]->colors[0].b() == color.b();
+        return count;
+    };
+    g.frame(3);
+    CHECK(wears(style::kOutfits[2].main) == 2 && wears(style::kWeapons[1].main) == 2, "%d in that outfit, %d such weapons",
+        wears(style::kOutfits[2].main), wears(style::kWeapons[1].main));
+    std::string kept;
+    std::getline(std::ifstream(profile) >> std::ws, kept);
+    std::filesystem::remove(profile);
+    CHECK(style_from(kept) == picked && style_from("9 0 0") == Style{} && style_from("a") == Style{} && style_from("") == Style{}, "kept '%s'", kept.c_str());
+    for (std::size_t i = 2; i < style::kOutfits.size(); ++i)
+        click("outfit");
+    CHECK(g.level().style.outfit == 0, "the last outfit isn't followed by the first");
+    std::filesystem::remove(profile);
+    click("back");
+    g.frame(3);
+    CHECK(g.level().screen == Screen::Main && g.count<SoldierBody>() == 0 && g.count<HeldWeapon>() == g.count<Target>(), "its picture stays");
 
     // Without robots, and the click on the button isn't a shot.
     click("robots");

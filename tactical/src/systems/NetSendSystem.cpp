@@ -57,6 +57,9 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
             auto network = sys.resource<net::Network>();
             if (level.round != 0 && network.is_valid())
                 network->send(net::Channel::Unreliable, write_moved(moves));
+            auto& soldier = sys.get<Soldier>(level.player);
+            if (level.round != 0 && network.is_valid() && soldier && soldier->state.style != level.style && tick % 30 == 0)
+                network->send(net::Channel::Reliable, net::Bytes{ wire::kStyle, level.style.outfit, level.style.skin, level.style.weapon });
         }
         return;
     }
@@ -69,6 +72,8 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         if (entity != level.player)
             believe(level, soldier, static_cast<std::uint32_t>(input.tick), transform);
         SoldierState& state = soldier.state;
+        if (entity == level.player)
+            state.style = level.style;
         float const speed = glm::length(glm::vec2(body.linear_velocity));
         state.round = level.round;
         state.input_tick = static_cast<std::uint32_t>(input.tick);

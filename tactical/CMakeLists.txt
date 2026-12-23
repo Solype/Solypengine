@@ -62,6 +62,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
         src/Building.cpp
         src/Plan.cpp
         src/Decor.cpp
+        src/Style.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Mesh3D.cpp

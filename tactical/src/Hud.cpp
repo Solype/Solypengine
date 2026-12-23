@@ -290,6 +290,7 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
     button(main, "play", "Jouer seul");
     button(main, "host", "Héberger une partie");
     button(main, "join", "Rejoindre une partie");
+    button(main, "style", "Personnaliser");
     button(main, "robots", "Robots : {robots}");
     button(main, "hitboxes", "Hitbox visibles : {hitboxes}");
     button(main, "quit", "Quitter");
@@ -312,6 +313,19 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
     }
     button(join, "connect", "Se connecter");
     button(join, "back", "Retour");
+
+    // On the left: the player stands on the right (AppearanceSystem).
+    ecs::entity const all = hud.box(nullptr, {});
+    auto& style_box = reg.get_components<ui::Box>()[all].value();
+    style_box.width = style_box.height = Size::Percent;
+    style_box.layer = 100;
+    hud.tag(all, shown_when("menu_style"));
+    hud.text(&all, { { 0.25f, 0.09f }, kTop }, 46.0f, Color::White, "PERSONNALISER", kCenter);
+    ecs::entity const look = hud.stack(&all, { { 0.25f, 0.5f }, kMiddle }, ui::Stack::Direction::Column, ui::Stack::Align::Center, 8.0f);
+    button(look, "outfit", "Tenue : {outfit}");
+    button(look, "skin", "Peau : {skin}");
+    button(look, "weapon", "Arme : {weapon_color}");
+    button(look, "back", "Retour");
 
     ecs::entity const pause = screen("menu_pause", "PAUSE", true);
     line(pause, "Adresse à donner aux autres : {lan}", "lan");
