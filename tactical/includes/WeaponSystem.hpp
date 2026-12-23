@@ -29,6 +29,8 @@ private:
         tactical::Soldier *soldier = nullptr;
         ecs::entity self{ 0, 0 };
         bool here = false; // played on this machine
+        // The tick its player saw as it shot (Moved::seen). 0: now.
+        double seen = 0.0;
     };
     // One player, for a tick.
     static void use(Context& context, tactical::Weapon& weapon, input::PlayerInput& input, float dt);

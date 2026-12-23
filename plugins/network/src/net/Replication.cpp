@@ -528,6 +528,14 @@ bool Replication::apply(ecs::registry& reg, ClientId me)
     return true;
 }
 
+double Replication::presented_tick() const
+{
+    if (!_has_applied)
+        return 0.0;
+    double const applied = _applied_tick;
+    return _playing ? std::clamp(_play_tick, applied, std::max(applied, double(_received_tick))) : applied;
+}
+
 bool Replication::present(ecs::registry& reg, ClientId me, double now, double tick_seconds, double delay)
 {
     if (_received.empty() || !(tick_seconds > 0.0))

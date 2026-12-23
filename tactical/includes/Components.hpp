@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Building.hpp"
 #include "ecs/Declare.hpp"
 #include "ecs/Entity.hpp"
 #include <cstdint>
@@ -17,11 +18,21 @@ inline constexpr std::uint32_t kShot = 1u << 2;   // stops bullets (walls aside:
 inline constexpr std::uint32_t kHitbox = 1u << 3; // a part of somebody, for bullets
 }
 
+// A lamp, lit only for who is on its storey: light goes through floors.
+COMPONENT(Lamp) {
+    // The block it hangs from: they fall together.
+    glm::ivec3 held{ 0 };
+    float floor = 0.0f;
+    float intensity = 0.0f;
+    float range = 0.0f;
+};
+
 // Goes away with the building, see build_level.
 COMPONENT(LevelPiece) {
 };
 
-// A line of the hitboxes shown (HitboxSystem): drawn for one tick.
+// All the lines of the players' hitboxes shown, in its CuboidChunk
+// (HitboxSystem).
 COMPONENT(HitboxWire) {
 };
 
@@ -30,9 +41,16 @@ COMPONENT(Lifetime) {
     FIELD(float, left, 1.0f)
 };
 
+// Of a bullet, on a block of the building (none: z < 0): goes with it.
+COMPONENT(Mark) {
+    glm::ivec3 block{ 0, 0, -1 };
+};
+
 COMPONENT(Weapon) {
     static constexpr int kMagazine = 30;
     static constexpr float kReloadTime = 1.8f;
+    // shortcut: the only weapon's; each its own once there are several.
+    static constexpr Punch kPunch{};
 
     FIELD(int, ammo, kMagazine)
     FIELD(int, charges, 4)
@@ -129,6 +147,14 @@ struct Moved {
     std::uint32_t round = 0;
     std::uint32_t tick = 0;
     glm::vec3 position{ 0.0f };
+    // The server's tick on its screen then: where it saw the others.
+    double seen = 0.0;
+};
+// A player as sent at one of the server's ticks.
+struct Past {
+    std::uint32_t tick = 0;
+    glm::vec3 position{ 0.0f };
+    Stance stance;
 };
 
 COMPONENT(Soldier) {
@@ -147,6 +173,11 @@ COMPONENT(Soldier) {
     SoldierState state;
     // Server: where its player says it was, after each of its last inputs.
     std::deque<Moved> moves;
+    // Server: its last ticks, oldest first, to judge a shot on what the one who
+    // shoots saw. A quarter of a second: past it, the slow link is the
+    // shooter's to bear, not the target's.
+    static constexpr std::size_t kPast = 16;
+    std::deque<Past> past;
 
     void tell(Notice what) { notice = what; ++notices; }
 };
@@ -227,8 +258,14 @@ COMPONENT(Target) {
     READ_ONLY_FIELD(bool, hunts, false)
     // The way it follows (Building::path), where that leads, and the seconds
     // left to get there.
-    std::vector<glm::vec2> path;
-    glm::vec2 goal{ 0.0f };
+    // Through a trapdoor, in units a second: 0 when it stands.
+    float falling = 0.0f;
+    std::vector<glm::vec3> path;
+    // The nearest it came to the next point of it, and for how long no nearer.
+    float nearest = 0.0f;
+    float held_up = 0.0f;
+    std::size_t points = 0;
+    glm::vec3 goal{ 0.0f };
     float trip = 0.0f;
     // Seconds before it goes somewhere.
     float rest = 2.0f;

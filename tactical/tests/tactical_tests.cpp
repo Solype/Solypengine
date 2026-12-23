@@ -4,6 +4,7 @@
 //   tactical_tests <test, or "all"> <game library> <directory of its systems, or ""> <plugin library>...
 #include "Controls.hpp"
 #include "Level.hpp"
+#include "Net.hpp"
 #include "SoldierShape.hpp"
 #include "animation/Model.hpp"
 #include "audio/SoundQueue.hpp"
@@ -99,6 +100,7 @@ struct Game {
         reg.register_component<input::PlayerInput>();
         reg.register_component<input::InputBindings>();
         reg.register_component<components3d::NotOccluding>();
+        reg.register_component<components3d::CuboidChunk>();
         reg.register_component<components3d::Pose>();
         reg.register_component<components3d::AnimationLayers>();
         reg.register_component<components3d::BoneRotations>();
@@ -116,7 +118,6 @@ struct Game {
         reg.emplace_resource<audio::SoundQueue>();
         state = &reg.emplace_resource<ecs::EngineState>();
         state->arguments = std::move(arguments);
-        state->arguments.push_back("--enemies");
         state->headless = headless;
         reg.register_event<input::KeyEvent>(ecs::EventScope::Frame);
         reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
@@ -292,8 +293,9 @@ void test_start(Game& g)
     CHECK(std::abs(g.player<ecs::Transform>().get_local_position().z) < 2.0f, "the player isn't on the ground");
     // The hitboxes are where the body is: the head over the legs.
     for (ecs::entity const target : g.targets()) {
-        float const head = g.middle(g.hitbox_of(target, BodyPart::Head)).z;
-        float const leg = g.middle(g.hitbox_of(target, BodyPart::Leg)).z;
+        float const feet = g.reg.get_components<ecs::Transform>()[target]->get_local_position().z;
+        float const head = g.middle(g.hitbox_of(target, BodyPart::Head)).z - feet;
+        float const leg = g.middle(g.hitbox_of(target, BodyPart::Leg)).z - feet;
         CHECK(head > 145.0f && head < 180.0f && leg < 90.0f, "head at %.0f, leg at %.0f", static_cast<double>(head), static_cast<double>(leg));
     }
 
@@ -498,14 +500,25 @@ void test_friends(Game& g)
     state.pitch = state.crouch = state.lean = 0.0f;
     stance = stance_of(state);
     auto const joints = joints_of(stance, glm::vec3(0.0f));
-    // Its hitbox shows as wires, until F3.
+    // Its hitbox shows as wires, from F3 to F3.
+    g.tap(KeyCode::F3);
     state.round = g.level().round;
     g.frame(2);
-    std::size_t const wires = g.count<HitboxWire>();
+    std::size_t wires = 0;
+    for (std::size_t const id : g.reg.get_components<HitboxWire>().used_indices())
+        wires += g.reg.get_components<components3d::CuboidChunk>()[id]->boxes().size();
+    CHECK(g.count<HitboxWire>() == 1, "%zu entities for them", g.count<HitboxWire>());
+    // The robots' follow their bones.
+    auto const on_robots = [&g] {
+        std::size_t count = 0;
+        for (std::size_t const id : g.reg.get_components<Hitbox>().used_indices())
+            count += g.reg.get_components<components3d::CuboidChunk>().contains(id) && g.reg.get_components<components3d::CuboidChunk>()[id]->boxes().size() == 12;
+        return count;
+    };
+    CHECK(on_robots() == g.count<Hitbox>() && on_robots() > 0, "%zu of %zu hitboxes shown", on_robots(), g.count<Hitbox>());
     g.tap(KeyCode::F3);
     g.frame(2);
-    CHECK(wires > 50 && g.count<HitboxWire>() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
-    g.tap(KeyCode::F3);
+    CHECK(wires > 50 && g.count<HitboxWire>() == 0 && on_robots() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
     CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
     CHECK(shoot((joints[joint::UpperLegL] + joints[joint::LowerLegL]) * 0.5f) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
@@ -569,7 +582,7 @@ void test_walls(Game& g)
 {
     auto const soft = find_wall(g, Material::Soft);
     auto const hard = find_wall(g, Material::Hard);
-    CHECK(soft && hard, "no such walls");
+    CHECK(soft && hard, "no such walls, %d %d", soft.has_value(), hard.has_value());
     if (!soft || !hard)
         return;
     auto const stand = [&g](View const& view) {
@@ -580,8 +593,16 @@ void test_walls(Game& g)
 
     stand(*soft);
     g.hold(controls::kFire | controls::kAim, 1);
-    CHECK(g.level().building.at(soft->hit.block) == Material::None, "the block is still there");
+    CHECK(g.level().building.at(soft->hit.block) == Material::Soft && g.count<Mark>() >= 2, "one bullet breaks it, or leaves no mark: %zu", g.count<Mark>());
     CHECK(g.player<Weapon>().ammo == Weapon::kMagazine - 1 && g.input().axes[controls::kPitchAxis] < 0.0f, "no recoil");
+    for (int i = 1; i < kWallStrength; ++i) {
+        stand(*soft);
+        g.hold(controls::kFire | controls::kAim, 1);
+    }
+    g.frame(2);
+    CHECK(g.level().building.at(soft->hit.block) == Material::None, "the block is still there");
+    for (std::size_t const id : g.reg.get_components<Mark>().used_indices())
+        CHECK(g.reg.get_components<Mark>()[id]->block != soft->hit.block, "a mark in the air");
     CHECK(g.count<Lifetime>() > 0, "no debris");
 
     stand(*hard);
@@ -609,6 +630,18 @@ void test_walls(Game& g)
         g.look_at(glm::vec3(soft->wall.x, soft->wall.y, kEyeHeight));
     };
     auto const open_at = [&](int z) { return building.at(middle + glm::ivec3{ 0, 0, z }) == Material::None; };
+
+    // Reinforced: not under bullets nor blows, only a charge.
+    fill();
+    for (int i = -2; i <= 2; ++i)
+        for (int z = 0; z < kDoorHeight; ++z)
+            building.set(middle + along * i + glm::ivec3{ 0, 0, z }, Material::Reinforced);
+    stand(*soft);
+    g.hold(controls::kFire | controls::kAim, 90);
+    g.hold(controls::kMelee, 1);
+    CHECK(building.at(soft->hit.block) == Material::Reinforced, "bullets or a blow break what is reinforced");
+    blow(200.0f);
+    CHECK(open_at(kWindowFrom) && open_at(kDoorHeight - 1), "a charge doesn't");
 
     // High, a window: one doesn't walk through, one climbs.
     fill();
@@ -652,11 +685,13 @@ void test_walls(Game& g)
     std::size_t boxes = 0;
     for (auto const& chunk : g.level().chunks)
         for (ecs::entity const& entity : chunk) {
-            CHECK(g.reg.is_entity_valid(entity) && g.reg.get_components<physics::Collider3D>().contains(entity), "a box is gone");
-            ++boxes;
+            // Solid, or the details of the chunk.
+            bool const solid = g.reg.get_components<physics::Collider3D>().contains(entity);
+            CHECK(g.reg.is_entity_valid(entity) && (solid || g.reg.get_components<components3d::CuboidChunk>().contains(entity)), "a box is gone");
+            boxes += solid;
         }
     std::size_t wanted = 0;
-    for (int chunk = 0; chunk < Building::kChunksX * Building::kChunksY; ++chunk)
+    for (int chunk = 0; chunk < Building::kChunks; ++chunk)
         wanted += g.level().building.boxes(chunk).size();
     CHECK(boxes == wanted, "%zu boxes, not %zu", boxes, wanted);
     g.frame(300);
@@ -955,7 +990,8 @@ void test_moves(Game& g)
                 glm::vec2 const now = place(targets[k]);
                 fastest = std::max(fastest, glm::distance(now, last[k]) * 60.0f);
                 went[k] = std::max(went[k], glm::distance(now, start[k]));
-                walled += !building.empty({ now - 20.0f, 5.0f }, { now + 20.0f, 180.0f });
+                glm::vec3 const feet = g.reg.get_components<ecs::Transform>()[targets[k]]->get_local_position();
+                walled += !building.stairs_under(feet) && !building.empty(feet + glm::vec3(-20.0f, -20.0f, 5.0f), feet + glm::vec3(20.0f, 20.0f, 180.0f));
                 last[k] = now;
             }
         }
@@ -975,12 +1011,15 @@ void test_moves(Game& g)
     while (caller < targets.size() && g.target(targets[caller]).stays)
         ++caller;
     glm::vec2 noise = last[caller];
+    float closest = 1e6f;
     for (Building::Place const& there : building.targets())
-        if (float const away = glm::distance(glm::vec2(on_floor(there.block)), last[caller]); away > 700.0f && away < 1400.0f)
+        if (float const away = glm::distance(glm::vec2(on_floor(there.block)), last[caller]); there.storey == 0 && away > 700.0f && away < closest) {
+            closest = away;
             noise = glm::vec2(on_floor(there.block));
+        }
     CHECK(noise != last[caller], "no other room");
     fastest = 0.0f;
-    g.level().noises.push_back({ glm::vec3(noise, 100.0f), 1500.0f });
+    g.level().noises.push_back({ glm::vec3(noise, 100.0f), std::max(1500.0f, closest + 400.0f) });
     float nearest = 1e6f;
     int hunting = 0;
     for (int i = 0; i < 25 && nearest > 100.0f; ++i) {
@@ -996,7 +1035,8 @@ void test_moves(Game& g)
     CHECK(hunting >= 1 && hunting <= 3 && nearest < 150.0f, "%d came, to %.0f", hunting, static_cast<double>(nearest));
     CHECK(fastest > 250.0f && fastest < 420.0f, "at %.0f", static_cast<double>(fastest));
     CHECK(walled == 0, "%d times in a wall", walled);
-    for (int i = 0; i < 15 && std::ranges::any_of(targets, [&g](ecs::entity robot) { return g.target(robot).alarm > 0.0f || g.target(robot).hunts; }); ++i)
+    // Those of another storey have a long way.
+    for (int i = 0; i < 45 && std::ranges::any_of(targets, [&g](ecs::entity robot) { return g.target(robot).alarm > 0.0f || g.target(robot).hunts; }); ++i)
         follow(60);
     for (ecs::entity const robot : targets)
         CHECK(!g.target(robot).hunts && g.target(robot).alarm == 0.0f, "it still looks for somebody");
@@ -1006,6 +1046,210 @@ void test_moves(Game& g)
     glm::vec2 const hurt = place(targets[caller]);
     follow(60 * 5);
     CHECK(place(targets[caller]) == hurt, "it walks");
+}
+
+// Up to the last storey and back, by the stairs; a robot too.
+void test_stairs(Game& g)
+{
+    Building const& building = g.level().building;
+    CHECK(building.storeys() >= 2 && !building.stairs().empty(), "no stairs");
+    auto const body = [&g]() -> ecs::Transform& { return g.player<ecs::Transform>(); };
+    for (Building::Stairs const& stairs : building.stairs()) {
+        int const across = 1 - stairs.along;
+        // `away` from the foot of the stairs, over the flight up or the other.
+        auto const point = [&](float away, bool up, float z) {
+            glm::vec3 at = block_corner({ stairs.low, 0 });
+            at[stairs.along] += stairs.way > 0 ? away : static_cast<float>(stairs.high[stairs.along] - stairs.low[stairs.along]) * kBlock - away;
+            at[across] += up ? 87.5f : 287.5f;
+            at.z = z;
+            return at;
+        };
+        float steepest = 0.0f;
+        float off = 0.0f;
+        auto const walk_to = [&](glm::vec3 to, std::uint32_t buttons) {
+            for (int i = 0; i < 400 && glm::distance(glm::vec2(body().get_local_position()), glm::vec2(to)) > 12.0f; ++i) {
+                glm::vec3 const was = body().get_local_position();
+                g.look_at(glm::vec3(glm::vec2(to), g.eye().z));
+                g.input().buttons = controls::kForward | buttons;
+                g.frame();
+                glm::vec3 const now = body().get_local_position();
+                steepest = std::max(steepest, std::abs(now.z - was.z));
+                if (auto const height = building.stairs_under(now))
+                    off = std::max(off, std::abs(*height - now.z));
+            }
+            g.input().buttons = 0;
+        };
+        for (std::uint32_t const buttons : { 0u, static_cast<std::uint32_t>(controls::kSprint) }) {
+            body().teleport(point(-60.0f, true, 0.0f));
+            g.player<physics::RigidBody3D>().linear_velocity = {};
+            g.frame(5);
+            for (int storey = 0; storey + 1 < building.storeys(); ++storey) {
+                float const base = static_cast<float>(storey) * kStoreyHeight;
+                walk_to(point(425.0f, true, 0.0f), buttons);
+                CHECK(std::abs(body().get_local_position().z - base - 175.0f) < 8.0f, "the landing at %.0f", static_cast<double>(body().get_local_position().z));
+                walk_to(point(425.0f, false, 0.0f), buttons);
+                walk_to(point(-60.0f, false, 0.0f), buttons);
+                g.frame(20);
+                CHECK(std::abs(body().get_local_position().z - base - kStoreyHeight) < 3.0f, "storey %d at %.0f", storey + 1, static_cast<double>(body().get_local_position().z));
+                walk_to(point(-60.0f, true, 0.0f), buttons);
+            }
+            for (int storey = building.storeys() - 1; storey > 0; --storey) {
+                walk_to(point(-60.0f, false, 0.0f), buttons);
+                walk_to(point(425.0f, false, 0.0f), buttons);
+                walk_to(point(425.0f, true, 0.0f), buttons);
+                walk_to(point(-60.0f, true, 0.0f), buttons);
+            }
+            g.frame(20);
+            CHECK(std::abs(body().get_local_position().z) < 3.0f, "back down at %.0f", static_cast<double>(body().get_local_position().z));
+        }
+        CHECK(steepest < 9.0f && off < 12.0f, "a step of %.1f, %.1f off the stairs", static_cast<double>(steepest), static_cast<double>(off));
+
+        // Still, one stays there; jumping, one comes back.
+        body().teleport(point(175.0f, true, 90.0f));
+        g.player<physics::RigidBody3D>().linear_velocity = {};
+        g.frame(30);
+        glm::vec3 const stood = body().get_local_position();
+        g.frame(120);
+        CHECK(glm::distance(stood, body().get_local_position()) < 1.0f, "it slides by %.1f", static_cast<double>(glm::distance(stood, body().get_local_position())));
+        g.hold(controls::kJump, 1);
+        g.frame(8);
+        CHECK(body().get_local_position().z > stood.z + 20.0f, "no jump");
+        g.frame(60);
+        CHECK(glm::distance(stood, body().get_local_position()) < 3.0f, "it falls to %.0f", static_cast<double>(body().get_local_position().z));
+    }
+
+    // Something heard above: one comes up for it.
+    glm::vec3 const above = on_floor(building.targets().back().block, building.targets().back().storey);
+    body().teleport({ 0.0f, 5000.0f, 0.0f });
+    auto const robots = g.targets();
+    ecs::entity const robot = robots.front();
+    for (ecs::entity const other : robots)
+        g.target(other).down = other != robot;
+    g.target(robot).stays = false;
+    g.target(robot).alarm = 6.0f;
+    g.target(robot).watched = above;
+    glm::vec3 at{ 0.0f };
+    float step = 0.0f;
+    for (int i = 0; i < 60 * 60 && glm::distance(at, above) > 120.0f; ++i) {
+        glm::vec3 const was = g.reg.get_components<ecs::Transform>()[robot]->get_local_position();
+        g.frame();
+        at = g.reg.get_components<ecs::Transform>()[robot]->get_local_position();
+        step = std::max(step, std::abs(at.z - was.z));
+    }
+    CHECK(above.z > 300.0f && glm::distance(at, above) <= 120.0f && step < 15.0f, "it goes to %.0f %.0f %.0f, by steps of %.1f", static_cast<double>(at.x), static_cast<double>(at.y),
+        static_cast<double>(at.z), static_cast<double>(step));
+}
+
+// Boards one shoots and sees through, a trapdoor one falls through.
+void test_floors(Game& g)
+{
+    Building& building = g.level().building;
+    glm::vec3 const up{ 0.0f, 0.0f, 1.0f };
+    CHECK(!building.trapdoors().empty(), "no trapdoor");
+    if (building.trapdoors().empty())
+        return;
+    glm::ivec3 const trapdoor = building.trapdoors().front();
+    glm::ivec3 const middle = trapdoor + glm::ivec3{ kTrapdoor / 2, kTrapdoor / 2, 0 };
+    int const z = trapdoor.z * kStorey - 1;
+    glm::vec3 const over = on_floor(glm::ivec2(middle), trapdoor.z);
+    auto const feet = [&g] { return g.player<ecs::Transform>().get_local_position(); };
+    auto const stand = [&](glm::vec3 at) {
+        g.player<ecs::Transform>().teleport(at);
+        g.player<physics::RigidBody3D>().linear_velocity = {};
+        g.player<Weapon>() = Weapon{ .aim = 1.0f };
+        g.frame(20);
+    };
+    auto const robots = g.targets();
+    for (ecs::entity const robot : robots)
+        g.target(robot).down = true;
+
+    // Boards away from it, with room to walk around.
+    auto const wide = [&](glm::ivec3 spot) {
+        for (int away = -4; away <= 4; ++away)
+            if (!building.walkable(spot + glm::ivec3{ away, 0, 0 }) || !building.walkable(spot + glm::ivec3{ 0, away, 0 }))
+                return false;
+        return true;
+    };
+    std::optional<glm::ivec3> board;
+    for (int y = 0; y < kBlocks.y && !board; ++y)
+        for (int x = 0; x < kBlocks.x && !board; ++x)
+            if (glm::ivec3 const spot{ x, y, trapdoor.z }; building.at({ x, y, z }) == Material::Floor && wide(spot) && building.walkable(spot - glm::ivec3{ 0, 0, 1 })
+                && std::max(std::abs(x - middle.x), std::abs(y - middle.y)) > 7)
+                board = glm::ivec3{ x, y, z };
+    CHECK(board.has_value(), "no boards");
+    if (board) {
+        glm::vec3 const there = on_floor(glm::ivec2(*board), trapdoor.z);
+        // Four bullets straight down, a robot under: the next ones reach it.
+        ecs::entity const robot = robots.front();
+        g.target(robot).down = false;
+        g.target(robot).stays = true;
+        g.reg.get_components<ecs::Transform>()[robot]->teleport(there - glm::vec3(0.0f, 0.0f, kStoreyHeight));
+        stand(there);
+        float const health = g.target(robot).health;
+        for (int i = 0; i < 8; ++i) {
+            g.look_at(block_center(*board));
+            g.hold(controls::kFire | controls::kAim, 1);
+            g.frame(8);
+        }
+        CHECK(building.at(*board) == Material::None, "the board holds");
+        CHECK(g.target(robot).down || g.target(robot).health < health, "nothing goes through");
+        CHECK(std::abs(feet().z - there.z) < 16.0f, "it fell to %.0f", static_cast<double>(feet().z));
+
+        // A charge there: one still walks on the beams.
+        g.target(robot).down = true;
+        stand(there);
+        g.look_at(block_center(*board) + glm::vec3(kBlock * 1.0f, 0.0f, 0.0f));
+        g.hold(controls::kCharge, 1);
+        CHECK(g.count<Charge>() == 1, "no charge on a floor");
+        int const gone = static_cast<int>(building.breach(*board, up).size());
+        g.frame(100);
+        CHECK(gone > 0 && g.count<Charge>() == 0, "it didn't blow");
+        CHECK(std::abs(feet().z - there.z) < 16.0f, "through the beams to %.0f", static_cast<double>(feet().z));
+        float lowest = 0.0f;
+        for (float const yaw : { 0.0f, 1.57f, 3.14f, 4.71f }) {
+            stand(there + up);
+            glm::vec3 const from = feet();
+            g.input().axes[controls::kYawAxis] = yaw;
+            g.input().buttons = controls::kForward;
+            for (int i = 0; i < 25; ++i) {
+                g.frame();
+                lowest = std::min(lowest, feet().z - there.z);
+            }
+            g.input().buttons = 0;
+            CHECK(glm::distance(glm::vec2(from), glm::vec2(feet())) > 60.0f, "stuck between the beams, %.0f to %.2f, from %.0f %.0f", static_cast<double>(glm::distance(from, feet())), static_cast<double>(yaw), static_cast<double>(from.x), static_cast<double>(from.y));
+        }
+        CHECK(lowest > -16.0f, "it falls by %.0f", static_cast<double>(-lowest));
+    }
+
+    // The trapdoor, with a robot on it and the player.
+    ecs::entity const robot = robots.back();
+    g.target(robot).down = false;
+    g.target(robot).stays = true;
+    g.reg.get_components<ecs::Transform>()[robot]->teleport(over + glm::vec3(30.0f, 30.0f, 0.0f));
+    stand(over - glm::vec3(20.0f, 20.0f, 0.0f));
+    g.target(robot).cooldown = 1e6f;
+    CHECK(std::abs(feet().z - over.z) < 3.0f, "not on it: %.0f", static_cast<double>(feet().z));
+    g.look_at(over - glm::vec3(20.0f, 20.0f, 0.0f) + glm::vec3(5.0f, 0.0f, 0.0f));
+    g.hold(controls::kCharge, 1);
+    CHECK(g.count<Charge>() == 1, "no charge on a trapdoor");
+    g.frame(100);
+    CHECK(building.at({ glm::ivec2(middle), z }) == Material::None, "still there");
+    g.frame(80);
+    CHECK(std::abs(feet().z - over.z + kStoreyHeight) < 3.0f, "it stays at %.0f", static_cast<double>(feet().z));
+    float const robot_at = g.reg.get_components<ecs::Transform>()[robot]->get_local_position().z;
+    CHECK(std::abs(robot_at - over.z + kStoreyHeight) < 1.0f, "the robot stays at %.0f", static_cast<double>(robot_at));
+
+    // From under, with a charge on the ceiling.
+    if (building.trapdoors().size() > 1) {
+        glm::ivec3 const other = building.trapdoors().back();
+        glm::vec3 const under = on_floor(glm::ivec2(other) + kTrapdoor / 2, other.z - 1);
+        stand(under);
+        g.look_at(under + glm::vec3(5.0f, 0.0f, kStoreyHeight));
+        g.hold(controls::kCharge, 1);
+        CHECK(g.count<Charge>() == 1, "no charge under a trapdoor");
+        g.frame(100);
+        CHECK(building.at({ glm::ivec2(other), other.z * kStorey - 1 }) == Material::None, "still there from under");
+    }
 }
 
 // Over a real socket and a bad network: a dedicated server, this client, and
@@ -1140,6 +1384,15 @@ void test_net(Libraries const& libraries)
             g.look_at(hit->point - hit->normal * 5.0f);
             g.input().buttons = controls::kAim;
             play(g, 0.3, [](int) {});
+            for (int i = 1; i < kWallStrength; ++i) {
+                g.look_at(hit->point - hit->normal * 5.0f);
+                g.input().buttons = controls::kAim | controls::kFire;
+                g.frame(1);
+                g.input().buttons = controls::kAim;
+                play(g, 0.2, [](int) {});
+            }
+            CHECK(g.level().building.at(hit->block) == Material::Soft && g.count<Mark>() >= 2, "too soon, or no mark: %zu", g.count<Mark>());
+            g.look_at(hit->point - hit->normal * 5.0f);
             g.input().buttons = controls::kAim | controls::kFire;
             g.frame(2);
             CHECK(g.level().building.at(hit->block) == Material::Soft, "it breaks the walls by itself");
@@ -1287,6 +1540,104 @@ void test_lag(Libraries const& libraries)
     waitpid(child, nullptr, 0);
 }
 
+// Somebody runs across, far away in time: shot where the shooter sees them,
+// they are hit, though the server has them elsewhere by then.
+void test_rewind(Libraries const& libraries)
+{
+    // Between two ticks, no further back than what is kept, now if unknown.
+    std::deque<Past> past;
+    for (std::uint32_t tick = 100; tick < 110; ++tick)
+        past.push_back({ tick, { static_cast<float>(tick), 0.0f, 0.0f }, {} });
+    Past const now{ 0, { 500.0f, 0.0f, 0.0f }, {} };
+    CHECK(std::abs(as_seen(past, 104.25, now).position.x - 104.25f) < 0.01f, "at %.2f", static_cast<double>(as_seen(past, 104.25, now).position.x));
+    CHECK(as_seen(past, 3.0, now).position.x == 100.0f && as_seen(past, 0.0, now).position.x == 500.0f && as_seen(past, 400.0, now).position.x == 500.0f
+            && as_seen({}, 104.0, now).position.x == 500.0f, "taken elsewhere");
+
+    std::string const port = std::to_string(50000 + getpid() % 10000);
+    std::fflush(stdout);
+    pid_t const child = fork();
+    if (child == 0) {
+        Game g(libraries.game, libraries.systems, libraries.plugins, { "--seed=7", "--server=" + port }, true);
+        g.disarm();
+        ecs::entity const runner = g.reg.create_entity(ecs::Transform{}, Soldier{}, Stance{}, Health{ .left = 1e6f }, Weapon{}, input::PlayerInput{},
+            physics::RigidBody3D{}, net::Replicated{});
+        play(g, 7.0, [&](int i) {
+            g.reg.get_components<ecs::Transform>()[runner]->set_local_position({ std::sin(static_cast<float>(i) * 0.025f) * 300.0f, 1000.0f, 0.0f });
+            g.reg.get_components<physics::RigidBody3D>()[runner]->linear_velocity = {};
+        });
+        _exit(0);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    Game g(libraries.game, libraries.systems, libraries.plugins, { "--connect=127.0.0.1:" + port, "--net-latency=50", "--net-jitter=5" });
+    play(g, 2.0, [](int) {});
+    int const hits = g.player<Soldier>().state.hits;
+    play(g, 2.5, [&](int) {
+        for (std::size_t const id : g.reg.get_components<Soldier>().used_indices())
+            if (g.reg.entity_from_index(id) != g.level().player)
+                g.look_at(g.reg.get_components<ecs::Transform>()[id]->get_local_position() + glm::vec3(0.0f, 0.0f, 120.0f));
+        g.input().buttons = controls::kAim | (g.player<Weapon>().aim > 0.95f ? controls::kFire : 0u);
+    });
+    g.input().buttons = 0;
+    play(g, 0.5, [](int) {});
+    int const shots = Weapon::kMagazine - g.player<Weapon>().ammo;
+    int const hit = g.player<Soldier>().state.hits - hits;
+    std::printf("rewind: %d of %d hit\n", hit, shots);
+    CHECK(shots >= 15 && hit >= shots * 8 / 10, "%d of %d hit", hit, shots);
+    waitpid(child, nullptr, 0);
+}
+
+void test_menu(Libraries const& libraries)
+{
+    using tactical::Screen;
+    Game g(libraries.game, libraries.systems, libraries.plugins, {});
+    auto& values = g.resource<ui::Values>();
+    auto const click = [&](char const *action) {
+        g.resource<ui::Clicks>().add({ action, g.level().player });
+        g.frame(3);
+    };
+    g.frame(10);
+    CHECK(g.level().screen == Screen::Main && g.level().time < 0.1f && g.level().targets > 0, "no main menu, or no robots behind it");
+
+    // The letters of an address aren't the game's keys.
+    std::uint32_t const seed = g.level().seed;
+    click("join");
+    g.tap(KeyCode::N);
+    g.frame(3);
+    CHECK(g.level().screen == Screen::Join && g.level().seed == seed, "another building while typing");
+    values.set("address", "");
+    click("connect");
+    CHECK(g.state->library_requests.empty(), "connects to nothing");
+    g.tap(KeyCode::Escape);
+    CHECK(g.level().screen == Screen::Main, "no way back");
+
+    // Without robots, and the click on the button isn't a shot.
+    click("robots");
+    CHECK(values.text("robots") == "non" && g.level().targets > 0, "changed before it's played");
+    auto& mouse = g.resource<input::ButtonInput<input::MouseButton>>();
+    mouse.press(input::MouseButton::Left);
+    g.frame();
+    click("play");
+    CHECK(!g.level().paused() && g.level().seed == seed && g.count<Target>() == 0 && !g.level().won(), "%zu robots left", g.count<Target>());
+    CHECK(!g.player<input::InputBindings>().enabled, "the click shoots");
+    mouse.release(input::MouseButton::Left);
+    g.frame(2);
+    CHECK(g.player<input::InputBindings>().enabled && g.level().time > 0.0f, "not playing");
+
+    g.tap(KeyCode::Escape);
+    click("robots");
+    click("next");
+    CHECK(!g.level().paused() && g.level().seed != seed && g.count<Target>() > 0, "no robots in the next one");
+    g.tap(KeyCode::Escape);
+    click("leave");
+    CHECK(g.level().screen == Screen::Main && g.state->library_requests.empty(), "not back to the menu");
+
+    click("host");
+    CHECK(g.resource<net::Network>().is_server() && g.state->library_requests.size() == 1, "doesn't host: %s", g.resource<net::Network>().status().c_str());
+    g.state->library_requests.clear();
+    click("quit");
+    CHECK(g.state->should_stop, "doesn't quit");
+}
+
 void test_flow(Game& g)
 {
     g.player<Weapon>() = Weapon{};
@@ -1299,11 +1650,11 @@ void test_flow(Game& g)
     float const time = g.level().time;
     g.tap(KeyCode::Escape);
     g.frame(30);
-    CHECK(g.level().paused && g.level().time - time < 0.1f, "not paused");
-    CHECK(g.resource<ui::Values>().text("banner").starts_with("Pause"), "the pause isn't told");
+    CHECK(g.level().paused() && g.level().time - time < 0.1f, "not paused");
+    CHECK(!g.resource<ui::Values>().text("menu_pause").empty() && g.resource<ui::Values>().text("hud").empty(), "the pause isn't shown");
     g.tap(KeyCode::Escape);
     g.frame(2);
-    CHECK(!g.level().paused && g.level().time > time, "still paused");
+    CHECK(!g.level().paused() && g.level().time > time, "still paused");
 
     // The same again: as at the start, nothing left behind.
     g.tap(KeyCode::B);
@@ -1342,7 +1693,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s <test> <game library> <directory of its systems, or \"\"> <plugin library>...\n"
-            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, flow, net, host, lag or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
+            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, stairs, floors, flow, menu, net, host, lag, rewind or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
         return 0;
     }
     if (argc < 5) {
@@ -1362,16 +1713,27 @@ int main(int argc, char **argv)
         test_lag({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s lag\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
+    if (!std::strcmp(argv[1], "rewind") || !std::strcmp(argv[1], "all")) {
+        int const before = g_failures;
+        test_rewind({ argv[2], argv[3], { argv + 4, argv + argc } });
+        std::printf("%s rewind\n", g_failures == before ? "[ ok ]" : "[FAIL]");
+    }
+    if (!std::strcmp(argv[1], "menu") || !std::strcmp(argv[1], "all")) {
+        int const before = g_failures;
+        test_menu({ argv[2], argv[3], { argv + 4, argv + argc } });
+        std::printf("%s menu\n", g_failures == before ? "[ ok ]" : "[FAIL]");
+    }
     if (!std::strcmp(argv[1], "host") || !std::strcmp(argv[1], "all")) {
         int const before = g_failures;
         test_host({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s host\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
-    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "friends", test_friends }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "flow", test_flow } }) {
+    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "friends", test_friends }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "stairs", test_stairs }, Test{ "floors", test_floors }, Test{ "flow", test_flow } }) {
         if (std::strcmp(argv[1], "all") && std::strcmp(argv[1], test.name))
             continue;
         int const before = g_failures;
-        Game game(argv[2], argv[3], { argv + 4, argv + argc });
+        // One with light walls to try on the ground floor.
+        Game game(argv[2], argv[3], { argv + 4, argv + argc }, { test.run == test_walls ? "--seed=8" : "--seed=7" });
         if (test.run != test_enemies && test.run != test_stealth && test.run != test_moves)
             game.disarm();
         game.frame(60);

@@ -173,7 +173,7 @@ void describe_3d(ecs::registry& reg)
         .field("shader", &Material::shader)
         .field("texture", &Material::texture);
 
-    std::vector<std::string> const surfaces{ "Flat", "Brick", "Concrete", "Wood", "Fabric", "Metal", "Tiles", "Planks" };
+    std::vector<std::string> const surfaces{ "Flat", "Brick", "Concrete", "Wood", "Fabric", "Metal", "Tiles", "Planks", "Grass", "Asphalt", "Carpet" };
     reg.describe_component<Plane>()
         .field("size", &Plane::size).step(1.0f)
         .field("color", &Plane::color)

@@ -87,7 +87,7 @@ physics::Collider3D crate_collider()
 }
 components3d::Cuboid charge_look(glm::vec3 normal)
 {
-    glm::vec3 const size = std::abs(normal.x) > 0.5f ? glm::vec3{ 5.0f, 24.0f, 34.0f } : glm::vec3{ 34.0f, 24.0f, 5.0f };
+    glm::vec3 const size = std::abs(normal.z) > 0.5f ? glm::vec3{ 34.0f, 5.0f, 24.0f } : std::abs(normal.x) > 0.5f ? glm::vec3{ 5.0f, 24.0f, 34.0f } : glm::vec3{ 34.0f, 24.0f, 5.0f };
     return { size, renderer::Color::from_rgba8(214, 70, 44), 0.2f };
 }
 
@@ -95,7 +95,7 @@ namespace {
 
 void add_target(ecs::registry& reg, Level const& level, Building::Place const& place, std::size_t index)
 {
-    ecs::Transform transform = at(on_floor(place.block),
+    ecs::Transform transform = at(on_floor(place.block, place.storey),
         glm::angleAxis(static_cast<float>(place.turn) * std::numbers::pi_v<float> / 4.0f, glm::vec3(0.0f, 0.0f, 1.0f)));
     components3d::SkeletalAnimation animation;
     animation.clip = enemy::kIdle;
@@ -121,9 +121,9 @@ void add_target(ecs::registry& reg, Level const& level, Building::Place const& p
     }
 }
 
-void add_crate(ecs::registry& reg, glm::ivec2 block)
+void add_crate(ecs::registry& reg, glm::ivec3 block)
 {
-    ecs::Transform transform = at(on_floor(block + 2) - glm::vec3(kBlock * 0.5f, kBlock * 0.5f, 0.0f));
+    ecs::Transform transform = at(on_floor(glm::ivec2(block) + 2, block.z) - glm::vec3(kBlock * 0.5f, kBlock * 0.5f, 0.0f));
     physics::RigidBody3D body;
     body.mass = 2.0f;
     ecs::GlobalTransform global = placed(transform);
@@ -197,7 +197,10 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     level.round = round != 0 ? round : level.round + 1;
     level.building = Building(seed);
     // BuildingSystem fills them: it has all of it to show.
-    level.chunks.assign(static_cast<std::size_t>(Building::kChunksX * Building::kChunksY), {});
+    level.chunks.assign(static_cast<std::size_t>(Building::kChunks), {});
+    if (!level.headless)
+        add_rooms(reg, level.building);
+    level.built_with_enemies = level.with_enemies;
     level.time = 0.0f;
     level.targets = level.with_enemies ? static_cast<int>(level.building.targets().size()) : 0;
     level.targets_down = 0;
@@ -213,7 +216,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     if (level.simulates()) {
         for (std::size_t i = 0; level.with_enemies && i < level.building.targets().size(); ++i)
             add_target(reg, level, level.building.targets()[i], i);
-        for (glm::ivec2 const block : level.building.crates())
+        for (glm::ivec3 const block : level.building.crates())
             add_crate(reg, block);
     }
 
@@ -230,6 +233,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
         auto& soldier = *reg.get_components<Soldier>()[id];
         soldier.stealth = Soldier::Stealth::Hidden;
         soldier.can_take_down = soldier.can_climb = false;
+        soldier.past.clear();
         auto& input = *reg.get_components<input::PlayerInput>()[id];
         input.axes[controls::kYawAxis] = controls::kStartYaw;
         input.axes[controls::kPitchAxis] = 0.0f;

@@ -10,5 +10,7 @@ namespace tactical {
 // the rifle and the charges on the bottom right, what was done on the top
 // right. GameSystem gives it its values, HudSystem the rest.
 void add_hud(ecs::registry& reg, renderer::AssetId font);
+// The main menu, joining a game, the pause: hidden until MenuSystem says so.
+void add_menus(ecs::registry& reg, renderer::AssetId font);
 
 }

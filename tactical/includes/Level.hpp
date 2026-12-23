@@ -71,7 +71,8 @@ struct Noise {
 
 // What everybody sees or hears, sent to the clients. Solo, nobody reads it.
 struct Effect {
-    enum class Kind : std::uint8_t { Shot, RobotShot, Hit, Strike, Blast };
+    // Pierce: a wall still there, entered at `from`, toward `to`.
+    enum class Kind : std::uint8_t { Shot, RobotShot, Hit, Strike, Blast, Pierce };
     Kind kind = Kind::Shot;
     net::ClientId by = 0;
     glm::vec3 from{ 0.0f };
@@ -93,6 +94,7 @@ struct Predicted {
     std::uint32_t tick = 0;
     glm::vec3 position{ 0.0f };
     int ammo = 0;
+    double seen = 0.0; // see Moved
 };
 
 // What the HUD shows for a while, in seconds: GameSystem sees it happen.
@@ -110,16 +112,19 @@ struct HudState {
     std::array<float, 3> feed_left{};
 };
 
+// What is over the game, see MenuSystem.
+enum class Screen { None, Main, Join, Pause };
+
 // Resource: the game under way.
 struct Level {
     net::Mode mode = net::Mode::Offline;
     bool headless = false;
-    // shortcut: no robots unless `--enemies` is given, to try the moves in
-    // peace; back on by default once that is done.
-    bool with_enemies = false;
-    // F3: the hitboxes, as wires. shortcut: shown from the start while the
-    // lean is tried; off by default once that is done.
-    bool show_hitboxes = true;
+    // A setting of the menus, `--no-enemies` at first; and what the building
+    // there was made with.
+    bool with_enemies = true;
+    bool built_with_enemies = true;
+    // F3, or the menus: the hitboxes, as wires.
+    bool show_hitboxes = false;
     // Not on a client: it only predicts its own player.
     bool simulates() const { return mode != net::Mode::Client; }
     // Counts the buildings: see Mission. 0: none yet.
@@ -141,7 +146,10 @@ struct Level {
     int targets_down = 0;
     int shots = 0;
     int shots_hit = 0;
-    bool paused = false;
+    Screen screen = Screen::None;
+    bool paused() const { return screen != Screen::None; }
+    // The click that closed a menu is still held: it isn't a shot.
+    bool clicking = false;
     bool lost = false;
     // Since the robots last listened.
     std::vector<Noise> noises;
@@ -174,6 +182,12 @@ std::uint32_t random_seed();
 // `round`: the server's, for a client, which gets the robots and crates from
 // it; 0: the next one.
 void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round = 0);
+
+// What is around the building, the same for all: a lawn, a street, trees,
+// cars to hide behind. Once, in on_init (Grounds.cpp).
+void add_grounds(ecs::registry& reg);
+// The floor and ceiling of each room, its lamps, and what is over them all.
+void add_rooms(ecs::registry& reg, Building const& building);
 
 // Where client `client` (0: the one at the server) starts, outside.
 glm::vec3 start_of(Building const& building, net::ClientId client);

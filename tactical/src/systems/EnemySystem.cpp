@@ -18,6 +18,7 @@ constexpr float kSight = 2200.0f;
 constexpr float kCalmView = 0.5f;
 constexpr float kAlarmedView = 0.0f;
 constexpr float kAlarm = 6.0f;
+constexpr float kGravity = 980.0f;
 // From the moment it sees somebody to its first bullet. Longer from far away.
 constexpr float kReaction = 0.55f;
 constexpr float kReactionFar = 0.5f;
@@ -76,7 +77,19 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
         }
 
     for (auto [entity, target, transform, animation] : sys.query<Target, ecs::Transform, components3d::SkeletalAnimation>()) {
-        if (target.down) {
+        // The floor gave way under it, or under its body.
+        glm::vec3 const feet = transform.get_local_position();
+        if (float const over = feet.z - level.building.floor_under(feet); over > 20.0f || target.falling > 0.0f) {
+            target.falling += kGravity * dt;
+            float const step = std::min(over, target.falling * dt);
+            transform.set_local_position(feet - glm::vec3(0.0f, 0.0f, step));
+            if (step >= over)
+                target.falling = 0.0f;
+            target.path.clear();
+            target.alarm = std::max(target.alarm, target.down ? 0.0f : kAlarm);
+            target.trip = 0.0f;
+        }
+        if (target.falling > 0.0f || target.down) {
             target.raised = std::max(target.raised - dt / kRaiseTime, 0.0f);
         } else {
             glm::vec3 const own = transform.get_local_position();
@@ -151,7 +164,7 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
             };
             glm::vec2 look(target.watched - own);
             if (!seen && !target.path.empty())
-                look = target.path.back() - glm::vec2(own);
+                look = glm::vec2(target.path.back() - own);
             // Where it came to look, it looks around.
             bool const there = target.hunts && target.path.empty() && !seen && glm::length(look) < 150.0f;
             if ((target.alarm > 0.0f || !target.path.empty()) && !there) {
@@ -191,15 +204,16 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
                 prey.soldier.stealth = Soldier::Stealth::Searched;
 }
 
-void EnemySystem::decide(Level const& level, Target& target, glm::vec2 own, bool seen, Around& around, float dt)
+void EnemySystem::decide(Level const& level, Target& target, glm::vec3 own, bool seen, Around& around, float dt)
 {
     target.rest = std::max(target.rest - dt, 0.0f);
-    auto const go = [&](glm::vec2 to) {
+    auto const go = [&](glm::vec3 to) {
         around.searched = true;
         target.goal = to;
         target.path = level.building.path(own, to, around.crates);
+        target.points = 0;
         float length = 0.0f;
-        glm::vec2 from = own;
+        glm::vec3 from = own;
         for (auto point = target.path.rbegin(); point != target.path.rend(); from = *point++)
             length += glm::distance(from, *point);
         target.trip = 4.0f + 2.0f * length / kWalkSpeed;
@@ -217,8 +231,8 @@ void EnemySystem::decide(Level const& level, Target& target, glm::vec2 own, bool
             target.path.clear();
             target.rest = random_between(0.4f, 1.0f);
         }
-        glm::vec2 const watched(target.watched);
-        bool const moved = glm::distance(watched, target.goal) > 150.0f;
+        glm::vec3 const watched = target.watched;
+        bool const moved = glm::distance(glm::vec2(watched), glm::vec2(target.goal)) > 150.0f || std::abs(watched.z - target.goal.z) > 200.0f;
         if (target.rest <= 0.0f && !around.searched && (target.hunts ? moved : around.hunting < kHunters)) {
             around.hunting += !target.hunts;
             target.hunts = true;
@@ -240,8 +254,8 @@ void EnemySystem::decide(Level const& level, Target& target, glm::vec2 own, bool
         glm::vec2 const low(room.low * kCell);
         glm::vec2 const high(room.high * kCell);
         glm::ivec2 const block(random_between(low.x, high.x), random_between(low.y, high.y));
-        glm::vec2 const there(on_floor(block));
-        if (!level.building.walkable(block) || glm::distance(there, own) > kStroll)
+        glm::vec3 const there = on_floor(block, room.storey);
+        if (room.kind == RoomKind::Stairs || !level.building.walkable({ block, room.storey }) || glm::distance(there, own) > kStroll)
             return;
         target.scan = 1.2f;
         go(there);
@@ -252,7 +266,7 @@ float EnemySystem::walk(Accessor& sys, Level const& level, Target& target, ecs::
 {
     glm::vec3 const position = transform.get_local_position();
     glm::vec2 const own(position);
-    while (!target.path.empty() && glm::distance(target.path.back(), own) < 5.0f)
+    while (!target.path.empty() && glm::distance(glm::vec2(target.path.back()), own) < 5.0f)
         target.path.pop_back();
     target.trip -= dt;
     auto const stop = [&target](float rest) {
@@ -265,33 +279,45 @@ float EnemySystem::walk(Accessor& sys, Level const& level, Target& target, ecs::
     if (target.trip <= 0.0f)
         return stop(1.0f);
 
-    glm::vec2 const way = target.path.back() - own;
+    glm::vec2 const way = glm::vec2(target.path.back()) - own;
     float const left = glm::length(way);
+    // Going round somebody who doesn't move, for one: it gives up.
+    if (target.points != target.path.size() || left < target.nearest - 10.0f) {
+        target.points = target.path.size();
+        target.nearest = left;
+        target.held_up = 0.0f;
+    } else if ((target.held_up += dt) > 3.0f) {
+        target.points = 0;
+        return stop(1.0f);
+    }
     glm::vec2 const ahead = way / left;
     glm::vec2 const forward(transform.get_local_rotation() * glm::vec3(0.0f, -1.0f, 0.0f));
-    float speed = target.hunts && glm::distance(own, target.goal) > kCareful ? kRunSpeed : kWalkSpeed;
+    float speed = target.hunts && glm::distance(position, target.goal) > kCareful ? kRunSpeed : kWalkSpeed;
     // It turns first.
     if (glm::dot(forward, ahead) < 0.5f)
         speed = 0.0f;
     glm::vec2 const step = ahead * std::min(speed * dt, left);
     glm::vec2 aside(0.0f);
-    for (glm::vec2 const other : around.robots) {
-        glm::vec2 const away = own - other;
+    for (glm::vec3 const other : around.robots) {
+        // On another floor.
+        if (std::abs(other.z - position.z) > 150.0f)
+            continue;
+        glm::vec2 const away = own - glm::vec2(other);
         float const distance = glm::length(away);
         if (distance < 0.1f || distance > kApart)
             continue;
         // Somebody is already there.
-        if (target.path.size() == 1 && glm::distance(other, target.path.back()) < kApart)
+        if (target.path.size() == 1 && glm::distance(glm::vec2(other), glm::vec2(target.path.back())) < kApart)
             return stop(random_between(2.0f, 5.0f));
         // Each to its right, or they'd stay face to face.
         glm::vec2 const back = away / distance;
         aside += (back + glm::vec2(-back.y, back.x)) * (1.0f - distance / kApart) * kWalkSpeed * dt;
     }
     for (Prey const& prey : around.preys)
-        if (glm::vec2 const to = glm::vec2(prey.feet) - own; glm::length(to) < kFromPlayer && glm::dot(to, ahead) > 0.0f)
+        if (glm::vec2 const to = glm::vec2(prey.feet) - own; glm::length(to) < kFromPlayer && std::abs(prey.feet.z - position.z) < 150.0f && glm::dot(to, ahead) > 0.0f)
             return 0.0f;
     if (auto const world = sys.resource<physics::PhysicsWorld3D>(); speed > 0.0f && world.is_valid()
-        && world->raycast(position + glm::vec3(0.0f, 0.0f, 40.0f), glm::vec3(ahead, 0.0f), 55.0f, channel::kShot, true))
+        && world->raycast(position + glm::vec3(0.0f, 0.0f, 60.0f), glm::vec3(ahead, 0.0f), 55.0f, channel::kShot, true))
         return stop(0.5f);
     // Never faster for it.
     glm::vec2 around_them = step + aside;
@@ -299,10 +325,12 @@ float EnemySystem::walk(Accessor& sys, Level const& level, Target& target, ecs::
         around_them *= most / length;
     // Off its way for one of the others, or as it was, or along the wall; from
     // a bad place, anywhere.
-    bool const stuck = !level.building.walkable(block_under(own));
+    auto const stands = [&](glm::vec2 to) { return level.building.walkable(level.building.spot_of({ to, position.z })); };
+    bool const stuck = !stands(own);
     for (glm::vec2 const to : { own + around_them, own + step, own + glm::vec2(step.x, 0.0f), own + glm::vec2(0.0f, step.y) })
-        if (stuck || level.building.walkable(block_under(to))) {
-            transform.set_local_position({ to, position.z });
+        if (stuck || stands(to)) {
+            // Up and down the stairs with the floor.
+            transform.set_local_position({ to, level.building.floor_under({ to, position.z }) });
             return speed;
         }
     return stop(0.5f);
@@ -331,12 +359,12 @@ void EnemySystem::shoot(Accessor& sys, ecs::Command& command, Level& level, glm:
 
     if (other) {
         play_at(sys, level, level.sounds.impact, other->point, 0.4f, 2000.0f);
-        leave_mark(command, other->point, other->normal);
+        leave_mark(command, level, other->point, other->normal);
         shown.normal = other->normal;
     } else if (wall) {
         play_at(sys, level, level.sounds.impact, wall->point, 0.5f, 2500.0f);
-        if (!break_block(command, level, wall->block, direction)) {
-            leave_mark(command, wall->point, wall->normal);
+        if (!break_block(command, level, *wall, direction, Weapon::kPunch)) {
+            leave_mark(command, level, wall->point, wall->normal);
             shown.normal = wall->normal;
         }
     } else if (on_player) {

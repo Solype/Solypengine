@@ -27,7 +27,7 @@ void HudSystem::execute(float, Accessor sys, ecs::Command&)
     auto& input = sys.get<input::PlayerInput>(level.player);
     if (!weapon || !health || !input)
         return;
-    bool const up = health->left > 0.0f && !level.paused;
+    bool const up = health->left > 0.0f && !level.paused();
 
     for (auto [entity, shown, box] : sys.query<ShownWhen, ui::Box>())
         box.visible = values.is_valid() && !values->text(shown.value).empty();
@@ -45,7 +45,7 @@ void HudSystem::execute(float, Accessor sys, ecs::Command&)
     }
     // Only while the sight is in front of the eye.
     for (auto [entity, reticle, box] : sys.query<Reticle, ui::Box>())
-        box.visible = weapon->aim > 0.95f && weapon->tucked < 0.05f && weapon->swing <= 0.0f && !level.paused;
+        box.visible = weapon->aim > 0.95f && weapon->tucked < 0.05f && weapon->swing <= 0.0f && !level.paused();
 
     HudState const& hud = level.hud;
     for (auto [entity, marker, box, text] : sys.query<HitMarker, ui::Box, components2d::Text>()) {

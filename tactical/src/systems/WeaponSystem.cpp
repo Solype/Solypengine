@@ -1,6 +1,7 @@
 #include "WeaponSystem.hpp"
 #include "SoldierShape.hpp"
 #include "Controls.hpp"
+#include "Net.hpp"
 #include "Effects.hpp"
 #include "SoldierSystem.hpp"
 #include "systems/PhysicsSystem3D.hpp"
@@ -49,6 +50,9 @@ void WeaponSystem::execute(float dt, Accessor sys, ecs::Command& command)
         level.by = owner ? owner->client : 0;
         Context context{ sys, command, level, transform.get_local_position() + eyes_of(stance),
             controls::look_direction(input), &soldier, entity, entity == level.player };
+        for (Moved const& moved : soldier.moves)
+            if (level.by != 0 && moved.round == level.round && moved.tick == static_cast<std::uint32_t>(input.tick))
+                context.seen = moved.seen;
         use(context, weapon, input, dt);
     }
     level.by = 0;
@@ -137,17 +141,27 @@ void WeaponSystem::shoot(Context& context, Weapon& weapon, input::PlayerInput& i
             break;
         shown.to = wall->point;
         play(context, level.sounds.impact, wall->point, 0.5f, 2500.0f);
-        // What breaks is the server's to say.
-        if (!level.simulates() && breaks(wall->material))
-            break;
-        if (!break_block(context.command, level, wall->block, direction)) {
-            leave_mark(context.command, wall->point, wall->normal);
+        if (!breaks(wall->material)) {
+            leave_mark(context.command, level, wall->point, wall->normal);
             shown.normal = wall->normal;
             break;
         }
+        // What breaks is the server's to say.
+        if (!level.simulates()) {
+            leave_mark(context.command, level, wall->point, wall->normal);
+            break;
+        }
+        from = wall->point;
+        if (!break_block(context.command, level, *wall, direction, Weapon::kPunch)) {
+            // It holds, and the bullet goes on behind.
+            Building::Exit const exit = Building::through(wall->block, wall->point, direction);
+            leave_mark(context.command, level, wall->point, wall->normal);
+            leave_exit(context.command, level, wall->block, exit);
+            level.effects.push_back({ .kind = Effect::Kind::Pierce, .by = level.by, .from = wall->point, .to = wall->point + direction, .normal = wall->normal });
+            from = exit.point + direction * 0.05f;
+        }
         if (walls == kPierced)
             break;
-        from = wall->point;
         strength *= kAfterWall;
     }
 
@@ -180,7 +194,7 @@ void WeaponSystem::hit(Context& context, ecs::entity entity, glm::vec3 point, gl
     if (auto& body = context.sys.get<physics::RigidBody3D>(entity))
         body->apply_impulse(direction * 160.0f);
     else
-        leave_mark(context.command, point, normal);
+        leave_mark(context.command, context.level, point, normal);
 }
 
 // The server's to say, as for the enemies.
@@ -192,8 +206,9 @@ std::optional<WeaponSystem::Mate> WeaponSystem::find_mate(Context& context, glm:
     for (auto [entity, soldier, transform, stance, health] : context.sys.query<Soldier, ecs::Transform, Stance, Health>()) {
         if (entity == context.self || health.left <= 0.0f)
             continue;
-        glm::vec3 const feet = transform.get_local_position();
-        auto const passes = pass_through(stance, feet, from, direction);
+        Past const then = as_seen(soldier.past, context.seen, { 0, transform.get_local_position(), stance });
+        glm::vec3 const feet = then.position;
+        auto const passes = pass_through(then.stance, feet, from, direction);
         if (!passes || glm::distance(from, feet + passes->point) > reach)
             continue;
         reach = glm::distance(from, feet + passes->point);
@@ -292,7 +307,11 @@ void WeaponSystem::strike(Context& context, Weapon& weapon)
     weapon.swing = 1.0f;
     if (!level.simulates())
         return;
-    auto const wall = level.building.trace(context.eye, context.look, kStrikeReach);
+    auto wall = level.building.trace(context.eye, context.look, kStrikeReach);
+    if (wall) {
+        wall->block = level.building.board_beside(wall->block);
+        wall->material = level.building.at(wall->block);
+    }
     std::optional<physics::RayHit3D> other;
     if (auto world = context.sys.resource<physics::PhysicsWorld3D>(); world.is_valid())
         other = world->raycast(context.eye, context.look, wall ? wall->distance : kStrikeReach, channel::kHitbox | channel::kShot, true);
@@ -320,7 +339,7 @@ void WeaponSystem::strike(Context& context, Weapon& weapon)
     }
     if (!breaks(wall->material)) {
         play(context, level.sounds.impact, wall->point, 0.8f, 1500.0f);
-        leave_mark(context.command, wall->point, wall->normal);
+        leave_mark(context.command, level, wall->point, wall->normal);
         return;
     }
     play(context, level.sounds.smash, wall->point, 0.9f, 2000.0f);
@@ -335,17 +354,23 @@ void WeaponSystem::place_charge(Context& context, Weapon& weapon)
         context.soldier->tell(Notice::NoCharge);
         return;
     }
-    auto const wall = level.building.trace(context.eye, context.look, kChargeReach);
-    if (!wall || std::abs(wall->normal.z) > 0.5f) {
+    auto wall = level.building.trace(context.eye, context.look, kChargeReach);
+    if (wall) {
+        wall->block = level.building.board_beside(wall->block);
+        wall->material = level.building.at(wall->block);
+    }
+    // On a floor or under a ceiling, not on a table.
+    bool const flat = wall && std::abs(wall->normal.z) > 0.5f;
+    if (!wall || (flat && furniture(wall->material))) {
         context.soldier->tell(Notice::NoWall);
         return;
     }
-    if (!breaks(wall->material)) {
+    if (!blows_up(wall->material)) {
         context.soldier->tell(wall->material == Material::Hard ? Notice::Armored : Notice::TooHard);
         return;
     }
     --weapon.charges;
-    ecs::Transform transform = at(wall->point + wall->normal * 2.0f - glm::vec3(0.0f, 0.0f, 12.0f));
+    ecs::Transform transform = at(wall->point + wall->normal * 2.0f - glm::vec3(0.0f, 0.0f, !flat ? 12.0f : wall->normal.z < 0.0f ? 5.0f : 0.0f));
     ecs::GlobalTransform global = placed(transform);
     Charge charge;
     charge.block = wall->block;
@@ -374,10 +399,14 @@ void WeaponSystem::blow_charges(Accessor& sys, ecs::Command& command, Level& lev
         flash(context.command, center + charge.normal * 40.0f, 1200.0f, 0.12f);
         play(context, level.sounds.breach, center, 1.0f, 8000.0f);
 
+        float const floor = static_cast<float>(charge.block.z / kStorey) * kStoreyHeight;
         // Not through the walls still there.
         auto const reached = [&](glm::vec3 feet, float height) {
             glm::vec3 const chest = feet + glm::vec3(0.0f, 0.0f, height) - center;
-            return glm::length(feet - glm::vec3(center.x, center.y, 0.0f)) < kBlast && !level.building.trace(center, chest, glm::length(chest));
+            // Through a floor: those over it and those under.
+            if (std::abs(charge.normal.z) > 0.5f)
+                return glm::length(chest) < kBlast * 1.2f && !level.building.trace(center, chest, glm::length(chest));
+            return glm::length(feet - glm::vec3(center.x, center.y, floor)) < kBlast && !level.building.trace(center, chest, glm::length(chest));
         };
         // Whoever placed it had it in hand, and knows: only the others.
         for (auto [mate, soldier, transform, stance, health] : sys.query<Soldier, ecs::Transform, Stance, Health>())
@@ -385,7 +414,7 @@ void WeaponSystem::blow_charges(Accessor& sys, ecs::Command& command, Level& lev
                 hit_mate(context, { mate, transform.get_local_position() + glm::vec3(0.0f, 0.0f, chest_height(stance)), BodyPart::Torso }, 100.0f, -charge.normal);
         std::vector<std::pair<ecs::entity, glm::vec3>> caught;
         for (auto [target_entity, target, transform] : context.sys.query<Target, ecs::Transform>()) {
-            glm::vec3 const away = transform.get_local_position() - glm::vec3(center.x, center.y, 0.0f);
+            glm::vec3 const away = transform.get_local_position() - glm::vec3(center.x, center.y, floor);
             if (!target.down && reached(transform.get_local_position(), 80.0f))
                 caught.emplace_back(target_entity, glm::normalize(away + glm::vec3(0.0f, 0.0f, 1.0f)));
         }

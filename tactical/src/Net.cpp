@@ -212,7 +212,7 @@ bool read_effects(std::span<std::uint8_t const> message, std::vector<Effect>& ef
         effect.from = read_vec(in);
         effect.to = read_vec(in);
         effect.normal = read_way(in);
-        if (!in.ok() || kind > static_cast<std::uint8_t>(Effect::Kind::Blast) || !finite(effect.from) || !finite(effect.to))
+        if (!in.ok() || kind > static_cast<std::uint8_t>(Effect::Kind::Pierce) || !finite(effect.from) || !finite(effect.to))
             return false;
         effect.kind = static_cast<Effect::Kind>(kind);
         read.push_back(effect);
@@ -272,6 +272,10 @@ net::Bytes write_moved(std::vector<Moved> const& moves)
     for (Moved const& moved : moves) {
         out.u32(moved.tick);
         write_vec(out, moved.position);
+        // To the 256th of a tick.
+        auto const seen = static_cast<std::uint64_t>(std::clamp(moved.seen, 0.0, 4294967295.0) * 256.0);
+        out.u32(static_cast<std::uint32_t>(seen >> 8));
+        out.u8(static_cast<std::uint8_t>(seen & 0xFF));
     }
     return message;
 }
@@ -284,6 +288,8 @@ bool read_moved(std::span<std::uint8_t const> message, std::vector<Moved>& moves
     std::vector<Moved> read;
     while (in.ok() && in.remaining() > 0) {
         Moved moved{ .round = round, .tick = in.u32(), .position = read_vec(in) };
+        moved.seen = static_cast<double>(in.u32());
+        moved.seen += static_cast<double>(in.u8()) / 256.0;
         if (!in.ok() || !finite(moved.position) || read.size() >= wire::kMovedRepeated)
             return false;
         read.push_back(moved);

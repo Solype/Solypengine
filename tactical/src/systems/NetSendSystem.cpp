@@ -9,7 +9,7 @@ namespace {
 
 // More than anybody runs or falls, in a tick, and some for what the server
 // did meanwhile.
-constexpr float kMostPerTick = 15.0f;
+constexpr float kMostPerTick = 22.0f;
 constexpr float kSlack = 80.0f;
 
 // What its player says of the input just played, if it can be.
@@ -46,11 +46,14 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         auto state = sys.resource<ecs::EngineState>();
         if (transform && weapon && state.is_valid()) {
             auto const tick = static_cast<std::uint32_t>(state->tick);
-            level.predicted[tick % level.predicted.size()] = { tick, transform->get_local_position(), weapon->ammo };
+            double seen = 0.0;
+            if (auto replication = sys.resource<net::Replication>(); replication.is_valid())
+                seen = replication->presented_tick();
+            level.predicted[tick % level.predicted.size()] = { tick, transform->get_local_position(), weapon->ammo, seen };
             std::vector<Moved> moves;
             for (std::uint32_t at = tick - std::min<std::uint32_t>(tick, wire::kMovedRepeated - 1); at <= tick; ++at)
                 if (Predicted const& was = level.predicted[at % level.predicted.size()]; was.tick == at)
-                    moves.push_back({ level.round, at, was.position });
+                    moves.push_back({ level.round, at, was.position, was.seen });
             auto network = sys.resource<net::Network>();
             if (level.round != 0 && network.is_valid())
                 network->send(net::Channel::Unreliable, write_moved(moves));
@@ -58,6 +61,9 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         return;
     }
 
+    std::uint32_t tick = 0;
+    if (auto state = sys.resource<ecs::EngineState>(); state.is_valid())
+        tick = static_cast<std::uint32_t>(state->tick);
     for (auto [entity, soldier, transform, body, input, weapon, stance, health] :
         sys.query<Soldier, ecs::Transform, physics::RigidBody3D, input::PlayerInput, Weapon, Stance, Health>()) {
         if (entity != level.player)
@@ -81,6 +87,12 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         state.notices = soldier.notices;
         state.hits = soldier.hits;
         state.hurt_from = health.from;
+        if (level.mode == net::Mode::Server) {
+            // As the others will have it.
+            soldier.past.push_back({ tick, state.position, stance_of(state) });
+            if (soldier.past.size() > Soldier::kPast)
+                soldier.past.pop_front();
+        }
     }
     for (auto [entity, mission] : sys.query<Mission>()) {
         mission.round = level.round;

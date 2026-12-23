@@ -1,5 +1,6 @@
 #include "ViewSystem.hpp"
 #include "Controls.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -12,6 +13,13 @@ constexpr float kLeanRoll = 18.0f;
 void ViewSystem::execute(float dt, Accessor sys, ecs::Command&)
 {
     auto level = sys.resource<tactical::Level>();
+    for (auto [entity, lamp, light] : sys.query<tactical::Lamp, components3d::Light>()) {
+        float const away = std::max(lamp.floor - level->ear.z, level->ear.z - lamp.floor - tactical::kStoreyHeight);
+        float const lit = std::clamp(1.0f - away / 150.0f, 0.0f, 1.0f);
+        light.intensity = lamp.intensity * lit;
+        // Only so many are drawn: those that reach the view.
+        light.range = lit > 0.0f ? lamp.range : 1.0f;
+    }
     auto& input = sys.get<input::PlayerInput>(level->player);
     auto& weapon = sys.get<tactical::Weapon>(level->player);
     auto& camera = sys.get<components3d::Camera>(level->view);

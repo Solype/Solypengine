@@ -44,9 +44,11 @@ struct Climb {
 std::optional<Climb> find_climb(tactical::Building const& building, physics::PhysicsWorld3D const *world, glm::vec3 feet, glm::vec2 forward)
 {
     using namespace tactical;
+    // Its floor: heights here are from it.
+    float const floor = static_cast<float>(building.spot_of(feet).z) * kStoreyHeight;
     std::optional<Building::Hit> hit;
     for (int z = 0; z < kWindowFrom; ++z) {
-        auto const low = building.trace({ feet.x, feet.y, (static_cast<float>(z) + 0.5f) * kBlock }, { forward, 0.0f }, kClimbReach);
+        auto const low = building.trace({ feet.x, feet.y, floor + (static_cast<float>(z) + 0.5f) * kBlock }, { forward, 0.0f }, kClimbReach);
         if (low && (!hit || low->distance < hit->distance))
             hit = low;
     }
@@ -58,19 +60,19 @@ std::optional<Climb> find_climb(tactical::Building const& building, physics::Phy
     glm::vec3 const aside(-way.y, way.x, 0.0f);
 
     // The top of what is under that box, up to the sill.
-    auto const top = [&building](glm::vec3 low, glm::vec3 high) {
+    auto const top = [&building, floor](glm::vec3 low, glm::vec3 high) {
         for (int z = kWindowFrom - 1; z >= 0; --z) {
-            low.z = (static_cast<float>(z) + 0.3f) * kBlock;
-            high.z = (static_cast<float>(z) + 0.7f) * kBlock;
+            low.z = floor + (static_cast<float>(z) + 0.3f) * kBlock;
+            high.z = floor + (static_cast<float>(z) + 0.7f) * kBlock;
             if (!building.empty(low, high))
-                return static_cast<float>(z + 1) * kBlock;
+                return floor + static_cast<float>(z + 1) * kBlock;
         }
-        return 0.0f;
+        return floor;
     };
     // Straight ahead, or a little to the side to fit in the opening.
     for (float const shift : { 0.0f, 12.0f, -12.0f, 25.0f, -25.0f, 37.0f, -37.0f, 50.0f, -50.0f }) {
         glm::vec3 from = feet + aside * shift;
-        from.z = 0.0f;
+        from.z = floor;
         float const to_side = glm::dot(hit->point - from, way);
         for (int depth = 1; depth <= 4; ++depth) {
             glm::vec3 to = from + way * (to_side + static_cast<float>(depth) * kBlock + kClimbRadius + 5.0f);
@@ -178,6 +180,17 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     stance.ahead = forward;
     stance.pitch = input.axes[controls::kPitchAxis];
 
+    // On stairs, held on the slope they make rather than by the physics: no hop
+    // from step to step, no sliding. The same between the beams of a floor. Not when jumping over them.
+    std::optional<float> stairs = climbing ? std::nullopt : level.building.footing(transform.get_local_position());
+    if (stairs) {
+        float const over = transform.get_local_position().z - *stairs;
+        if (over > (body.gravity_scale == 0.0f ? 25.0f : 4.0f) || over < -60.0f || body.linear_velocity.z > 250.0f)
+            stairs.reset();
+    }
+    body.gravity_scale = stairs ? 0.0f : 1.0f;
+    bool const grounded = body.grounded || stairs;
+
     // Up, across, down: nothing else moves it meanwhile.
     soldier.can_climb = false;
     collider.channels = climbing ? 0u : channel::kSolid;
@@ -193,7 +206,7 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
             collider.channels = channel::kSolid;
         return;
     }
-    if (body.grounded && !down) {
+    if (grounded && !stairs && !down) {
         auto const climb = find_climb(level.building, world.is_valid() ? world.operator->().operator->() : nullptr, transform.get_local_position(), forward);
         soldier.can_climb = climb.has_value();
         if (climb && input.just_pressed(controls::kJump)) {
@@ -222,14 +235,20 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     // At full speed in about a tenth of a second; hardly steered in the air.
     glm::vec2 const speed{ body.linear_velocity };
     // Sprinting is heard from far, the slow walk isn't.
-    if (float const now = glm::length(speed); body.grounded && !low && now > 260.0f)
+    if (float const now = glm::length(speed); grounded && !low && now > 260.0f)
         level.noises.push_back({ transform.get_local_position(), now > 400.0f ? 650.0f : 350.0f });
     glm::vec2 const change = wanted - speed;
-    float const most = (body.grounded ? 4000.0f : 600.0f) * dt;
+    float const most = (grounded ? 4000.0f : 600.0f) * dt;
     float const needed = glm::length(change);
     glm::vec2 const now = needed <= most ? wanted : speed + change / needed * most;
     float vertical = body.linear_velocity.z;
-    if (input.just_pressed(controls::kJump) && body.grounded && stance.crouch < 0.5f && !down)
+    if (stairs) {
+        // Where the slope will be after this tick. Slower than a jump, see above.
+        glm::vec3 const feet = transform.get_local_position();
+        auto const next = level.building.footing(feet + glm::vec3(now * dt, 0.0f));
+        vertical = std::clamp((next.value_or(*stairs) - feet.z) / dt, -245.0f, 245.0f);
+    }
+    if (input.just_pressed(controls::kJump) && grounded && stance.crouch < 0.5f && !down)
         vertical = 320.0f;
     body.linear_velocity = { now.x, now.y, vertical };
 }
