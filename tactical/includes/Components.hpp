@@ -48,13 +48,16 @@ COMPONENT(Mark) {
 };
 
 COMPONENT(Weapon) {
-    static constexpr int kMagazine = 30;
-    static constexpr float kReloadTime = 1.8f;
-    // shortcut: the only weapon's; each its own once there are several.
-    static constexpr Punch kPunch{};
-
-    FIELD(int, ammo, kMagazine)
-    FIELD(int, charges, 4)
+    // What it was given, see equip().
+    Loadout loadout;
+    // In hand: 0 for the primary, 1 for the secondary.
+    READ_ONLY_FIELD(int, slot, 0)
+    FIELD(int, ammo, kGuns[kPrimaries[0]].magazine)
+    // In the other one.
+    FIELD(int, spare, kGuns[kSecondaries[0]].magazine)
+    FIELD(int, charges, kKits[0].charges)
+    // Taking the other one: 1 at its start, then down to 0.
+    READ_ONLY_FIELD(float, drawing, 0.0f)
     READ_ONLY_FIELD(float, cooldown, 0.0f)
     // Seconds left. 0: not reloading.
     READ_ONLY_FIELD(float, reloading, 0.0f)
@@ -66,7 +69,17 @@ COMPONENT(Weapon) {
     READ_ONLY_FIELD(float, tucked, 0.0f)
     // A blow with it: 1 at its start, then down to 0.
     READ_ONLY_FIELD(float, swing, 0.0f)
+    // Sprinting, 0 to 1, and where in a stride, radians.
+    READ_ONLY_FIELD(float, run, 0.0f)
+    float stride = 0.0f;
 };
+inline Gun const& gun_of(Weapon const& weapon) { return kGuns[gun_in(weapon.loadout, weapon.slot)]; }
+inline void swap(Weapon& weapon)
+{
+    weapon.slot = 1 - weapon.slot;
+    std::swap(weapon.ammo, weapon.spare);
+    weapon.reloading = weapon.cooldown = 0.0f;
+}
 
 // A player's: 0 standing, 1 crouched.
 COMPONENT(Stance) {
@@ -85,6 +98,8 @@ COMPONENT(Stance) {
     glm::vec3 climb_to{ 0.0f };
     float climb_height = 0.0f;
 };
+// Faster than that, it sprints: whatever the gun, and never without the key.
+inline constexpr float kSprinting = 390.0f;
 inline float eye_height(Stance const& stance) { return glm::mix(165.0f, 92.0f, stance.crouch); }
 // Leaning turns what is above the hips: the head goes to the side, and down.
 inline constexpr float kLeanAngle = 0.61f; // radians, about 35 degrees
@@ -116,6 +131,8 @@ struct SoldierState {
     float lean = 0.0f;
     float health = 100.0f;
     std::uint8_t ammo = 0;
+    std::uint8_t spare = 0;
+    std::uint8_t slot = 0;
     std::uint8_t charges = 0;
     std::uint8_t pace = 0; // 0 still, 1 walking, 2 running
     std::uint8_t stealth = 0;
@@ -211,7 +228,19 @@ COMPONENT(Health) {
     READ_ONLY_FIELD(float, hurt, 0.0f)
     // Where that came from.
     glm::vec3 from{ 0.0f };
+    // Times what it is hurt, see Kit.
+    float armor = 1.0f;
 };
+// All of it, full.
+inline void equip(Weapon& weapon, Health& health, Loadout const& loadout)
+{
+    weapon = Weapon{};
+    weapon.loadout = loadout;
+    weapon.ammo = kGuns[gun_in(loadout, 0)].magazine;
+    weapon.spare = kGuns[gun_in(loadout, 1)].magazine;
+    weapon.charges = kKits[loadout.kit].charges;
+    health.armor = kKits[loadout.kit].armor;
+}
 
 // The weapon as seen, in front of the camera.
 COMPONENT(WeaponModel) {

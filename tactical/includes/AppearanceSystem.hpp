@@ -10,7 +10,7 @@
 SYSTEM(AppearanceSystem,
     ecs::Components<ecs::Transform, ecs::GlobalTransform, components3d::MeshRenderer, components3d::SkeletalAnimation, components3d::Pose,
         components3d::BoneRotations, components3d::AnimationLayers, components3d::AttachToBone, components3d::NotOccluding, components3d::Cuboid, components3d::MaterialColors, physics::Collider3D, tactical::Soldier, tactical::SoldierBody, tactical::Target,
-        tactical::HeldWeapon, tactical::WeaponModel, tactical::Crate, tactical::Charge>,
+        tactical::HeldWeapon, tactical::Weapon, tactical::WeaponModel, tactical::Crate, tactical::Charge>,
     ecs::Resources<tactical::Level>)
 {
     static void setup(ecs::SystemSetup& setup);

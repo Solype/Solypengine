@@ -12,7 +12,6 @@ using namespace tactical;
 
 namespace {
 
-constexpr float kShotInterval = 0.1f;
 constexpr float kReach = 6000.0f;
 // Soft walls a bullet goes through, weaker each time.
 constexpr int kPierced = 2;
@@ -21,6 +20,7 @@ constexpr float kChargeReach = 220.0f;
 constexpr float kBlast = 220.0f;
 constexpr float kTakeDownReach = 140.0f;
 constexpr float kStrikeReach = 140.0f;
+constexpr float kDrawTime = 0.45f;
 constexpr float kStrikeTime = 0.45f;
 constexpr float kStrikeDamage = 50.0f;
 
@@ -65,21 +65,29 @@ void WeaponSystem::use(Context& context, Weapon& held, input::PlayerInput& given
     Weapon *const weapon = &held;
     input::PlayerInput *const input = &given;
     bool const real = context.level.simulates();
+    int const wanted = input->just_pressed(controls::kPrimary) ? 0 : input->just_pressed(controls::kSecondary) ? 1 : weapon->slot;
+    if (wanted != weapon->slot) {
+        swap(*weapon);
+        weapon->drawing = 1.0f;
+    }
+    weapon->drawing = std::max(weapon->drawing - dt / kDrawTime, 0.0f);
+    Gun const& gun = gun_of(*weapon);
     weapon->cooldown = std::max(weapon->cooldown - dt, -dt);
     if (weapon->reloading > 0.0f) {
         weapon->reloading -= dt;
         if (weapon->reloading <= 0.0f) {
             weapon->reloading = 0.0f;
-            weapon->ammo = Weapon::kMagazine;
+            weapon->ammo = gun.magazine;
         }
-    } else if (weapon->ammo < Weapon::kMagazine
+    } else if (weapon->ammo < gun.magazine
         && (input->just_pressed(controls::kReload) || (weapon->ammo == 0 && input->just_pressed(controls::kFire)))) {
-        weapon->reloading = Weapon::kReloadTime;
+        weapon->reloading = gun.reload;
         if (auto sounds = context.sys.resource<audio::SoundQueue>(); sounds.is_valid() && context.here)
             sounds->play(context.level.sounds.reload);
-    } else if (input->held(controls::kFire) && weapon->swing <= 0.0f && weapon->cooldown < dt * 0.5f && weapon->ammo > 0) {
+    } else if ((gun.automatic ? input->held(controls::kFire) : input->just_pressed(controls::kFire)) && weapon->swing <= 0.0f
+        && weapon->drawing <= 0.0f && weapon->cooldown < dt * 0.5f && weapon->ammo > 0) {
         // To the nearest tick, on average at the right rate.
-        weapon->cooldown += kShotInterval;
+        weapon->cooldown += gun.interval;
         shoot(context, *weapon, *input);
     }
     weapon->swing = std::max(weapon->swing - dt / kStrikeTime, 0.0f);
@@ -105,19 +113,32 @@ void WeaponSystem::shoot(Context& context, Weapon& weapon, input::PlayerInput& i
     --weapon.ammo;
     level.shots += level.simulates();
     level.noises.push_back({ context.eye, 1500.0f });
-    float const spread = weapon.aim > 0.9f ? 0.0f : 0.02f;
-    glm::vec3 const direction = glm::normalize(context.look + random_in_cube(spread));
-
+    Gun const& gun = gun_of(weapon);
     glm::vec3 const muzzle = context.eye + context.look * 70.0f - glm::vec3(0.0f, 0.0f, 15.0f);
     if (!context.here)
         play(context, level.sounds.shot, muzzle, 0.9f, 5000.0f);
     else if (auto sounds = context.sys.resource<audio::SoundQueue>(); sounds.is_valid())
         sounds->play(level.sounds.shot, { .volume = 0.6f, .pitch = random_between(0.96f, 1.04f) });
     flash(context.command, context.eye + context.look * 70.0f, 500.0f, 0.04f);
-    Effect shown{ .kind = Effect::Kind::Shot, .by = level.by, .from = muzzle, .to = context.eye + direction * kReach };
+    // Pellets spread however one aims.
+    float const spread = gun.pellets == 1 && weapon.aim > 0.9f ? 0.0f : gun.spread;
+    for (int i = 0; i < gun.pellets; ++i)
+        fly(context, gun, muzzle, glm::normalize(context.look + random_in_cube(spread)), i == 0 ? Effect::Kind::Shot : Effect::Kind::Pellet);
+    // The recoil is in what its player sends.
+    if (!context.here)
+        return;
+    weapon.kick = std::min(weapon.kick + gun.kick, std::max(2.0f, gun.kick));
+    float& pitch = input.axes[controls::kPitchAxis];
+    pitch = std::max(pitch - random_between(0.3f, 0.6f) * gun.kick, -controls::kMaxPitch);
+    input.axes[controls::kYawAxis] += random_between(-0.005f, 0.005f) * gun.kick;
+}
 
+void WeaponSystem::fly(Context& context, Gun const& gun, glm::vec3 muzzle, glm::vec3 direction, Effect::Kind kind)
+{
+    Level& level = context.level;
+    Effect shown{ .kind = kind, .by = level.by, .from = muzzle, .to = context.eye + direction * kReach };
     glm::vec3 from = context.eye;
-    float strength = 1.0f;
+    float strength = gun.damage;
     for (int walls = 0;; ++walls) {
         auto const wall = level.building.trace(from, direction, kReach);
         std::optional<physics::RayHit3D> other;
@@ -152,7 +173,7 @@ void WeaponSystem::shoot(Context& context, Weapon& weapon, input::PlayerInput& i
             break;
         }
         from = wall->point;
-        if (!break_block(context.command, level, *wall, direction, Weapon::kPunch)) {
+        if (!break_block(context.command, level, *wall, direction, gun.punch)) {
             // It holds, and the bullet goes on behind.
             Building::Exit const exit = Building::through(wall->block, wall->point, direction);
             leave_mark(context.command, level, wall->point, wall->normal);
@@ -166,16 +187,8 @@ void WeaponSystem::shoot(Context& context, Weapon& weapon, input::PlayerInput& i
     }
 
     level.effects.push_back(shown);
-    if (!context.here) {
-        if (glm::length(shown.to - muzzle) > 1.0f)
-            tracer(context.command, muzzle, glm::normalize(shown.to - muzzle), glm::length(shown.to - muzzle));
-        // The recoil is in what its player sends.
-        return;
-    }
-    weapon.kick = std::min(weapon.kick + 1.0f, 2.0f);
-    float& pitch = input.axes[controls::kPitchAxis];
-    pitch = std::max(pitch - random_between(0.3f, 0.6f), -controls::kMaxPitch);
-    input.axes[controls::kYawAxis] += random_between(-0.005f, 0.005f);
+    if (!context.here && glm::length(shown.to - muzzle) > 1.0f)
+        tracer(context.command, muzzle, glm::normalize(shown.to - muzzle), glm::length(shown.to - muzzle));
 }
 
 void WeaponSystem::hit(Context& context, ecs::entity entity, glm::vec3 point, glm::vec3 normal, glm::vec3 direction, float strength)
@@ -435,18 +448,34 @@ void WeaponSystem::hold(Context& context, Weapon& weapon, input::PlayerInput con
     auto const wall = context.level.building.trace(context.eye, context.look, kLength);
     weapon.tucked = toward(weapon.tucked, wall ? 1.0f - wall->distance / kLength : 0.0f, dt / 0.12f);
 
+    // In step with the feet: two steps a cycle.
+    float speed = 0.0f;
+    if (auto& body = context.sys.get<physics::RigidBody3D>(context.self); body && body->grounded)
+        speed = glm::length(glm::vec2(body->linear_velocity));
+    weapon.run = toward(weapon.run, speed > kSprinting ? 1.0f : 0.0f, dt / 0.18f);
+    weapon.stride = std::fmod(weapon.stride + dt * (4.0f + speed * 0.013f), 2.0f * std::numbers::pi_v<float>);
+    float const run = glm::smoothstep(0.0f, 1.0f, weapon.run);
+
     float const reload = weapon.reloading > 0.0f
-        ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / Weapon::kReloadTime, 0.0f, 1.0f)) : 0.0f;
+        ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / gun_of(weapon).reload, 0.0f, 1.0f)) : 0.0f;
     float const aim = glm::smoothstep(0.0f, 1.0f, weapon.aim);
     glm::vec3 position = glm::mix(glm::vec3{ 11.0f, -34.0f, -9.0f }, glm::vec3{ 0.0f, -13.0f, 0.0f }, aim);
     position += glm::vec3{ 0.0f, weapon.kick * 1.8f + weapon.tucked * 34.0f, -reload * 10.0f - weapon.tucked * 8.0f };
     // The blow: forward, across.
     float const blow = std::sin(std::numbers::pi_v<float> * weapon.swing);
     position += glm::vec3{ -10.0f, -24.0f, 4.0f } * blow;
+    // Walking sways it a little, sprinting a lot, across the chest. Nothing down
+    // the sights.
+    float const sway = (std::min(speed / 480.0f, 1.0f) * 0.5f + run * 2.6f) * (1.0f - aim);
+    position += glm::vec3{ std::sin(weapon.stride), 0.0f, -0.7f * std::abs(std::cos(weapon.stride)) } * sway;
+    position += glm::vec3{ 3.0f, 0.0f, -3.0f } * run;
+    position.z -= weapon.drawing * 22.0f;
     // Muzzle down while reloading or against a wall, up with each shot.
-    float const down = reload * 0.6f + weapon.tucked * 0.9f - weapon.kick * 0.02f * (1.0f - aim);
+    float const down = reload * 0.6f + weapon.tucked * 0.9f - weapon.kick * 0.02f * (1.0f - aim)
+        + run * 0.12f + weapon.drawing * 0.7f;
+    float const across = blow * 0.9f - run * (0.65f + 0.08f * std::sin(weapon.stride));
     for (auto [entity, model, transform] : context.sys.query<WeaponModel, ecs::Transform>()) {
         transform.set_local_position(position);
-        transform.set_local_rotation(glm::angleAxis(blow * 0.9f, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::angleAxis(down, glm::vec3(1.0f, 0.0f, 0.0f)));
+        transform.set_local_rotation(glm::angleAxis(across, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::angleAxis(down, glm::vec3(1.0f, 0.0f, 0.0f)));
     }
 }

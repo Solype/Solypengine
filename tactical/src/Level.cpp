@@ -45,11 +45,11 @@ components3d::MeshRenderer soldier_mesh(Level const& level)
     mesh.scale = player::kScale;
     return mesh;
 }
-components3d::MeshRenderer rifle_mesh(Level const& level)
+components3d::MeshRenderer gun_mesh(Level const& level, std::size_t gun)
 {
     components3d::MeshRenderer mesh;
-    mesh.model = level.rifle;
-    mesh.scale = player::kRifleScale;
+    mesh.model = level.guns[gun];
+    mesh.scale = player::kGunScale;
     return mesh;
 }
 components3d::MeshRenderer enemy_mesh(Level const& level, std::uint8_t look)
@@ -227,8 +227,9 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
         auto& owners = reg.get_components<net::Owner>();
         reg.get_components<ecs::Transform>()[id]->teleport(start_of(level.building, owners.contains(id) ? owners[id]->client : 0));
         reg.get_components<physics::RigidBody3D>()[id]->linear_velocity = glm::vec3(0.0f);
-        reg.get_components<Weapon>()[id] = Weapon{};
-        reg.get_components<Health>()[id] = Health{};
+        auto& health = reg.get_components<Health>()[id];
+        health = Health{};
+        equip(*reg.get_components<Weapon>()[id], *health, reg.get_components<Soldier>()[id]->state.style.loadout);
         reg.get_components<Stance>()[id] = Stance{};
         auto& soldier = *reg.get_components<Soldier>()[id];
         soldier.stealth = Soldier::Stealth::Hidden;

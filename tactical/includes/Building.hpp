@@ -52,7 +52,7 @@ constexpr bool blows_up(Material material) { return breaks(material) || material
 // What a block of a light wall takes before it breaks: four of the rifle's
 // bullets.
 inline constexpr int kWallStrength = 4;
-// What a bullet does to a wall, a weapon's own (Weapon::kPunch). Of
+// What a bullet does to a wall, a weapon's own (Gun::punch). Of
 // kWallStrength, it breaks a block at once; `reach`: the blocks around that
 // take it too, 0 for none, 1 for the four beside...
 struct Punch {

@@ -1,19 +1,22 @@
 #pragma once
 
+#include "Arsenal.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/components3d.hpp"
 #include <array>
 #include <cstdint>
 #include <string>
 
-// What a player picks to look like (the menu's "Personnaliser"): the same model,
-// other colors. Sent to the others, see Net.hpp.
+// What a player picks in the menu's "Personnaliser": what it goes in with, and
+// what it looks like, the same model in other colors. Sent to the others, see
+// Net.hpp.
 namespace tactical {
 
 struct Style {
     std::uint8_t outfit = 0;
     std::uint8_t skin = 0;
     std::uint8_t weapon = 0;
+    Loadout loadout;
     bool operator==(Style const&) const = default;
 };
 
@@ -57,23 +60,24 @@ inline constexpr std::array kWeapons{
 
 inline bool exists(Style const& style)
 {
-    return style.outfit < style::kOutfits.size() && style.skin < style::kSkins.size() && style.weapon < style::kWeapons.size();
+    return style.outfit < style::kOutfits.size() && style.skin < style::kSkins.size() && style.weapon < style::kWeapons.size()
+        && exists(style.loadout);
 }
 
-// In the order of the materials of player.glb, and of arms.glb: cloth, gear, skin.
+// In the order of the materials of player.glb, and of arms_*.glb: cloth, gear, skin.
 inline components3d::MaterialColors body_colors(Style const& style)
 {
     auto const& outfit = style::kOutfits[style.outfit];
     return { { outfit.main, outfit.dark, style::kSkins[style.skin].color } };
 }
-// Of rifle.glb: its two blacks come first.
+// Of held_*.glb: what is most of the gun comes first.
 inline components3d::MaterialColors weapon_colors(Style const& style)
 {
     auto const& weapon = style::kWeapons[style.weapon];
     return { { weapon.main, weapon.dark } };
 }
 
-// As kept in a file: "2 0 1". What isn't one gives the first of each.
+// As kept in a file: "2 0 1 3 0 2", in the order of Style. What isn't one gives the first of each.
 std::string to_text(Style const& style);
 Style style_from(std::string const& text);
 

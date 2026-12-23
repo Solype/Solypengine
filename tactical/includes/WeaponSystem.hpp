@@ -35,6 +35,8 @@ private:
     // One player, for a tick.
     static void use(Context& context, tactical::Weapon& weapon, input::PlayerInput& input, float dt);
     static void shoot(Context& context, tactical::Weapon& weapon, input::PlayerInput& input);
+    // One bullet, or pellet, up to what stops it.
+    static void fly(Context& context, tactical::Gun const& gun, glm::vec3 muzzle, glm::vec3 direction, tactical::Effect::Kind kind);
     static void hit(Context& context, ecs::entity entity, glm::vec3 point, glm::vec3 normal, glm::vec3 direction, float strength);
     // A bullet or a blow on another player.
     struct Mate {

@@ -278,7 +278,7 @@ struct Game {
             player<physics::RigidBody3D>().linear_velocity = {};
             player<Weapon>().aim = 1.0f;
             player<Weapon>().cooldown = 0.0f;
-            player<Weapon>().ammo = Weapon::kMagazine;
+            player<Weapon>().ammo = kGuns[0].magazine;
             look_at(middle(hitbox));
             hold(controls::kFire | controls::kAim, 1);
             return true;
@@ -464,7 +464,7 @@ void test_friends(Game& g)
         g.player<Weapon>().aim = 1.0f;
         g.player<Weapon>().cooldown = 0.0f;
         g.player<Weapon>().swing = 0.0f;
-        g.player<Weapon>().ammo = Weapon::kMagazine;
+        g.player<Weapon>().ammo = kGuns[0].magazine;
         g.look_at(there + point);
         float const before = health.left;
         g.hold(controls::kFire | controls::kAim, 1);
@@ -589,6 +589,68 @@ std::optional<View> find_wall(Game& g, Material material)
     return std::nullopt;
 }
 
+void test_loadout(Game& g)
+{
+    auto const take = [&g](std::uint8_t primary, std::uint8_t secondary, std::uint8_t kit) {
+        g.level().style.loadout = { primary, secondary, kit };
+        g.frame(3);
+    };
+    Weapon& weapon = g.player<Weapon>();
+    // Down the sights, one bullet of the precision rifle goes through brick.
+    auto const soft = find_wall(g, Material::Soft);
+    CHECK(soft, "no light wall");
+    if (!soft)
+        return;
+    take(3, 0, 0);
+    CHECK(weapon.ammo == kGuns[3].magazine && weapon.spare == kGuns[4].magazine && weapon.charges == 4, "%d and %d rounds", weapon.ammo, weapon.spare);
+    g.player<ecs::Transform>().teleport(soft->feet);
+    weapon.aim = 1.0f;
+    g.look_at(soft->wall);
+    g.hold(controls::kFire | controls::kAim, 1);
+    CHECK(g.level().building.at(soft->hit.block) == Material::None && weapon.ammo == kGuns[3].magazine - 1, "the wall holds, %d rounds", weapon.ammo);
+
+    // The other gun keeps its own rounds, is not there at once, and shoots once
+    // however long the button is held.
+    g.look_at(soft->feet + glm::vec3(0.0f, 0.0f, 1000.0f));
+    g.hold(controls::kSecondary, 1);
+    CHECK(weapon.slot == 1 && weapon.ammo == kGuns[4].magazine && weapon.spare == kGuns[3].magazine - 1, "gun %d, %d rounds", weapon.slot, weapon.ammo);
+    g.hold(controls::kFire, 5);
+    CHECK(weapon.ammo == kGuns[4].magazine, "it shoots before it is there");
+    g.frame(40);
+    g.hold(controls::kFire, 40);
+    CHECK(weapon.ammo == kGuns[4].magazine - 1, "%d rounds left", weapon.ammo);
+    g.hold(controls::kReload, 1);
+    g.hold(controls::kPrimary, 1);
+    g.frame(120);
+    CHECK(weapon.slot == 0 && weapon.ammo == kGuns[3].magazine - 1 && weapon.spare == kGuns[4].magazine - 1, "reloaded from the holster");
+
+    // Every pellet goes, one cartridge.
+    take(2, 1, 0);
+    std::size_t const marks = g.count<Mark>();
+    g.player<ecs::Transform>().teleport(soft->feet);
+    g.look_at(soft->feet + glm::vec3(0.0f, 0.0f, 0.0f));
+    g.hold(controls::kFire, 1);
+    CHECK(weapon.ammo == kGuns[2].magazine - 1 && g.count<Mark>() >= marks + 4, "%zu marks more", g.count<Mark>() - marks);
+
+    // Lighter is faster; the gun goes down while sprinting, and comes back up to shoot.
+    auto const sprint = [&](std::uint8_t kit) {
+        take(0, 0, kit);
+        g.player<ecs::Transform>().teleport({ 0.0f, 900.0f, 0.0f });
+        g.input().axes[controls::kYawAxis] = 0.0f;
+        g.input().axes[controls::kPitchAxis] = 0.0f;
+        g.input().buttons = controls::kForward | controls::kSprint;
+        g.frame(30);
+        return glm::length(glm::vec2(g.player<physics::RigidBody3D>().linear_velocity));
+    };
+    float const heavy = sprint(1), light = sprint(2);
+    CHECK(heavy > kSprinting && light > heavy * 1.1f, "%.0f and %.0f", static_cast<double>(heavy), static_cast<double>(light));
+    CHECK(weapon.run == 1.0f && g.player<Soldier>().state.pace == 3, "it doesn't look like sprinting: %.1f, pace %d", static_cast<double>(weapon.run), int(g.player<Soldier>().state.pace));
+    g.input().buttons |= controls::kFire;
+    g.frame(20);
+    CHECK(weapon.run == 0.0f && weapon.ammo < kGuns[0].magazine, "it shoots as it sprints");
+    g.input().buttons = 0;
+}
+
 void test_walls(Game& g)
 {
     auto const soft = find_wall(g, Material::Soft);
@@ -605,7 +667,7 @@ void test_walls(Game& g)
     stand(*soft);
     g.hold(controls::kFire | controls::kAim, 1);
     CHECK(g.level().building.at(soft->hit.block) == Material::Soft && g.count<Mark>() >= 2, "one bullet breaks it, or leaves no mark: %zu", g.count<Mark>());
-    CHECK(g.player<Weapon>().ammo == Weapon::kMagazine - 1 && g.input().axes[controls::kPitchAxis] < 0.0f, "no recoil");
+    CHECK(g.player<Weapon>().ammo == kGuns[0].magazine - 1 && g.input().axes[controls::kPitchAxis] < 0.0f, "no recoil");
     for (int i = 1; i < kWallStrength; ++i) {
         stand(*soft);
         g.hold(controls::kFire | controls::kAim, 1);
@@ -1317,7 +1379,7 @@ int serve(Libraries const& libraries, std::string const& port)
 }
 
 // By the one who is there from the start.
-constexpr Style kWorn{ 3, 2, 4 };
+constexpr Style kWorn{ 3, 2, 4, { 0, 1, 2 } };
 
 int join_late(Libraries const& libraries, std::string const& address)
 {
@@ -1413,12 +1475,22 @@ void test_net(Libraries const& libraries)
             g.input().buttons = 0;
             play(g, 0.5, [](int) {});
             CHECK(g.level().building.at(hit->block) == Material::None, "the block is still there");
-            CHECK(g.player<Weapon>().ammo < Weapon::kMagazine && g.player<Weapon>().ammo == g.player<Soldier>().state.ammo, "%d rounds, %d for the server",
+            CHECK(g.player<Weapon>().ammo < kGuns[0].magazine && g.player<Weapon>().ammo == g.player<Soldier>().state.ammo, "%d rounds, %d for the server",
                 g.player<Weapon>().ammo, int(g.player<Soldier>().state.ammo));
         }
 
+        // What it asked for, with the other gun in hand here and there.
+        CHECK(g.player<Weapon>().loadout == kWorn.loadout && g.player<Soldier>().state.style == kWorn && g.player<Weapon>().charges == kKits[2].charges, "not what it picked");
+        int const left = g.player<Weapon>().ammo;
+        g.input().buttons = controls::kSecondary;
+        play(g, 0.1, [](int) {});
+        g.input().buttons = 0;
+        CHECK(g.player<Weapon>().slot == 1 && g.player<Weapon>().ammo == kGuns[5].magazine, "it waits for the server, or %d rounds", g.player<Weapon>().ammo);
         // Up to the one who joined, and the robot down.
-        play(g, 3.2, [](int) {});
+        play(g, 3.1, [](int) {});
+        SoldierState const& said = g.player<Soldier>().state;
+        CHECK(said.slot == 1 && said.ammo == kGuns[5].magazine && said.spare == left && g.player<Weapon>().slot == 1 && g.player<Weapon>().spare == left,
+            "the server has gun %d, %d and %d rounds, not %d", int(said.slot), int(said.ammo), int(said.spare), left);
         int down = 0;
         for (ecs::entity const target : g.targets())
             down += g.target(target).down;
@@ -1489,7 +1561,7 @@ void test_host(Libraries const& libraries)
             went = std::max(went, glm::distance(now, *start));
             SoldierState const& state = g.reg.get_components<Soldier>()[id]->state;
             leaned = std::min(leaned, state.lean);
-            ran = ran || state.pace == 2;
+            ran = ran || state.pace >= 2;
             shown = shown || g.count<SoldierBody>() == 1;
         }
     });
@@ -1593,7 +1665,7 @@ void test_rewind(Libraries const& libraries)
     });
     g.input().buttons = 0;
     play(g, 0.5, [](int) {});
-    int const shots = Weapon::kMagazine - g.player<Weapon>().ammo;
+    int const shots = kGuns[0].magazine - g.player<Weapon>().ammo;
     int const hit = g.player<Soldier>().state.hits - hits;
     std::printf("rewind: %d of %d hit\n", hit, shots);
     CHECK(shots >= 15 && hit >= shots * 8 / 10, "%d of %d hit", hit, shots);
@@ -1633,7 +1705,11 @@ void test_menu(Libraries const& libraries)
     click("outfit");
     click("skin");
     click("weapon");
-    Style const picked{ 2, 1, 1 };
+    click("primary");
+    click("kit");
+    Style const picked{ 2, 1, 1, { 1, 0, 1 } };
+    CHECK(g.player<Weapon>().loadout == picked.loadout && g.player<Weapon>().ammo == kGuns[1].magazine && g.player<Weapon>().charges == 1 && g.player<Health>().armor < 1.0f,
+        "%d rounds, %d charges", g.player<Weapon>().ammo, g.player<Weapon>().charges);
     CHECK(g.level().style == picked && values.text("outfit") == style::kOutfits[2].name, "picked %s", to_text(g.level().style).c_str());
     auto const wears = [&](renderer::Color const& color) {
         int count = 0;
@@ -1648,7 +1724,7 @@ void test_menu(Libraries const& libraries)
     std::string kept;
     std::getline(std::ifstream(profile) >> std::ws, kept);
     std::filesystem::remove(profile);
-    CHECK(style_from(kept) == picked && style_from("9 0 0") == Style{} && style_from("a") == Style{} && style_from("") == Style{}, "kept '%s'", kept.c_str());
+    CHECK(style_from(kept) == picked && style_from("9 0 0 0 0 0") == Style{} && style_from("0 0 0 0 0 3") == Style{} && style_from("1 1 1") == Style{} && style_from("a") == Style{} && style_from("") == Style{}, "kept '%s'", kept.c_str());
     for (std::size_t i = 2; i < style::kOutfits.size(); ++i)
         click("outfit");
     CHECK(g.level().style.outfit == 0, "the last outfit isn't followed by the first");
@@ -1692,7 +1768,7 @@ void test_flow(Game& g)
     CHECK(g.player<Weapon>().ammo == 0, "%d left", g.player<Weapon>().ammo);
     g.hold(controls::kReload, 1);
     g.frame(115);
-    CHECK(g.player<Weapon>().ammo == Weapon::kMagazine, "not reloaded");
+    CHECK(g.player<Weapon>().ammo == kGuns[0].magazine, "not reloaded");
 
     float const time = g.level().time;
     g.tap(KeyCode::Escape);
@@ -1775,12 +1851,12 @@ int main(int argc, char **argv)
         test_host({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s host\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
-    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "friends", test_friends }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "stairs", test_stairs }, Test{ "floors", test_floors }, Test{ "flow", test_flow } }) {
+    for (Test const& test : { Test{ "start", test_start }, Test{ "keys", test_keys }, Test{ "targets", test_targets }, Test{ "friends", test_friends }, Test{ "loadout", test_loadout }, Test{ "walls", test_walls }, Test{ "windows", test_windows }, Test{ "enemies", test_enemies }, Test{ "stealth", test_stealth }, Test{ "moves", test_moves }, Test{ "stairs", test_stairs }, Test{ "floors", test_floors }, Test{ "flow", test_flow } }) {
         if (std::strcmp(argv[1], "all") && std::strcmp(argv[1], test.name))
             continue;
         int const before = g_failures;
         // One with light walls to try on the ground floor.
-        Game game(argv[2], argv[3], { argv + 4, argv + argc }, { test.run == test_walls ? "--seed=8" : "--seed=7" });
+        Game game(argv[2], argv[3], { argv + 4, argv + argc }, { test.run == test_walls || test.run == test_loadout ? "--seed=8" : "--seed=7" });
         if (test.run != test_enemies && test.run != test_stealth && test.run != test_moves)
             game.disarm();
         game.frame(60);

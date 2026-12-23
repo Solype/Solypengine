@@ -38,12 +38,14 @@ title and licence. The others are CC0: nothing is owed.
 
 Scale: what `MeshRenderer::scale` should be for a believable size in
 centimetres, worked out from each model's dimensions. In the game so far:
-`punk.glb`, `hoodie.glb`, `worker.glb`, `pistol.glb`, and the three below.
+`punk.glb`, `hoodie.glb`, `worker.glb`, `pistol.glb`, and those below.
 
-`make_player.py` makes `player.glb`, `rifle.glb` and `arms.glb` out of
-`swat.glb`, `rifle_west.glb` and `holographic.glb`: the sight on the rifle, and
-clips to hold it with both hands, standing or crouched. Run it again after
-changing where the rifle or the hands are: `make_player.py --help`.
+`make_player.py` makes `player.glb`, and `held_<gun>.glb` and `arms_<gun>.glb`
+for each gun of `Arsenal.hpp`, out of `swat.glb`, `holographic.glb`,
+`rifle_west.glb`, `smg.glb`, `shotgun.glb`, `sniper.glb`, `pistol.glb` and
+`smg_compact.glb`: the sight on the gun, and clips to hold it with both hands,
+standing, crouched or sprinting. Run it again after changing where a gun or the
+hands are: `make_player.py --help`.
 
 CC-BY 3.0: <https://creativecommons.org/licenses/by/3.0/>
 

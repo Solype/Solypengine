@@ -49,7 +49,7 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
             double seen = 0.0;
             if (auto replication = sys.resource<net::Replication>(); replication.is_valid())
                 seen = replication->presented_tick();
-            level.predicted[tick % level.predicted.size()] = { tick, transform->get_local_position(), weapon->ammo, seen };
+            level.predicted[tick % level.predicted.size()] = { tick, transform->get_local_position(), weapon->slot, weapon->ammo, weapon->spare, seen };
             std::vector<Moved> moves;
             for (std::uint32_t at = tick - std::min<std::uint32_t>(tick, wire::kMovedRepeated - 1); at <= tick; ++at)
                 if (Predicted const& was = level.predicted[at % level.predicted.size()]; was.tick == at)
@@ -59,7 +59,7 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
                 network->send(net::Channel::Unreliable, write_moved(moves));
             auto& soldier = sys.get<Soldier>(level.player);
             if (level.round != 0 && network.is_valid() && soldier && soldier->state.style != level.style && tick % 30 == 0)
-                network->send(net::Channel::Reliable, net::Bytes{ wire::kStyle, level.style.outfit, level.style.skin, level.style.weapon });
+                network->send(net::Channel::Reliable, write_style(level.style));
         }
         return;
     }
@@ -72,8 +72,11 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         if (entity != level.player)
             believe(level, soldier, static_cast<std::uint32_t>(input.tick), transform);
         SoldierState& state = soldier.state;
-        if (entity == level.player)
+        if (entity == level.player) {
             state.style = level.style;
+            if (weapon.loadout != level.style.loadout)
+                equip(weapon, health, level.style.loadout);
+        }
         float const speed = glm::length(glm::vec2(body.linear_velocity));
         state.round = level.round;
         state.input_tick = static_cast<std::uint32_t>(input.tick);
@@ -84,8 +87,10 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         state.lean = stance.lean;
         state.health = health.left;
         state.ammo = static_cast<std::uint8_t>(std::clamp(weapon.ammo, 0, 255));
+        state.spare = static_cast<std::uint8_t>(std::clamp(weapon.spare, 0, 255));
+        state.slot = static_cast<std::uint8_t>(weapon.slot);
         state.charges = static_cast<std::uint8_t>(std::clamp(weapon.charges, 0, 255));
-        state.pace = speed > 250.0f ? 2 : speed > 30.0f ? 1 : 0;
+        state.pace = speed > kSprinting ? 3 : speed > 250.0f ? 2 : speed > 30.0f ? 1 : 0;
         state.stealth = static_cast<std::uint8_t>(soldier.stealth);
         state.can_take_down = soldier.can_take_down;
         state.notice = soldier.notice;

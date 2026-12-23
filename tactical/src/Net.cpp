@@ -40,6 +40,19 @@ glm::vec3 read_way(net::ByteReader& in)
     return way;
 }
 
+void put_style(net::ByteWriter& out, Style const& style)
+{
+    for (std::uint8_t const value : { style.outfit, style.skin, style.weapon, style.loadout.primary, style.loadout.secondary, style.loadout.kit })
+        out.u8(value);
+}
+Style take_style(net::ByteReader& in)
+{
+    Style style;
+    for (std::uint8_t *const value : { &style.outfit, &style.skin, &style.weapon, &style.loadout.primary, &style.loadout.secondary, &style.loadout.kit })
+        *value = in.u8();
+    return style;
+}
+
 void write_soldier(Soldier const& soldier, net::ByteWriter& out)
 {
     SoldierState const& state = soldier.state;
@@ -52,6 +65,8 @@ void write_soldier(Soldier const& soldier, net::ByteWriter& out)
     out.u8(small(state.lean * 0.5f + 0.5f));
     out.f32(state.health);
     out.u8(state.ammo);
+    out.u8(state.spare);
+    out.u8(state.slot);
     out.u8(state.charges);
     out.u8(state.pace);
     out.u8(static_cast<std::uint8_t>(state.stealth | (state.can_take_down ? 4 : 0)));
@@ -59,9 +74,7 @@ void write_soldier(Soldier const& soldier, net::ByteWriter& out)
     out.u8(state.notices);
     out.u8(state.hits);
     write_vec(out, state.hurt_from);
-    out.u8(state.style.outfit);
-    out.u8(state.style.skin);
-    out.u8(state.style.weapon);
+    put_style(out, state.style);
 }
 bool read_soldier(net::ByteReader& in, Soldier& soldier)
 {
@@ -76,6 +89,8 @@ bool read_soldier(net::ByteReader& in, Soldier& soldier)
     state.lean = std::abs(lean) < 0.01f ? 0.0f : lean;
     state.health = in.f32();
     state.ammo = in.u8();
+    state.spare = in.u8();
+    state.slot = in.u8();
     state.charges = in.u8();
     state.pace = in.u8();
     std::uint8_t const flags = in.u8();
@@ -85,10 +100,8 @@ bool read_soldier(net::ByteReader& in, Soldier& soldier)
     state.notices = in.u8();
     state.hits = in.u8();
     state.hurt_from = read_vec(in);
-    state.style.outfit = in.u8();
-    state.style.skin = in.u8();
-    state.style.weapon = in.u8();
-    if (!done(in) || !finite(state.hurt_from) || !finite(state.position) || !finite({ state.yaw, state.pitch, state.health }) || state.stealth > 2 || !exists(state.style)
+    state.style = take_style(in);
+    if (!done(in) || !finite(state.hurt_from) || !finite(state.position) || !finite({ state.yaw, state.pitch, state.health }) || state.stealth > 2 || !exists(state.style) || state.slot > 1
         || notice > static_cast<std::uint8_t>(Notice::Friend))
         return false;
     state.notice = static_cast<Notice>(notice);
@@ -266,6 +279,27 @@ bool read_broken(std::span<std::uint8_t const> message, Broken& broken)
     if (!in.ok() || !std::isfinite(read.speed))
         return false;
     broken = std::move(read);
+    return true;
+}
+
+net::Bytes write_style(Style const& style)
+{
+    net::Bytes message;
+    net::ByteWriter out(message);
+    out.u8(wire::kStyle);
+    put_style(out, style);
+    return message;
+}
+
+bool read_style(std::span<std::uint8_t const> message, Style& style)
+{
+    net::ByteReader in(message);
+    if (in.u8() != wire::kStyle)
+        return false;
+    Style const read = take_style(in);
+    if (!done(in) || !exists(read))
+        return false;
+    style = read;
     return true;
 }
 

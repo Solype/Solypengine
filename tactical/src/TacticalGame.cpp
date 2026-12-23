@@ -43,11 +43,10 @@ void add_weapon(ecs::registry& reg, tactical::Level const& level, ecs::entity vi
 {
     ecs::entity const weapon = add_child(reg, view, {});
     reg.emplace_component<tactical::WeaponModel>(weapon);
-    reg.emplace_component<components3d::MeshRenderer>(weapon, tactical::rifle_mesh(level));
+    reg.emplace_component<components3d::MeshRenderer>(weapon, tactical::gun_mesh(level, 0));
     reg.emplace_component<components3d::NotOccluding>(weapon);
     ecs::entity const arms = add_child(reg, weapon, {});
-    auto& mesh = reg.emplace_component<components3d::MeshRenderer>(arms, tactical::rifle_mesh(level));
-    mesh.model = level.arms;
+    reg.emplace_component<components3d::MeshRenderer>(arms, tactical::gun_mesh(level, 0)).model = level.arms[0];
     reg.emplace_component<components3d::NotOccluding>(arms);
     // AppearanceSystem's to fill.
     reg.emplace_component<components3d::MaterialColors>(weapon);
@@ -91,8 +90,10 @@ void TacticalGame::on_init(ecs::registry& reg)
     }
     if (auto store = reg.resource<assets::AssetStore>(); store.is_valid()) {
         level.soldier = store->register_asset<assets::ModelAsset>(tactical::player::kModelPath);
-        level.rifle = store->register_asset<assets::ModelAsset>(tactical::player::kRiflePath);
-        level.arms = store->register_asset<assets::ModelAsset>(tactical::player::kArmsPath);
+        for (std::size_t i = 0; i < tactical::kGuns.size(); ++i) {
+            level.guns[i] = store->register_asset<assets::ModelAsset>(tactical::kGuns[i].model);
+            level.arms[i] = store->register_asset<assets::ModelAsset>(tactical::kGuns[i].arms);
+        }
         // Read now: at the first tick, it would freeze the game.
         auto models = reg.resource<anim::Models>();
         models->load(tactical::player::kModelPath);
