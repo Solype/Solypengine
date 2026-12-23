@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Debug (default): ASan on, no optimization — for day-to-day dev, catches
+# Debug (default): ASan on, little optimization (-DSOLYPENGINE_FAST_DEBUG=OFF: none) — for day-to-day dev, catches
 # memory bugs. Release: -O3, no ASan — for judging real perf/game feel.
 # Test: Debug (ASan) without the graphics library (no raylib download or
 # build), builds and runs only the headless tests.
@@ -12,7 +12,7 @@ usage() {
     cat <<EOF
 Usage: $0 [debug|release|editor|package|test]
 
-  debug    (default) -O0 and AddressSanitizer, in build/
+  debug    (default) -O1 and AddressSanitizer, in build/
   release  -O3, without the editor: to ship, in build-release/
   editor   opens in the editor, with a Play button; -O2, in build-editor/
   package  one executable with the renderer, the game, its plugins and its

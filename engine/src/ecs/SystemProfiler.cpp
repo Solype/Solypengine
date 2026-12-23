@@ -134,7 +134,7 @@ void SystemProfiler::print(double window_seconds) const
     std::sort(sorted.begin(), sorted.end(), [](Stat const *l, Stat const *r) { return l->total_ms > r->total_ms; });
 
     std::printf("\n=== Systems: last %.1f s, %zu frames, %.2f ms/frame avg, %.2f max "
-                "(Debug: ASan + -O0, compare relative numbers only) ===\n",
+                "(Debug: ASan + -O1, compare relative numbers only) ===\n",
         window_seconds, _frames, frame_ms, _max_frame_ms);
     std::printf("  %-10s %9s %9s\n", "phase", "avg ms", "max ms");
     for (std::size_t p = 0; p < static_cast<std::size_t>(Phase::Count); ++p) {
