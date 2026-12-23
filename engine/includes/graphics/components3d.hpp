@@ -38,6 +38,14 @@ struct MeshRenderer {
     float specular = 1.0f;
 };
 
+// Next to a MeshRenderer: other colors for the first materials of its glTF
+// file, in the file's order, on the one model everybody shares (a team's
+// clothes, a painted weapon). MeshRenderer::tint still multiplies them. Drawn
+// alone, not in a batch. Seen with the raylib renderer only.
+struct MaterialColors {
+    std::vector<renderer::Color> colors;
+};
+
 // Plays animation `clip` (index into the model file's animations) of the
 // entity's MeshRenderer. SkeletalAnimationSystem advances `time` by
 // dt * speed while `playing`; the renderer turns it into a frame, looping

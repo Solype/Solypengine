@@ -78,9 +78,11 @@ public:
     // (looping or clamped) — every entity gets its own pose even though
     // they all share the one loaded Model, since it's re-posed right
     // before each draw. clip < 0 draws the bind pose. `pose`, if it has
-    // what to draw, is shown instead of the clip.
+    // what to draw, is shown instead of the clip. `colors`: instead of its
+    // materials' own.
     void draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
-        float specular = 1.0f, components3d::Material const* material = nullptr, components3d::Pose const* pose = nullptr) const;
+        float specular = 1.0f, components3d::Material const* material = nullptr, components3d::Pose const* pose = nullptr,
+        components3d::MaterialColors const* colors = nullptr) const;
 
     // Half the model's footprint on the ground plane (model space, before
     // any scaling) — 0 if it isn't loaded (yet). For blob shadows.
