@@ -338,8 +338,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         static_assert(sizeof(specular_bits) == sizeof(specular));
         std::memcpy(&specular_bits, &specular, sizeof(specular));
         // The surface in place of its last bits, which nobody sees.
-        static_assert(static_cast<int>(components3d::Surface::Planks) == 7);
-        specular_bits = (specular_bits & ~7u) | static_cast<std::uint32_t>(surface);
+        static_assert(static_cast<int>(components3d::Surface::Carpet) <= 15);
+        specular_bits = (specular_bits & ~15u) | static_cast<std::uint32_t>(surface);
         return (static_cast<std::uint64_t>(color.r) << 56) | (static_cast<std::uint64_t>(color.g) << 48)
             | (static_cast<std::uint64_t>(color.b) << 40) | (static_cast<std::uint64_t>(color.a) << 32)
             | specular_bits;
@@ -642,7 +642,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 }
                 glm::mat4 const placement = entity_render_matrix(*global);
                 for (components3d::CuboidChunk::Box const& box : chunk.boxes())
-                    _cube_batches[batch_key(to_raylib_color(box.color), box.specular)].push_back(
+                    _cube_batches[batch_key(to_raylib_color(box.color), box.specular, box.surface)].push_back(
                         to_raylib_matrix(chunk_box_render_matrix(placement, box)));
             }
             for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
@@ -703,8 +703,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                         continue;
                     ::Color const color{ static_cast<unsigned char>(key >> 56), static_cast<unsigned char>(key >> 48),
                         static_cast<unsigned char>(key >> 40), static_cast<unsigned char>(key >> 32) };
-                    std::uint32_t const specular_bits = static_cast<std::uint32_t>(key) & ~7u;
-                    auto const surface = static_cast<components3d::Surface>(key & 7u);
+                    std::uint32_t const specular_bits = static_cast<std::uint32_t>(key) & ~15u;
+                    auto const surface = static_cast<components3d::Surface>(key & 15u);
                     float specular = 0.0f;
                     std::memcpy(&specular, &specular_bits, sizeof(specular));
                     int const count = static_cast<int>(matrices.size());

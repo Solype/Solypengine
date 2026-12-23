@@ -12,6 +12,9 @@
 #define SOLY_METAL 5
 #define SOLY_TILES 6
 #define SOLY_PLANKS 7
+#define SOLY_GRASS 8
+#define SOLY_ASPHALT 9
+#define SOLY_CARPET 10
 
 float solyHash(vec2 p)
 {
@@ -108,6 +111,29 @@ float solyRelief(int kind, vec2 p, float pixel, bool wall, out float tone, out f
         tone = (0.90 + 0.12*solyHash(cell) + 0.10*solyClouds(p*0.06 + cell*3.0))*mix(0.62, 1.0, joint);
         gloss = joint*(0.6 + 0.8*solyClouds(p*0.02));
         return joint;
+    }
+    if (kind == SOLY_GRASS) {
+        float blades = mix(solyNoise(vec2(p.x*0.9, p.y*0.35)), 0.5, clamp(pixel*0.6, 0.0, 1.0));
+        tone = (0.66 + 0.5*solyClouds(p*0.006))*(0.86 + 0.28*solyClouds(p*0.05))*(0.72 + 0.56*blades);
+        gloss = 0.0;
+        return blades;
+    }
+    if (kind == SOLY_ASPHALT) {
+        float grain = mix(solyNoise(p*1.3), 0.5, clamp(pixel, 0.0, 1.0));
+        tone = (0.84 + 0.26*solyClouds(p*0.01))*(0.80 + 0.40*grain);
+        gloss = 0.3;
+        return grain;
+    }
+    if (kind == SOLY_CARPET) {
+        // Squares, laid one way then the other.
+        vec2 size = vec2(50.0);
+        cell = floor(p/size);
+        float turned = mod(cell.x + cell.y, 2.0);
+        vec2 q = turned > 0.5 ? p.yx : p;
+        float loops = mix(solyNoise(vec2(q.x*1.6, q.y*0.5)), 0.5, clamp(pixel*1.4, 0.0, 1.0));
+        tone = (0.93 + 0.09*turned)*(0.78 + 0.44*loops)*(0.94 + 0.12*solyClouds(p*0.03));
+        gloss = 0.0;
+        return loops*0.6;
     }
     return 1.0;
 }

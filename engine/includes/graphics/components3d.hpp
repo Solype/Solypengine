@@ -161,6 +161,9 @@ enum class Surface : std::uint8_t {
     Tiles,
     // Boards, which move with it: for what doesn't stay in place.
     Planks,
+    Grass,
+    Asphalt,
+    Carpet,
 };
 
 // A flat rectangle lying on the ground (at the entity's altitude),
@@ -213,6 +216,7 @@ struct CuboidChunk {
         glm::vec3 size{ 1.0f, 1.0f, 1.0f };
         renderer::Color color = renderer::Color::White;
         float specular = 1.0f; // see MeshRenderer::specular
+        Surface surface = Surface::Flat;
     };
 
     void add(Box const& box)
@@ -224,7 +228,7 @@ struct CuboidChunk {
         _high = _boxes.empty() ? high : glm::max(_high, high);
         _boxes.push_back(box);
         for (float const v : { box.position.x, box.position.y, box.position.z, box.size.x, box.size.y, box.size.z,
-                 box.color.r(), box.color.g(), box.color.b(), box.color.a(), box.specular })
+                 box.color.r(), box.color.g(), box.color.b(), box.color.a(), box.specular, static_cast<float>(box.surface) })
             _revision = (_revision ^ std::hash<float>{}(v)) * 1099511628211ull;
     }
 
