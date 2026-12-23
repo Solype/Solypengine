@@ -430,12 +430,13 @@ void test_friends(Game& g)
     ecs::entity const mate = g.reg.create_entity(std::move(transform), Soldier{}, Stance{}, Health{});
     SoldierState& state = g.reg.get_components<Soldier>()[mate]->state;
     // Whatever they do, their rifle points where they look.
-    struct { float yaw, pitch, crouch, lean; } const poses[] = { { 0.5f, 0.0f, 0.0f, 0.0f }, { 2.0f, -40.0f, 0.0f, 0.0f }, { -1.0f, 30.0f, 1.0f, 0.0f }, { 3.0f, 20.0f, 0.0f, 1.0f }, { 3.0f, -20.0f, 1.0f, -1.0f } };
+    struct { float yaw, pitch, crouch, lean, aim; } const poses[] = { { 0.5f, 0.0f, 0.0f, 0.0f, 0.0f }, { 2.0f, -40.0f, 0.0f, 0.0f, 1.0f }, { -1.0f, 30.0f, 1.0f, 0.0f, 0.0f }, { 3.0f, 20.0f, 0.0f, 1.0f, 1.0f }, { 3.0f, -20.0f, 1.0f, -1.0f, 1.0f } };
     for (auto const& pose : poses) {
         state.yaw = pose.yaw;
         state.pitch = pose.pitch;
         state.crouch = pose.crouch;
         state.lean = pose.lean;
+        state.aim = pose.aim;
         for (std::uint8_t const pace : { 0, 1, 2 }) {
             state.pace = pace;
             g.frame(40);
@@ -451,10 +452,50 @@ void test_friends(Game& g)
             glm::vec3 const look(std::cos(pose.yaw) * std::cos(up), std::sin(pose.yaw) * std::cos(up), std::sin(up));
             float const off = glm::degrees(std::acos(std::min(glm::dot(glm::normalize(glm::vec3(rifle * glm::vec4(0.0f, -1.0f, 0.0f, 0.0f))), look), 1.0f)));
             float const high = rifle[3].z;
-            CHECK(off < 4.0f && high > (pose.crouch > 0.0f ? 60.0f : 110.0f) && high < 190.0f, "%.1f degrees off, %.0f high, at pitch %.0f, crouch %.0f, lean %.0f, pace %d",
+            CHECK(off < 4.0f && high > (pose.crouch > 0.0f ? 50.0f : 110.0f) && high < 190.0f, "%.1f degrees off, %.0f high, at pitch %.0f, crouch %.0f, lean %.0f, pace %d",
                 static_cast<double>(off), static_cast<double>(high), static_cast<double>(pose.pitch), static_cast<double>(pose.crouch), static_cast<double>(pose.lean), pace);
         }
     }
+
+    // Its feet push back what it goes to, whichever way: the one on the ground.
+    state = {};
+    std::size_t const legs = g.reg.get_components<SoldierBody>().used_indices().front();
+    auto const bone = [&](char const *name) {
+        return glm::vec3((*anim::bone_placement(*g.reg.get_components<components3d::Pose>()[legs], *g.reg.get_components<components3d::MeshRenderer>()[legs],
+            *g.reg.get_components<ecs::GlobalTransform>()[legs], name))[3]);
+    };
+    for (std::uint8_t const pace : { 1, 2 })
+        for (std::uint8_t way = 0; way < 8; ++way) {
+            state.pace = pace;
+            state.way = way;
+            g.frame(20);
+            glm::vec2 pushed{ 0.0f };
+            for (int i = 0; i < 60; ++i) {
+                glm::vec3 const left = bone("Foot.L"), right = bone("Foot.R");
+                g.frame(1);
+                pushed += glm::vec2(left.z < right.z ? bone("Foot.L") - left : bone("Foot.R") - right);
+            }
+            float const angle = state.yaw + glm::radians(45.0f) * static_cast<float>(way);
+            glm::vec2 const to{ std::cos(angle), std::sin(angle) };
+            CHECK(glm::dot(glm::normalize(-pushed), to) > 0.9f, "pace %d, way %d: goes to %.1f %.1f", pace, way, static_cast<double>(-pushed.x), static_cast<double>(-pushed.y));
+        }
+    // Aiming brings the gun up to its eyes; reloading, the left hand to the belt.
+    state = {};
+    g.frame(40);
+    float const hip = bone("Wrist.R").z;
+    float const guard = bone("Wrist.L").z;
+    state.reloading = true;
+    float belt = guard;
+    for (int i = 0; i < 100; ++i) {
+        g.frame(1);
+        belt = std::min(belt, bone("Wrist.L").z);
+    }
+    state.reloading = false;
+    state.aim = 1.0f;
+    g.frame(40);
+    CHECK(bone("Wrist.R").z > hip + 12.0f && belt < guard - 12.0f, "its hand at %.0f, then %.0f; the other at %.0f, then %.0f", static_cast<double>(hip),
+        static_cast<double>(bone("Wrist.R").z), static_cast<double>(guard), static_cast<double>(belt));
+    state = {};
 
     Health& health = *g.reg.get_components<Health>()[mate];
     Stance& stance = *g.reg.get_components<Stance>()[mate];
@@ -477,6 +518,8 @@ void test_friends(Game& g)
     for (float const pitch : { -60.0f, 0.0f, 60.0f })
         for (float const crouch : { 0.0f, 1.0f })
             for (float const lean : { -1.0f, 0.0f, 1.0f }) {
+                // One and the other in every place.
+                state.aim = state.aim > 0.0f ? 0.0f : 1.0f;
                 state.pitch = pitch;
                 state.crouch = crouch;
                 state.lean = lean;
@@ -508,7 +551,7 @@ void test_friends(Game& g)
                 CHECK(pitch < 0.0f ? in_head > 0.0f : in_head == 100.0f && over == 0.0f, "%.0f in its head, %.0f over it, pitch %.0f, crouch %.0f, lean %.0f", static_cast<double>(in_head),
                     static_cast<double>(over), static_cast<double>(pitch), static_cast<double>(crouch), static_cast<double>(lean));
             }
-    state.pitch = state.crouch = state.lean = 0.0f;
+    state.pitch = state.crouch = state.lean = state.aim = 0.0f;
     stance = stance_of(state);
     auto const joints = joints_of(stance, glm::vec3(0.0f));
     // Its hitbox shows as wires, from F3 to F3.
@@ -530,7 +573,8 @@ void test_friends(Game& g)
     g.tap(KeyCode::F3);
     g.frame(2);
     CHECK(wires > 50 && g.count<HitboxWire>() == 0 && on_robots() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
-    CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
+    // Under its arms.
+    CHECK(shoot({ 0.0f, 0.0f, 108.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
     CHECK(shoot((joints[joint::UpperLegL] + joints[joint::LowerLegL]) * 0.5f) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));
     CHECK(shoot({ 60.0f, 0.0f, 120.0f }) == 0.0f && shoot({ 24.0f, 0.0f, 170.0f }) == 0.0f, "hurt by a bullet beside");
@@ -658,6 +702,14 @@ void test_loadout(Game& g)
     g.input().buttons |= controls::kFire;
     g.frame(20);
     CHECK(weapon.run == 0.0f && weapon.ammo < kGuns[0].magazine, "it shoots as it sprints");
+    // The others see which way it goes, that it aims and that it reloads.
+    SoldierState const& seen = g.player<Soldier>().state;
+    g.input().buttons = controls::kBack | controls::kAim;
+    g.frame(30);
+    CHECK(seen.way == 4 && seen.pace == 1 && seen.aim == 1.0f && !seen.in_the_air, "way %d, pace %d, aims %.1f", int(seen.way), int(seen.pace), static_cast<double>(seen.aim));
+    g.input().buttons = controls::kRight | controls::kReload;
+    g.frame(20);
+    CHECK(seen.way == 2 && seen.reloading, "way %d, reloading %d", int(seen.way), int(seen.reloading));
     g.input().buttons = 0;
 }
 
@@ -1477,6 +1529,7 @@ void test_net(Libraries const& libraries)
                 g.input().buttons = controls::kAim;
                 play(g, 0.2, [](int) {});
             }
+            CHECK(g.player<Soldier>().state.aim > 0.9f, "the server has it aiming at %.1f", static_cast<double>(g.player<Soldier>().state.aim));
             CHECK(g.level().building.at(hit->block) == Material::Soft && g.count<Mark>() >= 2, "too soon, or no mark: %zu", g.count<Mark>());
             g.look_at(hit->point - hit->normal * 5.0f);
             g.input().buttons = controls::kAim | controls::kFire;

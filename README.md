@@ -382,6 +382,11 @@ The screen shows what the two guns are worth side by side (`show_stats`,
 bullet in the head kills, through a vest or a wall too (`damage_to`); robots'
 bullets hurt the same everywhere.
 
+The others see what each does (`SoldierState`, `AppearanceSystem.cpp`): which way
+it goes, in eight, its feet as fast as the ground; the gun at the hip or at its
+eye, reloaded, changed, kicking at each shot; jumping. Its hitbox follows its
+arms when it aims (`SoldierShape.hpp`). Everybody must play the same version.
+
 A client sends its `Style`, `Loadout` included; the server checks it, equips the
 player and puts it in the `SoldierState` everybody receives. Kept in
 `games/tactical/player.cfg`, or in the file `--profile=<path>` names (two games

@@ -33,10 +33,15 @@ inline constexpr float kScale = 98.0f;
 inline constexpr float kGunScale = 100.0f;
 inline constexpr int kDeath = 0;
 inline constexpr int kIdle = 5;
+// Eight each, a step a second: the way they go, in eighths of a turn to the
+// right, 0 ahead (SoldierState::way).
 inline constexpr int kWalk = 24;
-inline constexpr int kRun = 25;
-inline constexpr int kCrouch = 26;
-inline constexpr int kCrouchWalk = 27;
+inline constexpr int kRun = 32;
+inline constexpr int kCrouchWalk = 40;
+inline constexpr int kCrouch = 48;
+inline constexpr int kAir = 49;
+// Of the upper body, for each gun, from Gun::clip.
+enum Hold { AtHip, AtHipCrouched, Aimed, AimedCrouched, Sprinting, Reloading, kHolds };
 }
 // Those to bring down: models/, on one skeleton with the same clips, 1.85
 // units tall. They need a Pose, see models/CREDITS.md.

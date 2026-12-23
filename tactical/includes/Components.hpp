@@ -72,6 +72,11 @@ COMPONENT(Weapon) {
     // Sprinting, 0 to 1, and where in a stride, radians.
     READ_ONLY_FIELD(float, run, 0.0f)
     float stride = 0.0f;
+    // How it follows its player, late: to the right and ahead, of a run's speed;
+    // turning to the right and down, radians a second. And where it looked.
+    glm::vec2 drift{ 0.0f };
+    glm::vec2 lag{ 0.0f };
+    glm::vec2 looked{ 0.0f };
 };
 inline Gun const& gun_of(Weapon const& weapon) { return kGuns[gun_in(weapon.loadout, weapon.slot)]; }
 inline void swap(Weapon& weapon)
@@ -91,6 +96,9 @@ COMPONENT(Stance) {
     glm::vec2 ahead{ 0.0f };
     // Degrees down where it looks, as input::PlayerInput has it.
     float pitch = 0.0f;
+    // As Weapon::aim: its arms and head are elsewhere.
+    float aim = 0.0f;
+    bool grounded = true;
     // Climbing over something: 1 at its start, then down to 0. From where to
     // where, and how high in between.
     READ_ONLY_FIELD(float, climb, 0.0f)
@@ -134,7 +142,12 @@ struct SoldierState {
     std::uint8_t spare = 0;
     std::uint8_t slot = 0;
     std::uint8_t charges = 0;
-    std::uint8_t pace = 0; // 0 still, 1 walking, 2 running
+    std::uint8_t pace = 0; // 0 still, 1 walking, 2 running, 3 sprinting
+    // Which way, from where it faces: eighths of a turn to the right.
+    std::uint8_t way = 0;
+    float aim = 0.0f;
+    bool reloading = false;
+    bool in_the_air = false;
     std::uint8_t stealth = 0;
     bool can_take_down = false;
     Notice notice = Notice::None;
@@ -153,6 +166,7 @@ inline Stance stance_of(SoldierState const& state)
     stance.crouch = state.crouch;
     stance.lean = state.lean;
     stance.pitch = state.pitch;
+    stance.aim = state.aim;
     stance.ahead = { std::cos(state.yaw), std::sin(state.yaw) };
     glm::vec2 const right{ -stance.ahead.y, stance.ahead.x };
     stance.leaned = right * ((eye_height(stance) - hip_height(stance)) * std::sin(stance.lean * kLeanAngle));
@@ -202,6 +216,14 @@ COMPONENT(Soldier) {
 // What shows a player to the others. Its weapon: HeldWeapon.
 COMPONENT(SoldierBody) {
     ecs::entity soldier{ 0, 0 };
+    // What it had, to see it shoot and take the other gun.
+    std::uint8_t ammo = 0;
+    std::uint8_t slot = 0;
+    // From 1 at a shot, or a change of gun, down to 0.
+    float kick = 0.0f;
+    float drawing = 0.0f;
+    // Seconds off the ground: a stair isn't a jump.
+    float in_the_air = 0.0f;
 };
 
 // One pushes it around.

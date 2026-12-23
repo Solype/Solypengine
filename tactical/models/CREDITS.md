@@ -43,7 +43,8 @@ centimetres, worked out from each model's dimensions. In the game so far:
 `make_player.py` makes `player.glb`, and `held_<gun>.glb` and `arms_<gun>.glb`
 for each gun of `Arsenal.hpp`, out of `swat.glb`, `rifle_west.glb`, `smg.glb`,
 `shotgun.glb`, `sniper.glb`, `pistol.glb` and `smg_compact.glb`, with clips to
-hold each with both hands, standing, crouched or sprinting. The sights,
+hold each with both hands, at the hip, aiming, sprinting or reloading, and to walk,
+run or go crouched in eight ways. The sights,
 `sight_<name>.glb`, are made there from nothing (CC0 too). Run it again after
 changing where a gun or the hands are: `make_player.py --help`.
 

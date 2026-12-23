@@ -173,6 +173,7 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     stance.leaned = right * (reach * std::sin(stance.lean * kLeanAngle) / std::sin(kLeanAngle));
     stance.ahead = forward;
     stance.pitch = input.axes[controls::kPitchAxis];
+    stance.aim = weapon.aim;
 
     // On stairs, held on the slope they make rather than by the physics: no hop
     // from step to step, no sliding. The same between the beams of a floor. Not when jumping over them.
@@ -184,6 +185,7 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     }
     body.gravity_scale = stairs ? 0.0f : 1.0f;
     bool const grounded = body.grounded || stairs;
+    stance.grounded = grounded || climbing;
 
     // Up, across, down: nothing else moves it meanwhile.
     soldier.can_climb = false;

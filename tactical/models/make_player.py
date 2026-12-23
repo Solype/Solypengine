@@ -5,14 +5,18 @@
   sight_<n>.glb   the sights, to put at the same place: dot, holo, combat, scope,
                   and scope_view, what one sees through that last one
   arms_<gun>.glb  the arms that hold it, for one's own view, in the axes of the gun
-  player.glb      swat.glb and more clips. Of the upper body, both hands on each
-                  gun: <gun>, <gun>_Crouch, <gun>_Sprint (held low, swinging). Of
-                  the legs, under hips that don't swing it: Rifle_Walk, Rifle_Run,
-                  Crouch, Crouch_Walk
+  player.glb      swat.glb and more clips. Of the legs, under hips that don't
+                  swing the gun: Walk_<n>, Run_<n>, Low_<n> (crouched), n the way
+                  they go in eighths of a turn to the right, 0 ahead; Crouch, Air.
+                  Of the upper body, both hands on each gun: <gun> (at the hip),
+                  _Crouch, _Aim (its lens at the eye), _Aim_Crouch, _Sprint (held
+                  low, swinging), _Reload. Each lasts a second: the game sets
+                  their speed, and steps go on from one clip to another
 
 usage: make_player.py DIR
 DIR: where swat.glb, rifle_west.glb and the guns are, and where
-to write. Prints the table of Arsenal.hpp's `in_hands`.
+to write. Prints the table of Arsenal.hpp's `in_hands`,
+and that of SoldierShape.hpp.
 Needs numpy. No environment variable.
 example: make_player.py tactical/models"""
 import json
@@ -42,6 +46,8 @@ GUNS = {
 # The rifle in the character's axes: it points at +z.
 STANDING = np.array([-0.08, 1.47, 0.505])
 CROUCHED = np.array([-0.08, 1.31, 0.72])
+# At the hip: lower, out to the right, closer.
+AT_HIP = np.array([-0.05, -0.14, -0.06])
 
 TYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -353,20 +359,15 @@ def make_gun(gun, name, path):
 
 
 FLIP = np.diag([-1.0, 1.0, -1.0])  # the rifle's axes in the character's
+EYE = np.array([-0.032, 0.115, 0.11])  # the right one, from the Head bone, in its axes
 
 
-def hold(file, crouched, guard=GUARD, ahead=0.0, stride=None):
-    """Both hands on the gun, the left shoulder ahead. `stride`: running, 0 to 1 of a cycle, the gun low and across."""
+def hold(file, crouched, lens=LENS, guard=GUARD, ahead=0.0, stride=None, aimed=False, reload=None, own=False):
+    """Both hands on the gun, the left shoulder ahead. `stride`: running, 0 to 1 of a cycle, the gun low and across.
+    `aimed`: the eye behind the lens. `reload`: 0 to 1 of it, the left hand to the magazine, the belt and back.
+    `own`: as one sees one's arms, close behind the gun."""
     swing = np.sin(2 * np.pi * stride) if stride is not None else 0.0
     turned = np.eye(3) if stride is None else turn([0, 1, 0], 38 + 7 * swing) @ turn([1, 0, 0], 32)
-    origin = (CROUCHED if crouched else STANDING) + np.array([0.0, 0.0, ahead])
-    if stride is not None:
-        origin = origin + np.array([0.05 + 0.03 * swing, -0.13 + 0.015 * np.cos(4 * np.pi * stride), -0.05])
-    grip = origin + FLIP @ GRIP / SCALE
-
-    def on_gun(point):
-        return grip + turned @ FLIP @ (point - GRIP) / SCALE
-
     pose = Pose(file, "Idle_Gun_Pointing")
     hand = pose.axes("Wrist.R")  # around a grip
     head = pose.axes("Head")
@@ -374,8 +375,29 @@ def hold(file, crouched, guard=GUARD, ahead=0.0, stride=None):
         pose.turn(bone, turn([0, 1, 0], yaw + 3 * swing))
         if crouched:
             pose.turn(bone, turn([1, 0, 0], bend))
-    pose.set_axes("Head", turn([0, 0, 1], 6) @ turn([1, 0, 0], 6) @ head)
+    # Down on the stock when aiming.
+    pose.set_axes("Head", turn([0, 0, 1], 17 if aimed else 6) @ turn([1, 0, 0], 12 if aimed else 6) @ head)
     pose.turn("Shoulder.L", turn([0, 1, 0], -18))
+
+    origin = (CROUCHED if crouched else STANDING) + np.array([0.0, 0.0, ahead])
+    if stride is not None:
+        origin = origin + np.array([0.05 + 0.03 * swing, -0.13 + 0.015 * np.cos(4 * np.pi * stride), -0.05])
+    elif aimed:
+        eye = pose.place("Head") + pose.axes("Head") @ EYE
+        origin = np.array([*(eye - FLIP @ lens / SCALE)[:2], origin[2] - 0.03])
+    elif not own:
+        origin = origin + AT_HIP
+    busy = 0.0
+    if reload is not None:
+        # The muzzle up and the magazine to the left, for as long as the hand is busy.
+        busy = np.interp(reload, [0.0, 0.15, 0.8, 1.0], [0.0, 1.0, 1.0, 0.0])
+        pushed = np.interp(reload, [0.6, 0.66, 0.74], [0.0, 1.0, 0.0])
+        turned = turn([1, 0, 0], -16 * busy - 5 * pushed) @ turn([0, 0, 1], -24 * busy)
+        origin = origin + np.array([0.03, -0.02 + 0.02 * pushed, -0.05]) * busy
+    grip = origin + FLIP @ GRIP / SCALE
+
+    def on_gun(point):
+        return grip + turned @ FLIP @ (point - GRIP) / SCALE
 
     pose.reach("UpperArm.R", "LowerArm.R", "Wrist.R", on_gun(GRIP) + turned @ np.array([-0.012, 0.012, -0.072]), np.array([-0.75, -0.9, -0.2]))
     pose.set_axes("Wrist.R", turned @ turn([1, 0, 0], 12) @ hand)
@@ -390,7 +412,13 @@ def hold(file, crouched, guard=GUARD, ahead=0.0, stride=None):
     palm = mirror @ (hand.T @ np.array([1.0, 0.0, 0.0]))
     fingers = turned @ unit(np.array([-0.45, 0.12, 0.88]))
     up = turned @ unit(np.array([-0.25, 1.0, 0.0]))
-    pose.reach("UpperArm.L", "LowerArm.L", "Wrist.L", on_gun(guard) + turned @ np.array([0.035, -0.05, -0.055]), np.array([0.55, -1.0, 0.0]))
+    at = on_gun(guard) + turned @ np.array([0.035, -0.05, -0.055])
+    if reload is not None:
+        magazine = on_gun(GRIP + np.array([0.0, -0.05, -0.12])) + turned @ np.array([0.03, -0.05, -0.05])
+        belt = np.array([0.17, 1.02, 0.14])
+        at = np.array([np.interp(reload, [0.0, 0.18, 0.27, 0.40, 0.46, 0.60, 0.74, 0.92],
+                                 [at[k], magazine[k], magazine[k] - 0.10 * (k == 1), belt[k], belt[k], magazine[k], magazine[k], at[k]]) for k in range(3)])
+    pose.reach("UpperArm.L", "LowerArm.L", "Wrist.L", at, np.array([0.55, -1.0, 0.0]))
     axes = between(pose.axes("Wrist.L")[:, 1], fingers) @ pose.axes("Wrist.L")
     now = axes @ palm
     wanted = unit(up - fingers * (up @ fingers))
@@ -407,32 +435,82 @@ def steady(file, clip, time):
     return pose
 
 
-def crouch(file, clip, time):
-    """The clip's feet, the hips low and back, the knees ahead."""
-    pose = steady(file, clip, time)
-    feet = {side: pose.place("Foot" + side) for side in (".L", ".R")}
-    lengths = {side: np.linalg.norm(feet[side] - pose.place("LowerLeg" + side)) for side in feet}
-    if clip == "Idle_Gun":
-        # One foot ahead.
-        feet[".L"] = feet[".L"] + np.array([0.02, 0.0, 0.22])
-        feet[".R"] = feet[".R"] + np.array([-0.02, 0.0, -0.2])
-    else:
-        middle = np.array([0.0, 0.0, 0.05])
-        feet = {s: middle + (f - middle) * np.array([1.1, 1.0, 0.7]) for s, f in feet.items()}
+def feet_of(pose):
+    return {side: pose.place("Foot" + side) for side in (".L", ".R")}
+
+
+def stand_on(pose, feet, lengths, knees):
+    """Puts the feet there, which no leg holds in this file, and bends the legs to them."""
     for side, foot in feet.items():
         delta = foot - pose.place("Foot" + side)
         pose.move("Foot" + side, foot)
-        if "PT" + side in file.named:
+        if "PT" + side in pose.file.named:
             pose.move("PT" + side, pose.place("PT" + side) + delta)
-    pose.move("Body", pose.place("Body") * np.array([1.0, 1.0, 1.0]) + np.array([0.0, -0.4, -0.12]))
-    for side, x in (".L", 0.35), (".R", -0.35):
-        pose.reach("UpperLeg" + side, "LowerLeg" + side, "Foot" + side, feet[side], np.array([x, 0.3, 1.0]), lengths[side])
+    for side, foot in feet.items():
+        pose.reach("UpperLeg" + side, "LowerLeg" + side, "Foot" + side, foot, knees[side], lengths[side])
+
+
+def lengths_of(file):
+    pose = Pose(file, "Idle_Gun")
+    return {side: np.linalg.norm(foot - pose.place("LowerLeg" + side)) for side, foot in feet_of(pose).items()}
+
+
+def step(file, gait, way, phase):
+    """`gait`: Walk, Run or Low. `way`: eighths of a turn to the right of ahead. `phase`: 0 to 1, the same foot down in all."""
+    back, side = way in (3, 4, 5), way in (2, 6)
+    clip = ("Run_Right" if way == 2 else "Run_Left") if side else "Run_Back" if back and gait == "Run" else "Run" if gait == "Run" else "Walk"
+    if clip == "Walk":
+        phase = 0.55 + (-phase if back else phase)
+    pose = steady(file, clip, max(t[-1] for _, t, _ in curves(file, clip)) * (phase % 1.0))
+    # Between two ways, the legs go to one side and the feet follow, less.
+    aside = {1: -45, 3: 45, 5: -45, 7: 45}.get(way, 0)
+    if gait != "Low" and not aside and not (side and gait == "Walk"):
+        return pose
+    feet, knees = feet_of(pose), {}
+    middle = np.array([0.0, 0.0, 0.05])
+    size = np.array([0.8, 0.45, 1.0]) if side and gait != "Run" else np.ones(3)
+    if gait == "Low":
+        size = size * np.array([0.9 if side else 1.1, 1.0, 0.7])
+    for leg, x in (".L", 1.0), (".R", -1.0):
+        foot = middle + (feet[leg] - middle) * size
+        # Each around its own side, not to cross.
+        own = np.array([0.08 * x, 0.0, 0.05])
+        feet[leg] = own + turn([0, 1, 0], aside) @ (foot - own)
+        if aside:
+            pose.turn("Foot" + leg, turn([0, 1, 0], aside * 0.6))
+        knees[leg] = turn([0, 1, 0], aside * 0.7) @ np.array([0.35 * x if gait == "Low" else 0.1 * x, 0.3, 1.0])
+    pose.move("Body", pose.place("Body") + (np.array([0.0, -0.4, -0.12]) if gait == "Low" else np.array([0.0, -0.02, 0.0])))
+    stand_on(pose, feet, lengths_of(file), knees)
+    return pose
+
+
+def crouch(file):
+    """The hips low and back, the knees ahead, one foot too."""
+    pose = steady(file, "Idle_Gun", 0.0)
+    feet = feet_of(pose)
+    feet[".L"] = feet[".L"] + np.array([0.02, 0.0, 0.22])
+    feet[".R"] = feet[".R"] + np.array([-0.02, 0.0, -0.2])
+    pose.move("Body", pose.place("Body") + np.array([0.0, -0.4, -0.12]))
+    stand_on(pose, feet, lengths_of(file), {".L": np.array([0.35, 0.3, 1.0]), ".R": np.array([-0.35, 0.3, 1.0])})
+    return pose
+
+
+def in_the_air(file):
+    """The knees up, one more than the other, the toes down."""
+    pose = steady(file, "Idle_Gun", 0.0)
+    feet = feet_of(pose)
+    feet[".L"] = feet[".L"] + np.array([0.0, 0.30, 0.06])
+    feet[".R"] = feet[".R"] + np.array([0.0, 0.16, -0.22])
+    for side in feet:
+        pose.turn("Foot" + side, turn([1, 0, 0], 28))
+    stand_on(pose, feet, lengths_of(file), {".L": np.array([0.15, 0.3, 1.0]), ".R": np.array([-0.15, 0.3, 1.0])})
     return pose
 
 
 def add_clip(file, name, times, poses, bones):
     samplers, channels = [], []
     keys = file.add(np.array(times, np.float32).reshape(-1, 1), "SCALAR")
+    ends = file.add(np.array([times[0], times[-1]], np.float32).reshape(-1, 1), "SCALAR")
     for bone in bones:
         node = file.named[bone]
         for part, path, kind in (0, "translation", "VEC3"), (1, "rotation", "VEC4"), (2, "scale", "VEC3"):
@@ -441,8 +519,9 @@ def add_clip(file, name, times, poses, bones):
                 for k in range(1, len(values)):
                     if values[k] @ values[k - 1] < 0:
                         values[k] = -values[k]
+            still = np.abs(values - values[0]).max() < 1e-5
             channels.append({"sampler": len(samplers), "target": {"node": node, "path": path}})
-            samplers.append({"input": keys, "output": file.add(values, kind), "interpolation": "LINEAR"})
+            samplers.append({"input": ends if still else keys, "output": file.add(values[[0, -1]] if still else values, kind), "interpolation": "LINEAR"})
     file.json["animations"].append({"name": "CharacterArmature|" + name, "samplers": samplers, "channels": channels})
 
 
@@ -465,22 +544,25 @@ def main():
 
     joints = [swat.nodes[j]["name"] for j in swat.json["skins"][0]["joints"]]
     kept = ("UpperArm", "LowerArm", "Wrist", "Index", "Middle", "Ring", "Pinky", "Thumb")
-    walk = np.linspace(0, max(t[-1] for _, t, _ in curves(swat, "Walk")), 25)
-    run = np.linspace(0, max(t[-1] for _, t, _ in curves(swat, "Run")), 20)
+    cycle = np.linspace(0, 1, 21)
     upper = []
     for name, (lens, guard, ahead) in guns.items():
         print(name)
-        standing, low = hold(swat, False, guard, ahead), hold(swat, True, guard, ahead)
-        origin = STANDING + np.array([0.0, 0.0, ahead])
-        arms = []
-        for v, n, triangles, material, follows in skinned(swat, standing):
+        poses = [hold(swat, low, lens, guard, ahead, aimed=aimed) for aimed in (False, True) for low in (False, True)]
+        standing = poses[0]
+        origin = STANDING + AT_HIP + np.array([0.0, 0.0, ahead])
+        arms, seen, there = [], hold(swat, False, lens, guard, ahead, own=True), STANDING + np.array([0.0, 0.0, ahead])
+        for v, n, triangles, material, follows in skinned(swat, seen):
             mine = np.char.startswith(follows[:, None].astype(str), kept)[triangles.reshape(-1)].any(1).reshape(-1, 3).all(1)
             color = material["pbrMetallicRoughness"]["baseColorFactor"]
-            arms.append(((v - origin) @ FLIP * SCALE - lens, n @ FLIP, triangles[mine], material["name"], color))
+            arms.append(((v - there) @ FLIP * SCALE - lens, n @ FLIP, triangles[mine], material["name"], color))
         save_still(f"{out}/arms_{name}.glb", [a for a in arms if len(a[2])])
         title = name.capitalize()
-        upper += [(title, [0.0, 1.0], [standing] * 2), (title + "_Crouch", [0.0, 1.0], [low] * 2),
-                  (title + "_Sprint", run, [hold(swat, False, guard, ahead, t / run[-1]) for t in run])]
+        upper += [(title + end, [0.0, 1.0], [pose] * 2) for end, pose in zip(("", "_Crouch", "_Aim", "_Aim_Crouch"), poses)]
+        upper += [(title + "_Sprint", cycle, [hold(swat, False, lens, guard, ahead, stride=t) for t in cycle]),
+                  (title + "_Reload", cycle, [hold(swat, False, lens, guard, ahead, reload=t) for t in cycle])]
+        if name == "rifle":
+            shapes = poses
         # y and z exchanged, which also turns the other way.
         wrist = standing.axes("Wrist.R")
         x, y, z = wrist.T @ (origin + FLIP @ lens / SCALE - standing.place("Wrist.R")) * SCALE * 100
@@ -488,11 +570,19 @@ def main():
         print(f"  from Wrist.R {x:.2f}, {z:.2f}, {y:.2f}, turned (wxyz) {w:.4f}, {-a:.4f}, {-c:.4f}, {-b:.4f}")
 
     # In the order of Level.hpp's `player` and of Arsenal.hpp's kGuns.
-    legs = [("Rifle_Walk", walk, [steady(swat, "Walk", t) for t in walk]), ("Rifle_Run", run, [steady(swat, "Run", t) for t in run]),
-            ("Crouch", [0.0, 1.0], [crouch(swat, "Idle_Gun", 0.0)] * 2), ("Crouch_Walk", walk, [crouch(swat, "Walk", t) for t in walk])]
+    legs = [(f"{gait}_{way}", cycle, [step(swat, gait, way, t) for t in cycle]) for gait in ("Walk", "Run", "Low") for way in range(8)]
+    legs += [("Crouch", [0.0, 1.0], [crouch(swat)] * 2), ("Air", [0.0, 1.0], [in_the_air(swat)] * 2)]
     for name, times, poses in legs + upper:
         add_clip(swat, name, times, poses, joints)
     swat.save(out + "/player.glb")
+
+    # The arms and head of SoldierShape.hpp, from its Chest at the hip, aiming.
+    for title, pose, low in zip(("standing", "crouched", "standing, aiming", "crouched, aiming"), shapes, (False, True) * 2):
+        print(title)
+        for bone in "Abdomen", "Torso", "Chest", "Neck", "Head", "UpperArm.L", "LowerArm.L", "Wrist.L", "UpperArm.R", "LowerArm.R", "Wrist.R":
+            place = pose.place(bone) + (pose.axes("Head") @ np.array([0.0, 0.114 / SCALE, 0.0]) if bone == "Head" else 0.0)
+            place = place + (crouch(swat).place("Abdomen") - pose.place("Abdomen") if low else 0.0)
+            print(f"  {bone:11s} {{ {-place[0] * SCALE * 100:.0f}, {place[2] * SCALE * 100:.0f}, {place[1] * SCALE * 100:.0f} }}")
 
 
 main()
