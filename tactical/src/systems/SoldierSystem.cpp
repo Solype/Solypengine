@@ -220,10 +220,11 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     if (down)
         wanted = {};
     if (glm::length(wanted) > 0.0f) {
-        // Forward only; over the slow walk, which comes back after.
-        bool const sprint = asked == 0.0f && input.held(controls::kSprint) && glm::dot(wanted, forward) > 0.5f;
+        // Forward only, not while shooting; over the slow walk, which comes back after.
+        bool const sprint = asked == 0.0f && input.held(controls::kSprint) && !input.held(controls::kFire) && glm::dot(wanted, forward) > 0.5f;
         bool const slow = asked != 0.0f || input.held(controls::kWalk);
-        wanted = glm::normalize(wanted) * (input.held(controls::kAim) ? kAimSpeed : low ? kCrouchSpeed : sprint ? kSprintSpeed : slow ? kSlowSpeed : kSpeed);
+        wanted = glm::normalize(wanted) * (input.held(controls::kAim) ? kAimSpeed : low ? kCrouchSpeed : sprint ? kSprintSpeed : slow ? kSlowSpeed : kSpeed)
+            * gun_of(weapon).speed * kKits[weapon.loadout.kit].speed;
     }
 
     // At full speed in about a tenth of a second; hardly steered in the air.

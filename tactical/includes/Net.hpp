@@ -48,6 +48,8 @@ inline constexpr std::uint8_t kBroken = net::kFirstGameMessage + 1;
 inline constexpr std::uint8_t kBuild = net::kFirstGameMessage + 2;
 // Client to server: its last Moved, again in case one is lost.
 inline constexpr std::uint8_t kMoved = net::kFirstGameMessage + 3;
+// Client to server: its Style, until the server says the same (write_style).
+inline constexpr std::uint8_t kStyle = net::kFirstGameMessage + 4;
 inline constexpr std::size_t kMovedRepeated = 6;
 }
 
@@ -60,6 +62,8 @@ std::vector<net::Bytes> write_broken(Broken const& broken);
 bool read_broken(std::span<std::uint8_t const> message, Broken& broken);
 
 // Of the same round, oldest first.
+net::Bytes write_style(Style const& style);
+bool read_style(std::span<std::uint8_t const> message, Style& style);
 net::Bytes write_moved(std::vector<Moved> const& moves);
 bool read_moved(std::span<std::uint8_t const> message, std::vector<Moved>& moves);
 

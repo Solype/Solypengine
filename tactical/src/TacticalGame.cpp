@@ -17,6 +17,7 @@
 #include "ui/Components.hpp"
 #include "ui/Values.hpp"
 #include <cmath>
+#include <fstream>
 #include <string>
 
 // The beginning of a tactical FPS, solo: a building made from a seed, robots
@@ -42,12 +43,14 @@ void add_weapon(ecs::registry& reg, tactical::Level const& level, ecs::entity vi
 {
     ecs::entity const weapon = add_child(reg, view, {});
     reg.emplace_component<tactical::WeaponModel>(weapon);
-    reg.emplace_component<components3d::MeshRenderer>(weapon, tactical::rifle_mesh(level));
+    reg.emplace_component<components3d::MeshRenderer>(weapon, tactical::gun_mesh(level, 0));
     reg.emplace_component<components3d::NotOccluding>(weapon);
     ecs::entity const arms = add_child(reg, weapon, {});
-    auto& mesh = reg.emplace_component<components3d::MeshRenderer>(arms, tactical::rifle_mesh(level));
-    mesh.model = level.arms;
+    reg.emplace_component<components3d::MeshRenderer>(arms, tactical::gun_mesh(level, 0)).model = level.arms[0];
     reg.emplace_component<components3d::NotOccluding>(arms);
+    // AppearanceSystem's to fill.
+    reg.emplace_component<components3d::MaterialColors>(weapon);
+    reg.emplace_component<components3d::MaterialColors>(arms);
 }
 
 
@@ -87,8 +90,10 @@ void TacticalGame::on_init(ecs::registry& reg)
     }
     if (auto store = reg.resource<assets::AssetStore>(); store.is_valid()) {
         level.soldier = store->register_asset<assets::ModelAsset>(tactical::player::kModelPath);
-        level.rifle = store->register_asset<assets::ModelAsset>(tactical::player::kRiflePath);
-        level.arms = store->register_asset<assets::ModelAsset>(tactical::player::kArmsPath);
+        for (std::size_t i = 0; i < tactical::kGuns.size(); ++i) {
+            level.guns[i] = store->register_asset<assets::ModelAsset>(tactical::kGuns[i].model);
+            level.arms[i] = store->register_asset<assets::ModelAsset>(tactical::kGuns[i].arms);
+        }
         // Read now: at the first tick, it would freeze the game.
         auto models = reg.resource<anim::Models>();
         models->load(tactical::player::kModelPath);
@@ -177,6 +182,20 @@ void TacticalGame::on_init(ecs::registry& reg)
             level.with_enemies = values->text("robots") == "oui";
         if (values->has("hitboxes"))
             level.show_hitboxes = values->text("hitboxes") == "oui";
+        // Kept in a file from one launch to the next.
+        constexpr std::string_view kProfile = "--profile=";
+        level.style_file = "./games/tactical/player.cfg";
+        for (std::string const& argument : arguments)
+            if (argument.starts_with(kProfile))
+                level.style_file = argument.substr(kProfile.size());
+        if (values->has("style")) {
+            level.style = tactical::style_from(values->text("style"));
+        } else if (!level.headless) {
+            std::string line;
+            std::ifstream file(level.style_file);
+            std::getline(file, line);
+            level.style = tactical::style_from(line);
+        }
         // A building asked for by its number is played at once.
         bool const asked = std::ranges::any_of(arguments, [](std::string const& argument) { return argument.starts_with("--seed="); });
         if (!level.headless && level.mode == net::Mode::Offline && (!asked || !values->text("to_menu").empty()))

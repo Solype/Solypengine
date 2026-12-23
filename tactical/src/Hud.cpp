@@ -262,7 +262,7 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
             hud.text(&all, { { 0.5f, 1.0f }, { 0.5f, 1.0f }, { 0.0f, -18.0f } }, 14.0f, kGrey,
                 "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir\n"
                 "Alt / Espace : se pencher (maintenir)   F3 : hitbox\n"
-                "E : sauter, passer une fenêtre   R : recharger   Clic droit : viser\n"
+                "E : sauter, passer une fenêtre   R : recharger   1 / 2 : changer d'arme   Clic droit : viser\n"
                 "V : frapper, neutraliser par derrière   F : charge sur un mur de brique ou renforcé\n"
                 "B : recommencer   N : autre bâtiment", kCenter);
         return hud.stack(&all, { kMiddle, kMiddle }, ui::Stack::Direction::Column, ui::Stack::Align::Center, 8.0f);
@@ -290,6 +290,7 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
     button(main, "play", "Jouer seul");
     button(main, "host", "Héberger une partie");
     button(main, "join", "Rejoindre une partie");
+    button(main, "style", "Personnaliser");
     button(main, "robots", "Robots : {robots}");
     button(main, "hitboxes", "Hitbox visibles : {hitboxes}");
     button(main, "quit", "Quitter");
@@ -312,6 +313,29 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
     }
     button(join, "connect", "Se connecter");
     button(join, "back", "Retour");
+
+    // On the left: the player stands on the right (AppearanceSystem).
+    ecs::entity const all = hud.box(nullptr, {});
+    auto& style_box = reg.get_components<ui::Box>()[all].value();
+    style_box.width = style_box.height = Size::Percent;
+    style_box.layer = 100;
+    hud.tag(all, shown_when("menu_style"));
+    ecs::entity const shade = hud.panel(&all, { { 0.25f, 0.0f }, kTop }, std::nullopt, Color(0.02f, 0.03f, 0.05f, 0.72f));
+    auto& shade_box = reg.get_components<ui::Box>()[shade].value();
+    shade_box.width = shade_box.height = Size::Percent;
+    shade_box.size = { 36.0f, 100.0f };
+    hud.text(&all, { { 0.25f, 0.07f }, kTop }, 46.0f, Color::White, "PERSONNALISER", kCenter);
+    ecs::entity const look = hud.stack(&all, { { 0.25f, 0.55f }, kMiddle }, ui::Stack::Direction::Column, ui::Stack::Align::Center, 8.0f);
+    button(look, "primary", "1 : {primary}");
+    line(look, "{primary_about}");
+    button(look, "secondary", "2 : {secondary}");
+    line(look, "{secondary_about}");
+    button(look, "kit", "Équipement : {kit}");
+    line(look, "{kit_about}");
+    button(look, "outfit", "Tenue : {outfit}");
+    button(look, "skin", "Peau : {skin}");
+    button(look, "weapon", "Couleur des armes : {weapon_color}");
+    button(look, "back", "Retour");
 
     ecs::entity const pause = screen("menu_pause", "PAUSE", true);
     line(pause, "Adresse à donner aux autres : {lan}", "lan");

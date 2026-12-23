@@ -278,14 +278,15 @@ them. They shoot back, and 100 points of health have to last the whole building.
 
 | Input | Action |
 |---|---|
-| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held |
+| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held, and half the mouse's (`kAimedSpeed`, `Controls.hpp`) |
 | ZQSD (WASD) | Move: heard from close |
-| Shift, held | Sprint, forward only: heard from far |
+| Shift, held | Sprint, forward only, the gun down; shooting stops it: heard from far |
 | A (Q) | Slow and silent walk, on or off |
 | E | Climb through a window or over low furniture, or jump |
 | Fn, Ctrl or C | Crouch: slower, silent, hidden behind a counter. Few keyboards send Fn: ThinkPads do, on Linux, but keep some keys pressed with it to themselves (Fn Space, Fn S) |
 | Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower. Held: let go, one stands back up |
 | R | Reload |
+| 1 / 2 | Take the primary, the secondary weapon |
 | V | Strike: a hole in a light wall or floor, or half a robot's health; from behind one that knows nothing, take it down without a noise |
 | F | Stick a charge on a light or reinforced wall, a wood or carpet floor, a trapdoor (from under too). 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
 | B / N | The same building again / another one |
@@ -329,7 +330,7 @@ concrete or metal plates, never its color.
 
 1 unit is 1 cm. A bullet leaves a hole on both sides of a light wall
 (`Material::Soft`, brick) and goes on weaker, through two of them at most; a
-block breaks at the fourth (`kWallStrength`; `Weapon::kPunch` says what a bullet does, to one block or
+block breaks at the fourth (`kWallStrength`; `Gun::punch` says what a bullet does, to one block or
 several). Reinforced walls (metal plates)
 stop bullets and blows: only a charge opens them. Nothing breaks the hard
 ones (concrete). `Building` (`tactical/includes/Building.hpp`) holds the blocks, knows
@@ -364,6 +365,23 @@ the same for every seed. Bullets stop on those, which don't break.
 
 The menus are boxes of the `ui` plugin (`add_menus`, `Hud.cpp`), and
 `MenuSystem` does what their buttons say.
+
+**Personnaliser**, in the main menu, picks what the player goes in with
+(`tactical/includes/Arsenal.hpp`) and its colors (`Style.hpp`): one line per
+choice there, to add others or to balance them.
+
+| Choice | |
+|---|---|
+| Primary | Assault rifle; submachine gun, lighter and faster but weaker; shotgun, 8 pellets that open brick walls; precision rifle, with a scope: one bullet goes through brick |
+| Secondary | Pistol, or compact submachine gun |
+| Equipment | 4 charges; a heavy vest, a third less hurt but slower, with 1 charge; or light, faster, with 2 |
+
+A client sends its `Style`, `Loadout` included; the server checks it, equips the
+player and puts it in the `SoldierState` everybody receives. Kept in
+`games/tactical/player.cfg`, or in the file `--profile=<path>` names (two games
+started from the same directory share the first). The colors are
+`components3d::MaterialColors`: next to a `MeshRenderer`, it replaces those of
+its glTF materials, for that entity only (raylib renderer only).
 
 Several can play the same building (`tactical/includes/Net.hpp`), 4 clients
 at most unless `--max-clients` says more. From the menu, the host's pause

@@ -25,23 +25,18 @@ inline constexpr float kEyeHeight = 165.0f;
 inline constexpr float kPlayerRadius = 30.0f;
 inline constexpr float kPlayerHeight = 180.0f;
 
-// The other players, both hands on their rifle: models/make_player.py. The
-// clips of the upper body go over those of the legs, see AppearanceSystem.
+// The other players, both hands on their gun: models/make_player.py. The clips
+// of the upper body (Gun::clip) go over those of the legs, see AppearanceSystem.
 namespace player {
 inline constexpr char const *kModelPath = "./games/tactical/player.glb";
-inline constexpr char const *kRiflePath = "./games/tactical/rifle.glb";
-// One's own, seen from the eyes: in the axes of the rifle.
-inline constexpr char const *kArmsPath = "./games/tactical/arms.glb";
 inline constexpr float kScale = 98.0f;
-inline constexpr float kRifleScale = 100.0f;
+inline constexpr float kGunScale = 100.0f;
 inline constexpr int kDeath = 0;
 inline constexpr int kIdle = 5;
-inline constexpr int kRifle = 24;
-inline constexpr int kRifleCrouched = 25;
-inline constexpr int kWalk = 26;
-inline constexpr int kRun = 27;
-inline constexpr int kCrouch = 28;
-inline constexpr int kCrouchWalk = 29;
+inline constexpr int kWalk = 24;
+inline constexpr int kRun = 25;
+inline constexpr int kCrouch = 26;
+inline constexpr int kCrouchWalk = 27;
 }
 // Those to bring down: models/, on one skeleton with the same clips, 1.85
 // units tall. They need a Pose, see models/CREDITS.md.
@@ -71,8 +66,9 @@ struct Noise {
 
 // What everybody sees or hears, sent to the clients. Solo, nobody reads it.
 struct Effect {
-    // Pierce: a wall still there, entered at `from`, toward `to`.
-    enum class Kind : std::uint8_t { Shot, RobotShot, Hit, Strike, Blast, Pierce };
+    // Pellet: another bullet of the same Shot. Pierce: a wall still there,
+    // entered at `from`, toward `to`.
+    enum class Kind : std::uint8_t { Shot, RobotShot, Hit, Strike, Blast, Pellet, Pierce };
     Kind kind = Kind::Shot;
     net::ClientId by = 0;
     glm::vec3 from{ 0.0f };
@@ -93,7 +89,9 @@ struct Broken {
 struct Predicted {
     std::uint32_t tick = 0;
     glm::vec3 position{ 0.0f };
+    int slot = 0;
     int ammo = 0;
+    int spare = 0;
     double seen = 0.0; // see Moved
 };
 
@@ -113,7 +111,7 @@ struct HudState {
 };
 
 // What is over the game, see MenuSystem.
-enum class Screen { None, Main, Join, Pause };
+enum class Screen { None, Main, Join, Style, Pause };
 
 // Resource: the game under way.
 struct Level {
@@ -137,7 +135,9 @@ struct Level {
     ecs::entity player{ 0, 0 };
     glm::vec3 ear{ 0.0f }; // where it hears from
     ecs::entity view{ 0, 0 }; // at the eyes, with the camera
-    renderer::AssetId soldier{0}, rifle{0}, arms{0};
+    renderer::AssetId soldier{0};
+    // In the order of kGuns, and the arms that hold each.
+    std::vector<renderer::AssetId> guns = std::vector(kGuns.size(), renderer::AssetId{ 0 }), arms = guns;
     std::array<renderer::AssetId, enemy::kModelPaths.size()> enemies{ renderer::AssetId{0}, renderer::AssetId{0}, renderer::AssetId{0} };
     renderer::AssetId enemy_weapon{0};
     Sounds sounds;
@@ -147,6 +147,9 @@ struct Level {
     int shots = 0;
     int shots_hit = 0;
     Screen screen = Screen::None;
+    // This player's, from the menu, and the file it is kept in.
+    Style style;
+    std::string style_file;
     bool paused() const { return screen != Screen::None; }
     // The click that closed a menu is still held: it isn't a shot.
     bool clicking = false;
@@ -195,7 +198,8 @@ glm::vec3 start_of(Building const& building, net::ClientId client);
 void add_soldier(ecs::registry& reg, ecs::entity entity);
 
 // A player's weapon, in 3D: 70 long, the middle of its sight at the origin.
-components3d::MeshRenderer rifle_mesh(Level const& level);
+// `gun`: of kGuns.
+components3d::MeshRenderer gun_mesh(Level const& level, std::size_t gun);
 // What shows a player to the others.
 components3d::MeshRenderer soldier_mesh(Level const& level);
 // What shows and stops an enemy or a crate, for its copy on a client too.

@@ -263,7 +263,7 @@ template<typename Accessor>
 void wound(Accessor& sys, Level const& level, ecs::entity player, Health& health, float amount, glm::vec3 from)
 {
     health.from = from;
-    health.left = std::max(health.left - amount, 0.0f);
+    health.left = std::max(health.left - amount * health.armor, 0.0f);
     health.hurt = 1.0f;
     if (auto sounds = sys.template resource<audio::SoundQueue>(); sounds.is_valid() && player == level.player)
         sounds->play(level.sounds.hurt, { .volume = 0.8f, .pitch = random_between(0.95f, 1.05f) });

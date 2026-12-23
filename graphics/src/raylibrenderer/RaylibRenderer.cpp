@@ -488,7 +488,7 @@ bool RaylibRenderer::model_bounds(AssetId id, glm::vec3& low, glm::vec3& high) c
 }
 
 void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
-    float specular, components3d::Material const* material, components3d::Pose const* pose) const
+    float specular, components3d::Material const* material, components3d::Pose const* pose, components3d::MaterialColors const* colors) const
 {
     auto it = _models.find(id);
     if (it == _models.end())
@@ -567,7 +567,20 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
             model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = *texture;
         }
     }
+    // And the same for its colors. raylib puts a material of its own before
+    // the file's.
+    std::vector<::Color> own_colors;
+    if (colors != nullptr) {
+        for (int i = 1; i < model.materialCount && static_cast<std::size_t>(i) <= colors->colors.size(); ++i) {
+            ::Color& color = model.materials[i].maps[MATERIAL_MAP_DIFFUSE].color;
+            own_colors.push_back(color);
+            renderer::Color const& own = colors->colors[static_cast<std::size_t>(i - 1)];
+            color = ColorFromNormalized({ own.r(), own.g(), own.b(), own.a() });
+        }
+    }
     DrawModel(model, { 0.0f, 0.0f, 0.0f }, 1.0f, tint);
+    for (std::size_t i = 0; i < own_colors.size(); ++i)
+        model.materials[i + 1].maps[MATERIAL_MAP_DIFFUSE].color = own_colors[i];
     for (std::size_t i = 0; i < own_textures.size(); ++i)
         model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = own_textures[i];
     if (swap) {

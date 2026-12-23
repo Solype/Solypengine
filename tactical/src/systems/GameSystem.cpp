@@ -160,12 +160,13 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
     values->set("objective", text);
     values->set("hint", online ? "Échap : menu et commandes   •   " + std::to_string(up) + " / " + std::to_string(players) + " debout"
                                : std::string("Échap : menu et commandes"));
+    tactical::Gun const& gun = tactical::gun_of(*weapon);
     values->set("ammo", weapon->reloading > 0.0f ? std::string("--") : std::to_string(weapon->ammo));
-    std::snprintf(text, sizeof text, "/ %d", tactical::Weapon::kMagazine);
+    std::snprintf(text, sizeof text, "/ %d", gun.magazine);
     values->set("magazine", text);
-    values->set("weapon", weapon->reloading > 0.0f ? "RECHARGEMENT" : "FUSIL   •   AUTO");
-    values->set("ammo_ratio", weapon->reloading > 0.0f ? 1.0f - weapon->reloading / tactical::Weapon::kReloadTime
-                                                       : static_cast<float>(weapon->ammo) / static_cast<float>(tactical::Weapon::kMagazine));
+    values->set("weapon", weapon->reloading > 0.0f ? "RECHARGEMENT" : gun.label);
+    values->set("ammo_ratio", weapon->reloading > 0.0f ? 1.0f - weapon->reloading / gun.reload
+                                                       : static_cast<float>(weapon->ammo) / static_cast<float>(gun.magazine));
     values->set("charges", std::to_string(weapon->charges));
     if (health) {
         values->set("health", std::to_string(static_cast<int>(std::ceil(health->left))));

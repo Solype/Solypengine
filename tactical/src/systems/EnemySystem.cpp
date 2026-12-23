@@ -363,7 +363,7 @@ void EnemySystem::shoot(Accessor& sys, ecs::Command& command, Level& level, glm:
         shown.normal = other->normal;
     } else if (wall) {
         play_at(sys, level, level.sounds.impact, wall->point, 0.5f, 2500.0f);
-        if (!break_block(command, level, *wall, direction, Weapon::kPunch)) {
+        if (!break_block(command, level, *wall, direction, Punch{})) {
             leave_mark(command, level, wall->point, wall->normal);
             shown.normal = wall->normal;
         }

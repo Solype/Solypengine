@@ -42,6 +42,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::MeshRenderer,
         components3d::SkeletalAnimation,
         components3d::Pose,
+        components3d::MaterialColors,
         components3d::Light,
         components3d::Plane,
         components3d::Material,

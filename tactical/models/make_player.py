@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Makes what the players look like, out of the files of poly.pizza (CREDITS.md):
 
-  rifle.glb   the rifle and its holographic sight, in one, the lens open and at
-              the origin
-  player.glb  swat.glb and more clips: Rifle, Rifle_Crouch (the upper body, both
-              hands on the rifle), Rifle_Walk, Rifle_Run, Crouch, Crouch_Walk
-              (the legs, under hips that don't swing the rifle)
-  arms.glb    the arms of Rifle, for one's own view, in the axes of the rifle
+  held_<gun>.glb  each gun and its sight, in one, the middle of the lens at the
+                  origin. The rifle's: open
+  arms_<gun>.glb  the arms that hold it, for one's own view, in the axes of the gun
+  player.glb      swat.glb and more clips. Of the upper body, both hands on each
+                  gun: <gun>, <gun>_Crouch, <gun>_Sprint (held low, swinging). Of
+                  the legs, under hips that don't swing it: Rifle_Walk, Rifle_Run,
+                  Crouch, Crouch_Walk
 
-usage: make_player.py SWAT.glb RIFLE.glb SIGHT.glb OUTDIR
+usage: make_player.py DIR
+DIR: where swat.glb, rifle_west.glb, holographic.glb and the guns are, and where
+to write. Prints the table of Arsenal.hpp's `in_hands`.
 Needs numpy. No environment variable.
-example, from tactical/models: make_player.py swat.glb rifle_west.glb holographic.glb ."""
+example: make_player.py tactical/models"""
 import json
 import struct
 import sys
@@ -23,6 +26,17 @@ GRIP = np.array([0.0, -0.075, 0.112])
 GUARD = np.array([0.0, -0.004, -0.125])
 # The middle of the sight's lens: the origin of rifle.glb and arms.glb.
 LENS = np.array([0.0, 0.079, 0.02])
+# The other guns: they point at +x, in units of their own.
+#   size: meters in a unit; grip, guard, rail: where the hands and the sight go;
+#   sight: its size, 0 for one that has its own, whose middle is `rail`
+#   ahead: how much further it is held, in meters
+GUNS = {
+    "smg": dict(size=0.17, grip=(0.0, -0.05), guard=(1.25, 0.38), rail=(0.55, 0.88), sight=1.0, ahead=0.0),
+    "shotgun": dict(size=0.17, grip=(-0.05, -0.05), guard=(1.6, -0.12), rail=(0.75, 0.3), sight=1.0, ahead=-0.05),
+    "sniper": dict(size=0.17, grip=(-0.85, 0.1), guard=(0.5, 0.25), rail=(-0.3, 0.82), sight=0.0, ahead=0.0),
+    "pistol": dict(size=0.12, grip=(-0.05, 0.0), guard=(0.1, -0.2), rail=(0.15, 0.7), sight=0.6, ahead=0.08),
+    "smg_compact": dict(size=0.15, grip=(0.0, -0.05), guard=(1.5, 0.32), rail=(0.6, 0.72), sight=1.0, ahead=0.0),
+}
 # The rifle in the character's axes: it points at +z.
 STANDING = np.array([-0.08, 1.47, 0.505])
 CROUCHED = np.array([-0.08, 1.31, 0.72])
@@ -246,6 +260,8 @@ def make_rifle(rifle, sight, path):
         name = material["name"]
         parts.append((v - LENS, n, triangles[kept], name, COLORS.get(name, material["pbrMetallicRoughness"]["baseColorFactor"])))
     on_rail = pose.place("Attach_Scope")
+    global RAIL_TO_LENS
+    RAIL_TO_LENS = LENS - on_rail
     for v, n, triangles, material, _ in skinned(sight, Pose(sight)):
         name = material["name"]
         # Nor its own marks, in blue: the game draws them (Reticle).
@@ -254,28 +270,60 @@ def make_rifle(rifle, sight, path):
     save_still(path, parts)
 
 
+def make_gun(gun, name, sight, path):
+    """Returns where its lens and its guard are, in the axes of the rifle, its grip on the rifle's."""
+    turned = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
+    of = GUNS[name]
+    grip = np.array([*of["grip"], 0.0])
+
+    def place(points):
+        return (points - grip) @ turned.T * of["size"] + GRIP
+
+    rail = place(np.array([*of["rail"], 0.0]))
+    lens = rail + RAIL_TO_LENS * of["sight"]
+    parts = [(place(v) - lens, n @ turned.T, triangles, material["name"], material["pbrMetallicRoughness"]["baseColorFactor"])
+             for v, n, triangles, material, _ in skinned(gun, Pose(gun))]
+
+    def area(part):
+        a, b, c = (part[0][part[2][:, k]] for k in range(3))
+        return np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()
+
+    # The game paints the first two (weapon_colors, Style.hpp).
+    parts.sort(key=area, reverse=True)
+    for v, n, triangles, material, _ in skinned(sight, Pose(sight)) if of["sight"] else ():
+        if material["name"] not in ("M_PCL_Flat_Glass", "M_PCL_Flat_Blue.Cerulean"):
+            parts.append((v * of["sight"] + rail - lens, n, triangles, material["name"], COLORS[material["name"]]))
+    save_still(path, parts)
+    return lens, place(np.array([*of["guard"], 0.0]))
+
+
 FLIP = np.diag([-1.0, 1.0, -1.0])  # the rifle's axes in the character's
 
 
-def on_rifle(origin, point):
-    return origin + FLIP @ point / SCALE
+def hold(file, crouched, guard=GUARD, ahead=0.0, stride=None):
+    """Both hands on the gun, the left shoulder ahead. `stride`: running, 0 to 1 of a cycle, the gun low and across."""
+    swing = np.sin(2 * np.pi * stride) if stride is not None else 0.0
+    turned = np.eye(3) if stride is None else turn([0, 1, 0], 38 + 7 * swing) @ turn([1, 0, 0], 32)
+    origin = (CROUCHED if crouched else STANDING) + np.array([0.0, 0.0, ahead])
+    if stride is not None:
+        origin = origin + np.array([0.05 + 0.03 * swing, -0.13 + 0.015 * np.cos(4 * np.pi * stride), -0.05])
+    grip = origin + FLIP @ GRIP / SCALE
 
+    def on_gun(point):
+        return grip + turned @ FLIP @ (point - GRIP) / SCALE
 
-def hold(file, crouched):
-    """Both hands on the rifle, the left shoulder ahead."""
     pose = Pose(file, "Idle_Gun_Pointing")
     hand = pose.axes("Wrist.R")  # around a grip
     head = pose.axes("Head")
-    origin = CROUCHED if crouched else STANDING
     for bone, yaw, bend in ("Abdomen", -12, 22), ("Torso", -12, 14), ("Chest", -11, 4):
-        pose.turn(bone, turn([0, 1, 0], yaw))
+        pose.turn(bone, turn([0, 1, 0], yaw + 3 * swing))
         if crouched:
             pose.turn(bone, turn([1, 0, 0], bend))
     pose.set_axes("Head", turn([0, 0, 1], 6) @ turn([1, 0, 0], 6) @ head)
     pose.turn("Shoulder.L", turn([0, 1, 0], -18))
 
-    pose.reach("UpperArm.R", "LowerArm.R", "Wrist.R", on_rifle(origin, GRIP) + np.array([-0.012, 0.012, -0.072]), np.array([-0.75, -0.9, -0.2]))
-    pose.set_axes("Wrist.R", turn([1, 0, 0], 12) @ hand)
+    pose.reach("UpperArm.R", "LowerArm.R", "Wrist.R", on_gun(GRIP) + turned @ np.array([-0.012, 0.012, -0.072]), np.array([-0.75, -0.9, -0.2]))
+    pose.set_axes("Wrist.R", turned @ turn([1, 0, 0], 12) @ hand)
     # The left one is the right one in a mirror: its fingers closed the same, its palm up.
     mirror = np.diag([-1.0, 1.0, 1.0])
     for finger in "Index", "Middle", "Ring", "Pinky", "Thumb":
@@ -285,9 +333,9 @@ def hold(file, crouched):
                 x, y, z, w = pose.local[right][1]
                 pose.local[left][1] = np.array([x, -y, -z, w])
     palm = mirror @ (hand.T @ np.array([1.0, 0.0, 0.0]))
-    fingers = unit(np.array([-0.45, 0.12, 0.88]))
-    up = unit(np.array([-0.25, 1.0, 0.0]))
-    pose.reach("UpperArm.L", "LowerArm.L", "Wrist.L", on_rifle(origin, GUARD) + np.array([0.035, -0.05, -0.055]), np.array([0.55, -1.0, 0.0]))
+    fingers = turned @ unit(np.array([-0.45, 0.12, 0.88]))
+    up = turned @ unit(np.array([-0.25, 1.0, 0.0]))
+    pose.reach("UpperArm.L", "LowerArm.L", "Wrist.L", on_gun(guard) + turned @ np.array([0.035, -0.05, -0.055]), np.array([0.55, -1.0, 0.0]))
     axes = between(pose.axes("Wrist.L")[:, 1], fingers) @ pose.axes("Wrist.L")
     now = axes @ palm
     wanted = unit(up - fingers * (up @ fingers))
@@ -344,41 +392,50 @@ def add_clip(file, name, times, poses, bones):
 
 
 def main():
-    if len(sys.argv) != 5 or sys.argv[1] in ("-h", "--help"):
+    if len(sys.argv) != 2 or sys.argv[1] in ("-h", "--help"):
         print(__doc__)
         sys.exit(0 if sys.argv[1:2] in (["-h"], ["--help"]) else 2)
-    swat, rifle, sight, out = File(sys.argv[1]), File(sys.argv[2]), File(sys.argv[3]), sys.argv[4]
-    make_rifle(rifle, sight, out + "/rifle.glb")
+    out = sys.argv[1]
+    swat, rifle, sight = (File(f"{out}/{name}.glb") for name in ("swat", "rifle_west", "holographic"))
+    make_rifle(rifle, sight, out + "/held_rifle.glb")
+    # Lens, guard, how far ahead.
+    guns = {"rifle": (LENS, GUARD, 0.0)}
+    for name, of in GUNS.items():
+        guns[name] = (*make_gun(File(f"{out}/{name}.glb"), name, sight, f"{out}/held_{name}.glb"), of["ahead"])
     for material in swat.json["materials"]:
         if material["name"] in COLORS:
             material["pbrMetallicRoughness"]["baseColorFactor"] = list(COLORS[material["name"]])
 
     joints = [swat.nodes[j]["name"] for j in swat.json["skins"][0]["joints"]]
-    standing, low = hold(swat, False), hold(swat, True)
     kept = ("UpperArm", "LowerArm", "Wrist", "Index", "Middle", "Ring", "Pinky", "Thumb")
-    arms = []
-    for v, n, triangles, material, follows in skinned(swat, standing):
-        mine = np.char.startswith(follows[:, None].astype(str), kept)[triangles.reshape(-1)].any(1).reshape(-1, 3).all(1)
-        color = material["pbrMetallicRoughness"]["baseColorFactor"]
-        arms.append(((v - STANDING) @ FLIP * SCALE - LENS, n @ FLIP, triangles[mine], material["name"], color))
-    save_still(out + "/arms.glb", [a for a in arms if len(a[2])])
-
     walk = np.linspace(0, max(t[-1] for _, t, _ in curves(swat, "Walk")), 25)
     run = np.linspace(0, max(t[-1] for _, t, _ in curves(swat, "Run")), 20)
-    new = [("Rifle", [0.0, 1.0], [standing] * 2), ("Rifle_Crouch", [0.0, 1.0], [low] * 2),
-           ("Rifle_Walk", walk, [steady(swat, "Walk", t) for t in walk]), ("Rifle_Run", run, [steady(swat, "Run", t) for t in run]),
-           ("Crouch", [0.0, 1.0], [crouch(swat, "Idle_Gun", 0.0)] * 2), ("Crouch_Walk", walk, [crouch(swat, "Walk", t) for t in walk])]
-    for name, times, poses in new:
+    upper = []
+    for name, (lens, guard, ahead) in guns.items():
+        print(name)
+        standing, low = hold(swat, False, guard, ahead), hold(swat, True, guard, ahead)
+        origin = STANDING + np.array([0.0, 0.0, ahead])
+        arms = []
+        for v, n, triangles, material, follows in skinned(swat, standing):
+            mine = np.char.startswith(follows[:, None].astype(str), kept)[triangles.reshape(-1)].any(1).reshape(-1, 3).all(1)
+            color = material["pbrMetallicRoughness"]["baseColorFactor"]
+            arms.append(((v - origin) @ FLIP * SCALE - lens, n @ FLIP, triangles[mine], material["name"], color))
+        save_still(f"{out}/arms_{name}.glb", [a for a in arms if len(a[2])])
+        title = name.capitalize()
+        upper += [(title, [0.0, 1.0], [standing] * 2), (title + "_Crouch", [0.0, 1.0], [low] * 2),
+                  (title + "_Sprint", run, [hold(swat, False, guard, ahead, t / run[-1]) for t in run])]
+        # y and z exchanged, which also turns the other way.
+        wrist = standing.axes("Wrist.R")
+        x, y, z = wrist.T @ (origin + FLIP @ lens / SCALE - standing.place("Wrist.R")) * SCALE * 100
+        a, b, c, w = quaternion_of(wrist.T @ FLIP)
+        print(f"  from Wrist.R {x:.2f}, {z:.2f}, {y:.2f}, turned (wxyz) {w:.4f}, {-a:.4f}, {-c:.4f}, {-b:.4f}")
+
+    # In the order of Level.hpp's `player` and of Arsenal.hpp's kGuns.
+    legs = [("Rifle_Walk", walk, [steady(swat, "Walk", t) for t in walk]), ("Rifle_Run", run, [steady(swat, "Run", t) for t in run]),
+            ("Crouch", [0.0, 1.0], [crouch(swat, "Idle_Gun", 0.0)] * 2), ("Crouch_Walk", walk, [crouch(swat, "Walk", t) for t in walk])]
+    for name, times, poses in legs + upper:
         add_clip(swat, name, times, poses, joints)
     swat.save(out + "/player.glb")
-
-    # kRifleInHands and kRifleInHandsTurn, AppearanceSystem.cpp: y and z
-    # exchanged, which also turns the other way.
-    for name, pose, origin in ("Rifle", standing, STANDING), ("Rifle_Crouch", low, CROUCHED):
-        wrist = pose.axes("Wrist.R")
-        x, y, z = wrist.T @ (origin + FLIP @ LENS / SCALE - pose.place("Wrist.R")) * SCALE * 100
-        a, b, c, w = quaternion_of(wrist.T @ FLIP)
-        print(f"{name}: from Wrist.R {x:.2f}, {z:.2f}, {y:.2f}, turned (wxyz) {w:.4f}, {-a:.4f}, {-c:.4f}, {-b:.4f}")
 
 
 main()

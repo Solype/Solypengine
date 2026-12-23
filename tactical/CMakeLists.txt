@@ -39,8 +39,10 @@ endif()
 
 # The sounds: sounds/make_sounds.py.
 file(GLOB TACTICAL_SOUNDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sounds/*.wav)
-# Those of Level.hpp only: models/CREDITS.md has them all.
-foreach(model player rifle arms punk hoodie worker pistol)
+# Those of Level.hpp and Arsenal.hpp only: models/CREDITS.md has them all.
+foreach(model player punk hoodie worker pistol
+        held_rifle held_smg held_shotgun held_sniper held_pistol held_smg_compact
+        arms_rifle arms_smg arms_shotgun arms_sniper arms_pistol arms_smg_compact)
     file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/models/${model}.glb DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
 endforeach()
 file(COPY ${TACTICAL_SOUNDS} ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LiberationSans-Bold.ttf
@@ -62,6 +64,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
         src/Building.cpp
         src/Plan.cpp
         src/Decor.cpp
+        src/Style.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Mesh3D.cpp
@@ -85,7 +88,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
     add_dependencies(tactical_tests tactical ${TACTICAL_PLUGINS})
     # From the root: it reads ./games/tactical.
     # One each, to run at the same time.
-    foreach(part start keys targets friends walls windows enemies stealth moves stairs floors flow menu net host lag rewind)
+    foreach(part start keys targets friends loadout walls windows enemies stealth moves stairs floors flow menu net host lag rewind)
         add_test(NAME tactical_${part}
             COMMAND tactical_tests ${part} $<TARGET_FILE:tactical> ${CMAKE_SOURCE_DIR}/games/tactical.systems ${plugin_files}
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

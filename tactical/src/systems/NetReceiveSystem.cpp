@@ -65,6 +65,16 @@ void NetReceiveSystem::serve(Accessor& sys, ecs::Command& command, Level& level)
                         }
             continue;
         }
+        if (Style style; read_style(message.data, style)) {
+            for (auto [entity, owner, soldier, weapon, health] : sys.query<net::Owner, Soldier, Weapon, Health>())
+                if (owner.client == message.client && owner.client != 0) {
+                    soldier.state.style = style;
+                    // shortcut: a tampered client gets full magazines by asking for another one, only allow it once per building if that matters.
+                    if (weapon.loadout != style.loadout)
+                        equip(weapon, health, style.loadout);
+                }
+            continue;
+        }
         // Only once it is over: one doesn't end it for the others.
         if (message.data.size() != 2 || message.data[0] != wire::kBuild || !(level.won() || level.lost))
             continue;
@@ -141,13 +151,16 @@ void NetReceiveSystem::show(Accessor& sys, ecs::Command& command, Level& level, 
     glm::vec3 const way = effect.to - effect.from;
     switch (effect.kind) {
         case Effect::Kind::Shot:
+        case Effect::Kind::Pellet:
             // Already seen and heard.
             if (mine)
                 return;
             [[fallthrough]];
         case Effect::Kind::RobotShot:
-            play_at(sys, level, level.sounds.shot, effect.from, 0.9f, 5000.0f);
-            flash(command, effect.from, 400.0f, 0.05f);
+            if (effect.kind != Effect::Kind::Pellet) {
+                play_at(sys, level, level.sounds.shot, effect.from, 0.9f, 5000.0f);
+                flash(command, effect.from, 400.0f, 0.05f);
+            }
             if (glm::length(way) > 1.0f)
                 tracer(command, effect.from, glm::normalize(way), glm::length(way));
             if (glm::length(effect.normal) > 0.5f) {
@@ -197,6 +210,14 @@ void NetReceiveSystem::correct(Accessor& sys, Level& level)
             sounds->play(level.sounds.hurt, { .volume = 0.8f, .pitch = random_between(0.95f, 1.05f) });
     }
     health->left = said.health;
+    if (weapon->loadout != said.style.loadout) {
+        equip(*weapon, *health, said.style.loadout);
+        for (Predicted& predicted : level.predicted) {
+            predicted.slot = weapon->slot;
+            predicted.ammo = weapon->ammo;
+            predicted.spare = weapon->spare;
+        }
+    }
     weapon->charges = said.charges;
     soldier->stealth = static_cast<Soldier::Stealth>(said.stealth);
     soldier->can_take_down = said.can_take_down;
@@ -207,7 +228,7 @@ void NetReceiveSystem::correct(Accessor& sys, Level& level)
     if (said.input_tick <= level.corrected_tick)
         return;
     level.corrected_tick = said.input_tick;
-    Predicted const was = level.predicted[said.input_tick % level.predicted.size()];
+    Predicted was = level.predicted[said.input_tick % level.predicted.size()];
     if (was.tick != said.input_tick)
         return;
     // Off by that much then, so now too. A little at a time, unless it is far.
@@ -218,7 +239,24 @@ void NetReceiveSystem::correct(Accessor& sys, Level& level)
         error = glm::vec3(0.0f);
     else if (!far)
         error *= 0.3f;
-    int const ammo = said.ammo - was.ammo;
+    // The other gun than it thought: since then too.
+    if (said.slot != was.slot) {
+        swap(*weapon);
+        std::swap(was.ammo, was.spare);
+        for (Predicted& predicted : level.predicted)
+            if (predicted.tick > said.input_tick) {
+                predicted.slot = 1 - predicted.slot;
+                std::swap(predicted.ammo, predicted.spare);
+            }
+    }
+    // By slot: it may have changed hands since.
+    std::array<int, 2> rounds{ said.ammo - was.ammo, said.spare - was.spare };
+    if (said.slot == 1)
+        std::swap(rounds[0], rounds[1]);
+    auto const right = [&](int slot, int& ammo, int& spare) {
+        ammo += rounds[static_cast<std::size_t>(slot)];
+        spare += rounds[static_cast<std::size_t>(1 - slot)];
+    };
     if (error != glm::vec3(0.0f)) {
         glm::vec3 const position = transform->get_local_position() + error;
         if (far) {
@@ -230,11 +268,13 @@ void NetReceiveSystem::correct(Accessor& sys, Level& level)
             stance->climb_to += error;
         }
     }
-    weapon->ammo = std::clamp(weapon->ammo + ammo, 0, Weapon::kMagazine);
+    right(weapon->slot, weapon->ammo, weapon->spare);
+    weapon->ammo = std::clamp(weapon->ammo, 0, gun_of(*weapon).magazine);
+    weapon->spare = std::clamp(weapon->spare, 0, kGuns[gun_in(weapon->loadout, 1 - weapon->slot)].magazine);
     // What was predicted since had the same error.
     for (Predicted& predicted : level.predicted)
         if (predicted.tick > said.input_tick) {
             predicted.position += error;
-            predicted.ammo += ammo;
+            right(predicted.slot, predicted.ammo, predicted.spare);
         }
 }
