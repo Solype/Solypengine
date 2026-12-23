@@ -23,9 +23,26 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
             collider.offset = { 0.0f, 0.0f, size.z * 0.5f };
             collider.channels = channel::kSolid | channel::kDebris;
             ecs::GlobalTransform global = placed(transform);
+            // Seen by its details, below.
+            if (furniture(box.material)) {
+                shown.push_back(command.create_entity(std::move(global), std::move(transform), std::move(collider), LevelPiece{}));
+                continue;
+            }
             shown.push_back(command.create_entity(std::move(global), std::move(transform),
-                components3d::Cuboid{ glm::vec3(size.x, size.z, size.y), color_of(box.material), box.material == Material::Ceramic ? 1.0f : 0.25f, surface_of(box.material) }, std::move(collider),
+                components3d::Cuboid{ glm::vec3(size.x, size.z, size.y), color_of(box.material), 0.25f, surface_of(box.material) }, std::move(collider),
                 LevelPiece{}));
         }
+        if (level->headless)
+            continue;
+        glm::vec3 const corner = block_corner({ 0, 0, 0 });
+        components3d::CuboidChunk look;
+        for (Detail const& detail : level->building.details(chunk)) {
+            glm::vec3 const size = detail.high - detail.low;
+            Paint const paint = paint_of(detail.look);
+            look.add({ corner + glm::vec3(glm::vec2(detail.low + detail.high) * 0.5f, detail.low.z), glm::vec3(size.x, size.z, size.y),
+                paint.color, paint.specular, paint.surface });
+        }
+        if (!look.boxes().empty())
+            shown.push_back(command.create_entity(placed(ecs::Transform{}), ecs::Transform{}, std::move(look), components3d::NotOccluding{}, LevelPiece{}));
     }
 }

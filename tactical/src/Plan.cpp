@@ -1,6 +1,6 @@
 // What a seed makes: the rooms along their corridor, what each is for, and
 // its furniture.
-#include "Building.hpp"
+#include "Decor.hpp"
 #include <algorithm>
 #include <random>
 
@@ -18,6 +18,7 @@ struct Part {
     Material material;
 };
 struct Shape {
+    Piece piece;
     glm::ivec2 size;
     std::vector<Part> parts;
     // Pushed around instead of made of blocks.
@@ -32,85 +33,87 @@ constexpr Material kCeramic = Material::Ceramic;
 // One block is 25 cm: a seat is 2 high, a table 3, a counter 4.
 Shape desk()
 {
-    return { { 6, 6 }, { { { 0, 0, 0 }, { 1, 3, 2 }, kWood }, { { 5, 0, 0 }, { 1, 3, 2 }, kWood }, { { 0, 0, 2 }, { 6, 3, 1 }, kWood },
+    return { Piece::Desk, { 6, 6 }, { { { 0, 0, 0 }, { 1, 3, 2 }, kWood }, { { 5, 0, 0 }, { 1, 3, 2 }, kWood }, { { 0, 0, 2 }, { 6, 3, 1 }, kWood },
         { { 2, 0, 3 }, { 2, 1, 1 }, kMetal }, { { 2, 4, 0 }, { 2, 2, 2 }, kFabric }, { { 2, 5, 2 }, { 2, 1, 2 }, kFabric } } };
 }
 // Two people face to face, a screen between them.
 Shape twin_desk()
 {
-    return { { 6, 11 }, { { { 0, 5, 0 }, { 6, 1, 5 }, kFabric }, { { 0, 2, 2 }, { 6, 3, 1 }, kWood }, { { 0, 6, 2 }, { 6, 3, 1 }, kWood },
+    return { Piece::TwinDesk, { 6, 11 }, { { { 0, 5, 0 }, { 6, 1, 5 }, kFabric }, { { 0, 2, 2 }, { 6, 3, 1 }, kWood }, { { 0, 6, 2 }, { 6, 3, 1 }, kWood },
         { { 0, 2, 0 }, { 1, 3, 2 }, kWood }, { { 5, 2, 0 }, { 1, 3, 2 }, kWood }, { { 0, 6, 0 }, { 1, 3, 2 }, kWood },
         { { 5, 6, 0 }, { 1, 3, 2 }, kWood }, { { 2, 4, 3 }, { 2, 1, 1 }, kMetal }, { { 2, 6, 3 }, { 2, 1, 1 }, kMetal },
         { { 2, 0, 0 }, { 2, 1, 4 }, kFabric }, { { 2, 1, 0 }, { 2, 1, 2 }, kFabric }, { { 2, 10, 0 }, { 2, 1, 4 }, kFabric },
         { { 2, 9, 0 }, { 2, 1, 2 }, kFabric } } };
 }
-Shape bookcase() { return { { 6, 1 }, { { { 0, 0, 0 }, { 6, 1, 8 }, kWood } } }; }
-Shape cabinet() { return { { 4, 2 }, { { { 0, 0, 0 }, { 4, 2, 4 }, kMetal } } }; }
-Shape locker() { return { { 4, 2 }, { { { 0, 0, 0 }, { 4, 2, 7 }, kMetal } } }; }
-Shape bench() { return { { 6, 2 }, { { { 0, 0, 0 }, { 6, 2, 2 }, kWood } } }; }
-Shape board() { return { { 6, 1 }, { { { 0, 0, 3 }, { 6, 1, 4 }, kCeramic } } }; }
+Shape bookcase() { return { Piece::Bookcase, { 6, 1 }, { { { 0, 0, 0 }, { 6, 1, 8 }, kWood } } }; }
+Shape cabinet() { return { Piece::Cabinet, { 4, 2 }, { { { 0, 0, 0 }, { 4, 2, 4 }, kMetal } } }; }
+Shape locker() { return { Piece::Locker, { 4, 2 }, { { { 0, 0, 0 }, { 4, 2, 7 }, kMetal } } }; }
+Shape bench() { return { Piece::Bench, { 6, 2 }, { { { 0, 0, 0 }, { 6, 2, 2 }, kWood } } }; }
+Shape board() { return { Piece::Board, { 6, 1 }, { { { 0, 0, 3 }, { 6, 1, 4 }, kCeramic } } }; }
 // Metal uprights, boxes on wooden boards: one sees between them.
 Shape rack()
 {
-    return { { 8, 2 }, { { { 0, 0, 0 }, { 1, 2, 8 }, kMetal }, { { 7, 0, 0 }, { 1, 2, 8 }, kMetal }, { { 1, 0, 2 }, { 6, 2, 1 }, kWood },
+    return { Piece::Rack, { 8, 2 }, { { { 0, 0, 0 }, { 1, 2, 8 }, kMetal }, { { 7, 0, 0 }, { 1, 2, 8 }, kMetal }, { { 1, 0, 2 }, { 6, 2, 1 }, kWood },
         { { 1, 0, 5 }, { 6, 2, 1 }, kWood }, { { 1, 0, 0 }, { 2, 2, 2 }, kFabric }, { { 4, 0, 3 }, { 2, 2, 1 }, kFabric },
         { { 2, 0, 6 }, { 3, 2, 1 }, kFabric } } };
 }
 Shape meeting_table(int length)
 {
-    Shape shape{ { length, 8 }, { { { 1, 3, 0 }, { 1, 2, 2 }, kWood }, { { length - 2, 3, 0 }, { 1, 2, 2 }, kWood },
+    Shape shape{ Piece::MeetingTable, { length, 8 }, { { { 1, 3, 0 }, { 1, 2, 2 }, kWood }, { { length - 2, 3, 0 }, { 1, 2, 2 }, kWood },
         { { 0, 2, 2 }, { length, 4, 1 }, kWood } } };
     for (int x = 1; x + 2 <= length; x += 3)
         for (int const y : { 0, 7 })
             shape.parts.push_back({ { x, y, 0 }, { 2, 1, 3 }, kFabric });
     return shape;
 }
-Shape table() { return { { 4, 4 }, { { { 1, 1, 0 }, { 2, 2, 2 }, kWood }, { { 0, 0, 2 }, { 4, 4, 1 }, kWood } } }; }
+Shape table() { return { Piece::Table, { 4, 4 }, { { { 1, 1, 0 }, { 2, 2, 2 }, kWood }, { { 0, 0, 2 }, { 4, 4, 1 }, kWood } } }; }
 Shape counter()
 {
-    return { { 9, 2 }, { { { 0, 0, 0 }, { 9, 2, 3 }, kWood }, { { 0, 0, 3 }, { 3, 2, 1 }, kCeramic }, { { 3, 0, 3 }, { 3, 2, 1 }, kMetal },
+    return { Piece::Counter, { 9, 2 }, { { { 0, 0, 0 }, { 9, 2, 3 }, kWood }, { { 0, 0, 3 }, { 3, 2, 1 }, kCeramic }, { { 3, 0, 3 }, { 3, 2, 1 }, kMetal },
         { { 6, 0, 3 }, { 3, 2, 1 }, kCeramic } } };
 }
-Shape fridge() { return { { 3, 3 }, { { { 0, 0, 0 }, { 3, 3, 7 }, kMetal } } }; }
-Shape island() { return { { 8, 3 }, { { { 0, 0, 0 }, { 8, 3, 3 }, kWood }, { { 0, 0, 3 }, { 8, 3, 1 }, kCeramic } } }; }
+Shape fridge() { return { Piece::Fridge, { 3, 3 }, { { { 0, 0, 0 }, { 3, 3, 7 }, kMetal } } }; }
+Shape island() { return { Piece::Island, { 8, 3 }, { { { 0, 0, 0 }, { 8, 3, 3 }, kWood }, { { 0, 0, 3 }, { 8, 3, 1 }, kCeramic } } }; }
 Shape sofa()
 {
-    return { { 8, 3 }, { { { 0, 0, 0 }, { 8, 1, 4 }, kFabric }, { { 0, 1, 0 }, { 1, 2, 3 }, kFabric }, { { 7, 1, 0 }, { 1, 2, 3 }, kFabric },
+    return { Piece::Sofa, { 8, 3 }, { { { 0, 0, 0 }, { 8, 1, 4 }, kFabric }, { { 0, 1, 0 }, { 1, 2, 3 }, kFabric }, { { 7, 1, 0 }, { 1, 2, 3 }, kFabric },
         { { 1, 1, 0 }, { 6, 2, 2 }, kFabric } } };
 }
-Shape low_table() { return { { 4, 2 }, { { { 0, 0, 0 }, { 4, 2, 1 }, kWood } } }; }
+Shape low_table() { return { Piece::LowTable, { 4, 2 }, { { { 0, 0, 0 }, { 4, 2, 1 }, kWood } } }; }
 Shape stalls(int count)
 {
-    Shape shape{ { count * 4 + 1, 5 }, {} };
+    Shape shape{ Piece::Stalls, { count * 4 + 1, 5 }, {} };
     for (int i = 0; i <= count; ++i)
         shape.parts.push_back({ { i * 4, 0, 0 }, { 1, 5, 7 }, kWood });
     for (int i = 0; i < count; ++i)
         shape.parts.push_back({ { i * 4 + 1, 0, 0 }, { 3, 2, 2 }, kCeramic });
     return shape;
 }
-Shape basins() { return { { 6, 2 }, { { { 0, 0, 0 }, { 6, 2, 3 }, kCeramic } } }; }
-Shape servers(int length) { return { { length, 3 }, { { { 0, 0, 0 }, { length, 3, 8 }, kMetal } } }; }
+Shape basins() { return { Piece::Basins, { 6, 2 }, { { { 0, 0, 0 }, { 6, 2, 3 }, kCeramic } } }; }
+Shape servers(int length) { return { Piece::Servers, { length, 3 }, { { { 0, 0, 0 }, { length, 3, 8 }, kMetal } } }; }
 Shape reception()
 {
-    return { { 10, 4 }, { { { 0, 3, 0 }, { 10, 1, 4 }, kWood }, { { 0, 0, 0 }, { 1, 3, 4 }, kWood }, { { 4, 2, 2 }, { 3, 1, 1 }, kWood },
+    return { Piece::Reception, { 10, 4 }, { { { 0, 3, 0 }, { 10, 1, 4 }, kWood }, { { 0, 0, 0 }, { 1, 3, 4 }, kWood }, { { 4, 2, 2 }, { 3, 1, 1 }, kWood },
         { { 5, 2, 3 }, { 1, 1, 1 }, kMetal } } };
 }
 // Between two people who'd rather not see each other: one hides behind it,
 // crouched or not quite upright.
-Shape screen() { return { { 7, 1 }, { { { 0, 0, 0 }, { 7, 1, 6 }, kFabric } } }; }
-Shape pillar() { return { { 2, 2 }, { { { 0, 0, 0 }, { 2, 2, kBlocks.z }, Material::Hard } } }; }
-Shape crate() { return { { 4, 4 }, {}, true }; }
+Shape screen() { return { Piece::Screen, { 7, 1 }, { { { 0, 0, 0 }, { 7, 1, 6 }, kFabric } } }; }
+Shape pillar() { return { Piece::None, { 2, 2 }, { { { 0, 0, 0 }, { 2, 2, kBlocks.z }, Material::Hard } } }; }
+Shape crate() { return { Piece::None, { 4, 4 }, {}, true }; }
 
 struct Builder {
     Building& building;
     std::mt19937& random;
     std::vector<Building::Room>& rooms;
     std::vector<glm::ivec2>& crates;
+    std::vector<Detail>& details;
     struct Door {
         glm::ivec2 middle;
         bool along_x;
     };
     std::vector<Door> doors;
+    std::vector<Opening> openings;
     // Where nobody stands, and where nothing may be put.
     std::vector<bool> blocked = std::vector<bool>(static_cast<std::size_t>(kBlocks.x * kBlocks.y), false);
     std::vector<bool> reserved = blocked;
@@ -154,6 +157,7 @@ struct Builder {
         for (int i = kDoorFrom; i <= kDoorTo; ++i)
             for (int z = bottom; z < kDoorHeight; ++z)
                 building.set(block(along_x, line, cell * kCell + i, z), Material::None);
+        openings.push_back({ along_x, line, cell, bottom });
         if (bottom == 0)
             doors.push_back({ glm::ivec2(block(along_x, line, cell * kCell + kCell / 2, 0)), along_x });
     }
@@ -429,6 +433,7 @@ struct Builder {
                 for (int y = 0; y < part.size.y; ++y)
                     for (int x = 0; x < part.size.x; ++x)
                         building.set({ place(part.low.x + x, part.low.y + y), part.low.z + z }, part.material);
+        dress(details, shape.piece, shape.size, corner, turn);
         return true;
     }
 
@@ -619,7 +624,7 @@ Building::Building(std::uint32_t seed) : Building()
 {
     // Its output is set by the standard, unlike the distributions'.
     std::mt19937 random(seed);
-    Builder builder{ .building = *this, .random = random, .rooms = _rooms, .crates = _crates, .doors = {} };
+    Builder builder{ .building = *this, .random = random, .rooms = _rooms, .crates = _crates, .details = _details, .doors = {}, .openings = {} };
 
     // Around: hard, with windows and a few panels to blow up.
     for (bool const along_x : { true, false }) {
@@ -667,6 +672,8 @@ Building::Building(std::uint32_t seed) : Building()
         if (_targets.size() < kMaxTargets)
             if (auto const place = builder.stand_in(room, { _entrance * kCell + kCell / 2, kBlocks.y - 1 }))
                 _targets.push_back(*place);
+    dress_walls(_details, *this, builder.openings, seed);
+    sort_details();
     _changed.fill(true);
 }
 

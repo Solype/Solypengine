@@ -337,4 +337,68 @@ std::vector<Building::Box> Building::boxes(int chunk) const
     return result;
 }
 
+// The blocks a detail goes with, both ends in it.
+static std::pair<glm::ivec3, glm::ivec3> holders(Detail const& detail)
+{
+    if (detail.whole)
+        return { detail.held, detail.held };
+    return { glm::ivec3(glm::floor(detail.low / kBlock + 0.001f)) + detail.held, glm::ivec3(glm::ceil(detail.high / kBlock - 0.001f)) - 1 + detail.held };
+}
+
+void Building::sort_details()
+{
+    for (std::uint32_t i = 0; i < _details.size(); ++i) {
+        auto const [first, last] = holders(_details[i]);
+        glm::ivec3 const low = glm::max(first, glm::ivec3(0)) / kCell;
+        glm::ivec3 const high = glm::min(last, kBlocks - 1) / kCell;
+        for (int y = low.y; y <= high.y; ++y)
+            for (int x = low.x; x <= high.x; ++x)
+                _by_chunk[static_cast<std::size_t>(y * kChunksX + x)].push_back(i);
+    }
+}
+
+std::vector<Detail> Building::details(int chunk) const
+{
+    glm::ivec3 const corner{ chunk % kChunksX * kCell, chunk / kChunksX * kCell, 0 };
+    glm::ivec3 const end = glm::min(corner + glm::ivec3{ kCell, kCell, kBlocks.z }, kBlocks) - 1;
+    std::vector<Detail> left;
+    for (std::uint32_t const i : _by_chunk[static_cast<std::size_t>(chunk)]) {
+        Detail const& detail = _details[i];
+        auto const [first, last] = holders(detail);
+        if (detail.whole) {
+            if (at(detail.held) != Material::None)
+                left.push_back(detail);
+            continue;
+        }
+        glm::ivec3 const from = glm::max(first, corner);
+        glm::ivec3 const to = glm::min(last, end);
+        auto const add = [&](glm::ivec3 a, glm::ivec3 b) {
+            Detail part = detail;
+            part.low = glm::max(part.low, glm::vec3(a - detail.held) * kBlock);
+            part.high = glm::min(part.high, glm::vec3(b + 1 - detail.held) * kBlock);
+            left.push_back(part);
+        };
+        bool all = true;
+        for (int z = from.z; z <= to.z; ++z)
+            for (int y = from.y; y <= to.y; ++y)
+                for (int x = from.x; x <= to.x; ++x)
+                    all = all && at({ x, y, z }) != Material::None;
+        if (all) {
+            add(from, to);
+            continue;
+        }
+        // Row by row.
+        for (int z = from.z; z <= to.z; ++z)
+            for (int y = from.y; y <= to.y; ++y)
+                for (int x = from.x; x <= to.x; ++x) {
+                    int const start = x;
+                    while (x <= to.x && at({ x, y, z }) != Material::None)
+                        ++x;
+                    if (x > start)
+                        add({ start, y, z }, { x - 1, y, z });
+                }
+    }
+    return left;
+}
+
 }

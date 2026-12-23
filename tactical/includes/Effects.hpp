@@ -57,6 +57,53 @@ inline renderer::Color color_of(Material material)
     return renderer::Color::from_rgba8(176, 112, 88);
 }
 
+// Of a Building's Detail.
+struct Paint {
+    renderer::Color color;
+    float specular = 0.2f;
+    components3d::Surface surface = components3d::Surface::Flat;
+};
+inline Paint paint_of(Look look)
+{
+    using components3d::Surface;
+    auto const rgb = [](int r, int g, int b) { return renderer::Color::from_rgba8(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(b)); };
+    switch (look) {
+        case Look::Oak: return { rgb(196, 152, 104), 0.3f, Surface::Wood };
+        case Look::Walnut: return { rgb(116, 76, 50), 0.35f, Surface::Wood };
+        case Look::White: return { rgb(226, 226, 222), 0.4f };
+        case Look::Grey: return { rgb(150, 154, 158), 0.3f };
+        case Look::Dark: return { rgb(52, 54, 58), 0.4f };
+        case Look::Black: return { rgb(24, 25, 28), 0.6f };
+        case Look::Steel: return { rgb(148, 156, 164), 0.8f };
+        case Look::Chrome: return { rgb(206, 210, 214), 1.5f };
+        case Look::Blue: return { rgb(62, 98, 138), 0.0f, Surface::Fabric };
+        case Look::Teal: return { rgb(58, 122, 122), 0.1f };
+        case Look::Charcoal: return { rgb(66, 70, 78), 0.0f, Surface::Fabric };
+        case Look::Orange: return { rgb(222, 122, 48), 0.1f };
+        case Look::Screen: return { rgb(96, 168, 230), 1.0f };
+        case Look::Green: return { rgb(80, 255, 120), 1.0f };
+        case Look::Azure: return { rgb(110, 176, 236), 0.4f };
+        case Look::Paper: return { rgb(244, 242, 234), 0.0f };
+        case Look::Stone: return { rgb(92, 94, 100), 1.0f };
+        case Look::Porcelain: return { rgb(240, 242, 244), 1.2f };
+        case Look::Mirror: return { rgb(178, 200, 212), 2.0f };
+        case Look::BookRed: return { rgb(158, 48, 44), 0.1f };
+        case Look::BookBlue: return { rgb(44, 78, 130), 0.1f };
+        case Look::BookGreen: return { rgb(62, 118, 74), 0.1f };
+        case Look::BookYellow: return { rgb(214, 172, 66), 0.1f };
+        case Look::BookCream: return { rgb(222, 206, 172), 0.1f };
+        case Look::BookBrown: return { rgb(110, 76, 56), 0.1f };
+        case Look::Cardboard: return { rgb(184, 142, 96), 0.0f };
+        case Look::Leaf: return { rgb(66, 128, 58), 0.1f };
+        case Look::Clay: return { rgb(178, 98, 66), 0.1f };
+        case Look::Red: return { rgb(198, 40, 36), 0.6f };
+        case Look::Trim: return { rgb(92, 66, 48), 0.3f };
+        case Look::Skirting: return { rgb(58, 60, 66), 0.3f };
+        case Look::kCount: break;
+    }
+    return { rgb(255, 0, 255) };
+}
+
 template<typename Spawner>
 void throw_piece(Spawner& spawner, glm::vec3 center, float size, renderer::Color color, glm::vec3 velocity, float lifetime)
 {

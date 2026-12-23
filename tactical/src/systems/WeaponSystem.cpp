@@ -1,6 +1,7 @@
 #include "WeaponSystem.hpp"
 #include "SoldierShape.hpp"
 #include "Controls.hpp"
+#include "Net.hpp"
 #include "Effects.hpp"
 #include "SoldierSystem.hpp"
 #include "systems/PhysicsSystem3D.hpp"
@@ -49,6 +50,9 @@ void WeaponSystem::execute(float dt, Accessor sys, ecs::Command& command)
         level.by = owner ? owner->client : 0;
         Context context{ sys, command, level, transform.get_local_position() + eyes_of(stance),
             controls::look_direction(input), &soldier, entity, entity == level.player };
+        for (Moved const& moved : soldier.moves)
+            if (level.by != 0 && moved.round == level.round && moved.tick == static_cast<std::uint32_t>(input.tick))
+                context.seen = moved.seen;
         use(context, weapon, input, dt);
     }
     level.by = 0;
@@ -192,8 +196,9 @@ std::optional<WeaponSystem::Mate> WeaponSystem::find_mate(Context& context, glm:
     for (auto [entity, soldier, transform, stance, health] : context.sys.query<Soldier, ecs::Transform, Stance, Health>()) {
         if (entity == context.self || health.left <= 0.0f)
             continue;
-        glm::vec3 const feet = transform.get_local_position();
-        auto const passes = pass_through(stance, feet, from, direction);
+        Past const then = as_seen(soldier.past, context.seen, { 0, transform.get_local_position(), stance });
+        glm::vec3 const feet = then.position;
+        auto const passes = pass_through(then.stance, feet, from, direction);
         if (!passes || glm::distance(from, feet + passes->point) > reach)
             continue;
         reach = glm::distance(from, feet + passes->point);

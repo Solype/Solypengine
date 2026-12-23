@@ -41,6 +41,9 @@ constexpr bool breaks(Material material)
     return material != Material::None && material != Material::Hard && material != Material::Metal;
 }
 
+// Furniture is shown by its details, walls by their blocks.
+constexpr bool furniture(Material material) { return material >= Material::Wood; }
+
 enum class RoomKind : std::uint8_t { Hall, Corridor, Office, OpenSpace, Meeting, Kitchen, Lounge, Storage, Servers, Restroom, Archive, Lockers };
 inline constexpr std::size_t kRoomKinds = 12;
 char const *name_of(RoomKind kind);
@@ -73,6 +76,26 @@ inline glm::vec3 on_floor(glm::ivec2 block)
     center.z = 0.0f;
     return center;
 }
+
+// What the building is seen as, over its blocks: thinner than they are, and
+// for the eyes only (Decor.cpp). Colors: Effects.hpp.
+enum class Look : std::uint8_t {
+    Oak, Walnut, White, Grey, Dark, Black, Steel, Chrome,
+    Blue, Teal, Charcoal, Orange,
+    Screen, Green, Azure, Paper, Stone, Porcelain, Mirror,
+    BookRed, BookBlue, BookGreen, BookYellow, BookCream, BookBrown,
+    Cardboard, Leaf, Clay, Red, Trim, Skirting,
+    kCount
+};
+// A box, in units from the grid's corner. It goes with the blocks: each part
+// of it with the block it is in, moved by `held`; or `whole`, with the block
+// `held`.
+struct Detail {
+    glm::vec3 low, high;
+    Look look;
+    glm::ivec3 held{ 0 };
+    bool whole = false;
+};
 
 class Building {
 public:
@@ -147,10 +170,14 @@ public:
     std::vector<int> take_changed();
     // The blocks of a chunk, in as few boxes as a simple merge gives.
     std::vector<Box> boxes(int chunk) const;
+    // What is left of the details that hold to a chunk.
+    std::vector<Detail> details(int chunk) const;
 
 private:
     static bool inside(glm::ivec3 block);
     static std::size_t index(glm::ivec3 block);
+    // Into _by_chunk.
+    void sort_details();
 
     std::vector<Material> _blocks;
     // How many blocks each place of the floor has below kWalkHeight.
@@ -158,6 +185,8 @@ private:
     std::vector<Room> _rooms;
     std::vector<Place> _targets;
     std::vector<glm::ivec2> _crates;
+    std::vector<Detail> _details;
+    std::array<std::vector<std::uint32_t>, static_cast<std::size_t>(kChunksX * kChunksY)> _by_chunk;
     int _entrance = 0;
     std::array<bool, static_cast<std::size_t>(kChunksX * kChunksY)> _changed{};
 };

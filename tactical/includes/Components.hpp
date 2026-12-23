@@ -129,6 +129,14 @@ struct Moved {
     std::uint32_t round = 0;
     std::uint32_t tick = 0;
     glm::vec3 position{ 0.0f };
+    // The server's tick on its screen then: where it saw the others.
+    double seen = 0.0;
+};
+// A player as sent at one of the server's ticks.
+struct Past {
+    std::uint32_t tick = 0;
+    glm::vec3 position{ 0.0f };
+    Stance stance;
 };
 
 COMPONENT(Soldier) {
@@ -147,6 +155,11 @@ COMPONENT(Soldier) {
     SoldierState state;
     // Server: where its player says it was, after each of its last inputs.
     std::deque<Moved> moves;
+    // Server: its last ticks, oldest first, to judge a shot on what the one who
+    // shoots saw. A quarter of a second: past it, the slow link is the
+    // shooter's to bear, not the target's.
+    static constexpr std::size_t kPast = 16;
+    std::deque<Past> past;
 
     void tell(Notice what) { notice = what; ++notices; }
 };

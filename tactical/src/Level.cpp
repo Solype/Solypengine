@@ -198,6 +198,8 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     level.building = Building(seed);
     // BuildingSystem fills them: it has all of it to show.
     level.chunks.assign(static_cast<std::size_t>(Building::kChunksX * Building::kChunksY), {});
+    if (!level.headless)
+        add_rooms(reg, level.building);
     level.time = 0.0f;
     level.targets = level.with_enemies ? static_cast<int>(level.building.targets().size()) : 0;
     level.targets_down = 0;
@@ -230,6 +232,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
         auto& soldier = *reg.get_components<Soldier>()[id];
         soldier.stealth = Soldier::Stealth::Hidden;
         soldier.can_take_down = soldier.can_climb = false;
+        soldier.past.clear();
         auto& input = *reg.get_components<input::PlayerInput>()[id];
         input.axes[controls::kYawAxis] = controls::kStartYaw;
         input.axes[controls::kPitchAxis] = 0.0f;

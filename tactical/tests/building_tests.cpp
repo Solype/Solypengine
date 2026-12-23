@@ -154,6 +154,54 @@ void check_plan(std::uint32_t seed)
     CHECK(total == solid && covered.size() == solid, seed);
 }
 
+// Furniture is only seen by its details: each of its blocks shows, and what
+// is shown goes with the blocks that hold it.
+void check_details(std::uint32_t seed)
+{
+    Building building(seed);
+    std::set<std::tuple<int, int, int>> shown;
+    std::size_t count = 0;
+    auto const all = [&building] {
+        std::vector<Detail> every;
+        for (int chunk = 0; chunk < Building::kChunksX * Building::kChunksY; ++chunk)
+            for (Detail const& detail : building.details(chunk))
+                every.push_back(detail);
+        return every;
+    };
+    for (Detail const& detail : all()) {
+        ++count;
+        CHECK(glm::all(glm::lessThan(detail.low, detail.high)), seed);
+        glm::ivec3 const low(glm::floor(detail.low / kBlock + 0.001f));
+        glm::ivec3 const high(glm::ceil(detail.high / kBlock - 0.001f));
+        for (int z = low.z; z < high.z; ++z)
+            for (int y = low.y; y < high.y; ++y)
+                for (int x = low.x; x < high.x; ++x)
+                    shown.insert({ x, y, z });
+    }
+    // What is drawn at each frame.
+    CHECK(count > 1000 && count < 9000, seed);
+    int unseen = 0;
+    for (int z = 0; z < kBlocks.z; ++z)
+        for (int y = 0; y < kBlocks.y; ++y)
+            for (int x = 0; x < kBlocks.x; ++x) {
+                unseen += furniture(building.at({ x, y, z })) && !shown.contains({ x, y, z });
+                if (building.at({ x, y, z }) != Material::None && x > kBlocks.x / 2)
+                    building.set({ x, y, z }, Material::None);
+            }
+    CHECK(unseen == 0, seed);
+    // Half of it gone: nothing left floating there.
+    float const edge = static_cast<float>(kBlocks.x / 2 + 1) * kBlock;
+    std::size_t left = 0;
+    for (Detail const& detail : all()) {
+        ++left;
+        CHECK(detail.whole || detail.low.x < edge + kBlock, seed);
+    }
+    CHECK(left > 0 && left < count, seed);
+    for (int i = 0; i < kBlocks.x * kBlocks.y * kBlocks.z; ++i)
+        building.set({ i % kBlocks.x, i / kBlocks.x % kBlocks.y, i / kBlocks.x / kBlocks.y }, Material::None);
+    CHECK(all().empty(), seed);
+}
+
 // A soft wall alone, along x, ten blocks long.
 Building one_wall()
 {
@@ -274,6 +322,8 @@ int main(int argc, char **argv)
     }
     for (std::uint32_t seed = 1; seed <= 40; ++seed)
         check_plan(seed);
+    for (std::uint32_t seed = 1; seed <= 40; ++seed)
+        check_details(seed);
     CHECK(g_above >= 30, 0u);
     for (std::uint32_t seed = 1; seed <= 40; ++seed)
         check_paths(seed);

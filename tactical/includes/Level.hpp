@@ -93,6 +93,7 @@ struct Predicted {
     std::uint32_t tick = 0;
     glm::vec3 position{ 0.0f };
     int ammo = 0;
+    double seen = 0.0; // see Moved
 };
 
 // What the HUD shows for a while, in seconds: GameSystem sees it happen.
@@ -174,6 +175,12 @@ std::uint32_t random_seed();
 // `round`: the server's, for a client, which gets the robots and crates from
 // it; 0: the next one.
 void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round = 0);
+
+// What is around the building, the same for all: a lawn, a street, trees,
+// cars to hide behind; and its roof. Once, in on_init (Grounds.cpp).
+void add_grounds(ecs::registry& reg);
+// The floor of each room, and its lamps.
+void add_rooms(ecs::registry& reg, Building const& building);
 
 // Where client `client` (0: the one at the server) starts, outside.
 glm::vec3 start_of(Building const& building, net::ClientId client);

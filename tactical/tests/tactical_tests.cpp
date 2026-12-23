@@ -4,6 +4,7 @@
 //   tactical_tests <test, or "all"> <game library> <directory of its systems, or ""> <plugin library>...
 #include "Controls.hpp"
 #include "Level.hpp"
+#include "Net.hpp"
 #include "SoldierShape.hpp"
 #include "animation/Model.hpp"
 #include "audio/SoundQueue.hpp"
@@ -99,6 +100,7 @@ struct Game {
         reg.register_component<input::PlayerInput>();
         reg.register_component<input::InputBindings>();
         reg.register_component<components3d::NotOccluding>();
+        reg.register_component<components3d::CuboidChunk>();
         reg.register_component<components3d::Pose>();
         reg.register_component<components3d::AnimationLayers>();
         reg.register_component<components3d::BoneRotations>();
@@ -652,8 +654,10 @@ void test_walls(Game& g)
     std::size_t boxes = 0;
     for (auto const& chunk : g.level().chunks)
         for (ecs::entity const& entity : chunk) {
-            CHECK(g.reg.is_entity_valid(entity) && g.reg.get_components<physics::Collider3D>().contains(entity), "a box is gone");
-            ++boxes;
+            // Solid, or the details of the chunk.
+            bool const solid = g.reg.get_components<physics::Collider3D>().contains(entity);
+            CHECK(g.reg.is_entity_valid(entity) && (solid || g.reg.get_components<components3d::CuboidChunk>().contains(entity)), "a box is gone");
+            boxes += solid;
         }
     std::size_t wanted = 0;
     for (int chunk = 0; chunk < Building::kChunksX * Building::kChunksY; ++chunk)
@@ -1287,6 +1291,52 @@ void test_lag(Libraries const& libraries)
     waitpid(child, nullptr, 0);
 }
 
+// Somebody runs across, far away in time: shot where the shooter sees them,
+// they are hit, though the server has them elsewhere by then.
+void test_rewind(Libraries const& libraries)
+{
+    // Between two ticks, no further back than what is kept, now if unknown.
+    std::deque<Past> past;
+    for (std::uint32_t tick = 100; tick < 110; ++tick)
+        past.push_back({ tick, { static_cast<float>(tick), 0.0f, 0.0f }, {} });
+    Past const now{ 0, { 500.0f, 0.0f, 0.0f }, {} };
+    CHECK(std::abs(as_seen(past, 104.25, now).position.x - 104.25f) < 0.01f, "at %.2f", static_cast<double>(as_seen(past, 104.25, now).position.x));
+    CHECK(as_seen(past, 3.0, now).position.x == 100.0f && as_seen(past, 0.0, now).position.x == 500.0f && as_seen(past, 400.0, now).position.x == 500.0f
+            && as_seen({}, 104.0, now).position.x == 500.0f, "taken elsewhere");
+
+    std::string const port = std::to_string(50000 + getpid() % 10000);
+    std::fflush(stdout);
+    pid_t const child = fork();
+    if (child == 0) {
+        Game g(libraries.game, libraries.systems, libraries.plugins, { "--seed=7", "--server=" + port }, true);
+        g.disarm();
+        ecs::entity const runner = g.reg.create_entity(ecs::Transform{}, Soldier{}, Stance{}, Health{ .left = 1e6f }, Weapon{}, input::PlayerInput{},
+            physics::RigidBody3D{}, net::Replicated{});
+        play(g, 7.0, [&](int i) {
+            g.reg.get_components<ecs::Transform>()[runner]->set_local_position({ std::sin(static_cast<float>(i) * 0.025f) * 300.0f, 1000.0f, 0.0f });
+            g.reg.get_components<physics::RigidBody3D>()[runner]->linear_velocity = {};
+        });
+        _exit(0);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    Game g(libraries.game, libraries.systems, libraries.plugins, { "--connect=127.0.0.1:" + port, "--net-latency=50", "--net-jitter=5" });
+    play(g, 2.0, [](int) {});
+    int const hits = g.player<Soldier>().state.hits;
+    play(g, 2.5, [&](int) {
+        for (std::size_t const id : g.reg.get_components<Soldier>().used_indices())
+            if (g.reg.entity_from_index(id) != g.level().player)
+                g.look_at(g.reg.get_components<ecs::Transform>()[id]->get_local_position() + glm::vec3(0.0f, 0.0f, 120.0f));
+        g.input().buttons = controls::kAim | (g.player<Weapon>().aim > 0.95f ? controls::kFire : 0u);
+    });
+    g.input().buttons = 0;
+    play(g, 0.5, [](int) {});
+    int const shots = Weapon::kMagazine - g.player<Weapon>().ammo;
+    int const hit = g.player<Soldier>().state.hits - hits;
+    std::printf("rewind: %d of %d hit\n", hit, shots);
+    CHECK(shots >= 15 && hit >= shots * 8 / 10, "%d of %d hit", hit, shots);
+    waitpid(child, nullptr, 0);
+}
+
 void test_flow(Game& g)
 {
     g.player<Weapon>() = Weapon{};
@@ -1342,7 +1392,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s <test> <game library> <directory of its systems, or \"\"> <plugin library>...\n"
-            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, flow, net, host, lag or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
+            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, flow, net, host, lag, rewind or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
         return 0;
     }
     if (argc < 5) {
@@ -1361,6 +1411,11 @@ int main(int argc, char **argv)
         int const before = g_failures;
         test_lag({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s lag\n", g_failures == before ? "[ ok ]" : "[FAIL]");
+    }
+    if (!std::strcmp(argv[1], "rewind") || !std::strcmp(argv[1], "all")) {
+        int const before = g_failures;
+        test_rewind({ argv[2], argv[3], { argv + 4, argv + argc } });
+        std::printf("%s rewind\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
     if (!std::strcmp(argv[1], "host") || !std::strcmp(argv[1], "all")) {
         int const before = g_failures;

@@ -324,6 +324,15 @@ not through hatches. Hit in the legs, one doesn't walk any more. They look
 like three of `tactical/models/`, the other players like `player.glb`: both
 hands on the rifle, which points where they look.
 
+What is seen over the blocks is thinner than they are: `Building::details`
+(`Detail`, made by `tactical/src/Decor.cpp`) gives the boxes of the furniture,
+frames, skirting boards and pictures, each part of them held by a block and
+gone with it, as one `CuboidChunk` per square. Blocks alone stop people and
+bullets, so a piece of furniture must show something in each of its own
+(`building_tests` checks it). The rest is in `tactical/src/Grounds.cpp`: the
+floors and lamps of the rooms, the roof, and outside a street, trees and cars,
+the same for every seed. Bullets stop on those, which don't break.
+
 Several can play the same building (`tactical/includes/Net.hpp`), 4 clients
 at most unless `--max-clients` says more:
 
@@ -342,6 +351,12 @@ are sent one by one, all of them to who joins later. One who falls waits for
 the next building; `B` and `N` are the host's, or anybody's once it is over.
 Bullets, blows and charges hurt the other players as they do the robots, but
 a charge spares whoever placed it.
+
+Lag compensation: a client sees the others late, and says which of the
+server's ticks it had on its screen (`Replication::presented_tick`,
+`Moved::seen`). The server judges its bullets and blows on where the other
+players were then (`Soldier::past`, `as_seen`), a quarter of a second back at
+most. Not the robots nor the walls, taken as they are when the shot comes.
 
 ## Playing bullethell
 
@@ -387,7 +402,7 @@ graphics/     Renderer plugin (raylib): render, input, audio, asset loading syst
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post.fs (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
-tactical/     Game plugin: Building (the blocks), Level, systems, sounds/ (made by make_sounds.py), tests/
+tactical/     Game plugin: Building (the blocks), Decor (what they look like), Grounds, Level, systems, sounds/ (made by make_sounds.py), tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/

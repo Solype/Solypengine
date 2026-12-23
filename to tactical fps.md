@@ -29,9 +29,9 @@ gros du code ira ensuite dans une DLL.
 | 4 | Audio 3D dans le contrat | pas de son positionnel (essentiel au genre) | moyenne | ✅ |
 | 5 | Nouvelles primitives de rendu | destruction « en escalier », pas d'impacts ni de fumée | moyenne à grosse | ❌ |
 | 6 | Données de modèle côté CPU | le serveur headless ignore la géométrie des modèles | moyenne | ✅ |
-| 7 | Historique d'état générique | la compensation de latence doit tout réinventer | petite si 1 et 3 sont faits | ❌ |
+| 7 | Historique d'état générique | la compensation de latence doit tout réinventer | petite si 1 et 3 sont faits | ✅ dans `tactical/`, joueurs seulement |
 
-État au 20 décembre 2026, tout sur `main` ; le jeu commence dans
+État au 23 décembre 2026 ; le jeu commence dans
 `tactical/`.
 
 Ordre conseillé : **1 → 2 → 6 → 3 → 4 → 5 → 7**. Le 1 change l'API de
@@ -261,6 +261,12 @@ sol de la carte, si on ne veut pas tout recouvrir de boîtes à la main).
 
 ## 7. Historique d'état générique
 
+> **Fait pour les joueurs**, dans `tactical/` et non dans le cœur :
+> `Soldier::past` garde un quart de seconde, le client envoie le tick qu'il
+> voyait (`Replication::presented_tick`), `as_seen` replace la cible. Les
+> hitbox d'un joueur se calculent depuis sa posture, donc pas besoin d'un
+> historique générique. Reste : les robots, si on les remet en ligne.
+
 Pour la **compensation de latence** : quand un client tire, le serveur doit
 vérifier le tir dans le monde tel que *ce client* le voyait, soit 50 à
 150 ms plus tôt.
@@ -297,7 +303,7 @@ Pour mémoire, à faire dans des plugins ou dans le jeu :
 2. **Un joueur, une carte** (prototype dans `tactical/`, bâtiment fait à
    partir d'une graine) : vue FPS, arme en main (points 3 et 6), murs
    en blocs de `Cuboid` (sans le point 5a), sons positionnels (point 4).
-3. **Deux joueurs en ligne** : prédiction locale, hitboxes par os,
+3. ✅ **Deux joueurs en ligne** : prédiction locale, hitboxes par os,
    compensation de latence (point 7), murs détruits répliqués.
 4. **Le jeu** : rounds, objectif, caméras, gadgets, décals, particules,
    fumée, flash (point 5).

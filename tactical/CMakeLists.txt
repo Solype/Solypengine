@@ -5,7 +5,7 @@ file(GLOB TACTICAL_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 file(GLOB TACTICAL_SYSTEMS CONFIGURE_DEPENDS src/systems/*.cpp)
 
 # Every block broken goes over the whole building.
-solypengine_hot(src/Building.cpp src/Plan.cpp)
+solypengine_hot(src/Building.cpp src/Plan.cpp src/Decor.cpp)
 
 add_library(tactical SHARED ${TACTICAL_SOURCES})
 if(NOT SOLYPENGINE_SPLIT_SYSTEMS)
@@ -45,7 +45,7 @@ file(COPY ${TACTICAL_SOUNDS} ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LiberationSans-Bo
     ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LiberationSans-LICENSE.txt DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
 
 # The building alone.
-add_executable(building_tests tests/building_tests.cpp src/Building.cpp src/Plan.cpp)
+add_executable(building_tests tests/building_tests.cpp src/Building.cpp src/Plan.cpp src/Decor.cpp)
 target_include_directories(building_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/includes)
 target_link_libraries(building_tests PRIVATE glm)
 target_compile_features(building_tests PRIVATE cxx_std_20)
@@ -59,6 +59,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
         tests/tactical_tests.cpp
         src/Building.cpp
         src/Plan.cpp
+        src/Decor.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/Narrowphase3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/physics/src/physics/PhysicsWorld3D.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ui/src/Values.cpp
@@ -81,7 +82,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
     add_dependencies(tactical_tests tactical ${TACTICAL_PLUGINS})
     # From the root: it reads ./games/tactical.
     # One each, to run at the same time.
-    foreach(part start keys targets friends walls windows enemies stealth moves flow net host lag)
+    foreach(part start keys targets friends walls windows enemies stealth moves flow net host lag rewind)
         add_test(NAME tactical_${part}
             COMMAND tactical_tests ${part} $<TARGET_FILE:tactical> ${CMAKE_SOURCE_DIR}/games/tactical.systems ${plugin_files}
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

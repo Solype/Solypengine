@@ -2,6 +2,9 @@
 
 #include "Level.hpp"
 #include "net/Replication.hpp"
+#include <algorithm>
+#include <deque>
+#include <iterator>
 #include <span>
 #include <vector>
 
@@ -21,6 +24,12 @@
 // has it, and the client adds the difference to where it is now
 // (NetReceiveSystem). It shoots at once too, but only for the eyes: what
 // is hit is the server's to say.
+//
+// The others reach a client late. It says which of the server's ticks it had
+// on its screen (Moved::seen), and the server puts the other players back
+// where they were then to judge its bullets and blows (as_seen).
+// shortcut: not the robots nor the crates, taken where they are now; keep
+// their past too if robots come back to online games.
 namespace tactical {
 
 // The same on both sides.
@@ -53,6 +62,21 @@ bool read_broken(std::span<std::uint8_t const> message, Broken& broken);
 // Of the same round, oldest first.
 net::Bytes write_moved(std::vector<Moved> const& moves);
 bool read_moved(std::span<std::uint8_t const> message, std::vector<Moved>& moves);
+
+// Where a player was, and how it stood, at a tick of the server's: between two
+// of those kept, and no older. `now` if it is still to come, or 0.
+inline Past as_seen(std::deque<Past> const& past, double seen, Past const& now)
+{
+    if (seen <= 0.0 || past.empty() || seen >= static_cast<double>(past.back().tick))
+        return now;
+    auto const after = std::ranges::find_if(past, [seen](Past const& one) { return static_cast<double>(one.tick) > seen; });
+    if (after == past.begin())
+        return past.front();
+    Past const& from = *std::prev(after);
+    float const part = static_cast<float>((seen - from.tick) / (after->tick - from.tick));
+    // Its stance as of the tick before: a client only blends where it is.
+    return { from.tick, glm::mix(from.position, after->position, part), from.stance };
+}
 
 // For ecs::SystemSetup::only_if.
 bool simulates(ecs::registry& reg);
