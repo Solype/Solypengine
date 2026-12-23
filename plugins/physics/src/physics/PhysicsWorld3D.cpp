@@ -17,6 +17,7 @@ int shape_rank(Body3D const& body)
         case Body3D::Shape::Capsule: return 1;
         case Body3D::Shape::Box: return 2;
         case Body3D::Shape::Plane: return 3;
+        case Body3D::Shape::Mesh: break;
     }
     return 4;
 }
@@ -112,6 +113,8 @@ narrowphase::HalfSpace as_half_space(Body3D const& body)
 bool collide(Body3D const& a, Body3D const& b, narrowphase::Manifold &out)
 {
     using Shape = Body3D::Shape;
+    if (a.shape == Shape::Mesh || b.shape == Shape::Mesh)
+        return false;
     if (a.shape == Shape::Sphere) {
         if (b.shape == Shape::Sphere)
             return narrowphase::sphere_sphere(as_sphere(a), as_sphere(b), out);
@@ -895,6 +898,13 @@ std::optional<RayHit3D> PhysicsWorld3D::raycast(glm::vec3 origin, glm::vec3 dire
             normal = enter_axis >= 0
                 ? axes[enter_axis] * (d[enter_axis] > 0.0f ? -1.0f : 1.0f)
                 : -direction;
+            if (body.shape == Body3D::Shape::Mesh) {
+                auto const hit = body.mesh ? body.mesh->raycast(o, d) : std::nullopt;
+                if (!hit)
+                    continue;
+                distance = hit->distance;
+                normal = axes * hit->normal;
+            }
         }
 
         if (distance <= nearest) {
@@ -919,6 +929,8 @@ std::vector<std::uint64_t> PhysicsWorld3D::overlap_sphere(glm::vec3 center, floa
         switch (body.shape) {
             case Body3D::Shape::Sphere: hit = narrowphase::sphere_sphere(probe, as_sphere(copy), unused); break;
             case Body3D::Shape::Capsule: hit = narrowphase::sphere_capsule(probe, as_capsule(copy), unused); break;
+            // shortcut: a mesh as the box around it; its triangles if a blast must tell.
+            case Body3D::Shape::Mesh:
             case Body3D::Shape::Box: hit = narrowphase::sphere_box(probe, as_box(copy), unused); break;
             case Body3D::Shape::Plane: hit = narrowphase::sphere_half_space(probe, as_half_space(copy), unused); break;
         }

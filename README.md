@@ -526,7 +526,8 @@ reg.emplace_component<components3d::AttachToBone>(weapon).bone = "Palm1.R";
 
 - A clip changes over `SkeletalAnimation::fade` seconds (0: at once).
 - A child with a `Collider3D` and an `AttachToBone` is a hitbox that follows
-  its limb. `anim::bone_placement` gives a bone's place in the world.
+  its limb. A concave one: `Collider3D::hollow(physics::make_mesh(points,
+  triangles))`, for rays only, nothing collides with it. `anim::bone_placement` gives a bone's place in the world.
 - Bones have the names of the file's nodes, empties included. A name that
   doesn't exist is said once on stderr, and changes nothing.
 - The files are read by the engine (`animation/Model.hpp`, no library but
