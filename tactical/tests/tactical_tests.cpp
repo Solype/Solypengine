@@ -332,7 +332,6 @@ void test_keys(Game& g)
         g.frame(frames);
         float const now = glm::length(glm::vec2(g.player<physics::RigidBody3D>().linear_velocity));
         g.input().buttons = 0;
-        g.player<Stance>().leaning = 0.0f;
         g.frame(20);
         return now;
     };
@@ -917,14 +916,12 @@ void test_stealth(Game& g)
         CHECK(camera.roll * view.x * right.x > 0.0f, "the view goes to %.0f and turns by %.0f", static_cast<double>(view.x), static_cast<double>(camera.roll));
         CHECK(glm::distance(turned * glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(above.x, above.z, above.y)) < 0.01f, "the weapon turns another way");
         CHECK((g.target(robot).noticed > 0.0f || g.target(robot).alarm > 0.0f) == (view.x > 0.0f), "leaning to %.0f", static_cast<double>(view.x));
-        // Let go, it stays; pressed again, it stands back up.
-        g.input().buttons = 0;
-        g.frame(10);
-        CHECK(g.player<Stance>().lean * (way == controls::kLeanRight ? 1.0f : -1.0f) > 0.9f, "it stands back up as the key is let go");
-        g.input().buttons = way;
-        g.frame(1);
+        // Held, it stays; let go, it stands back up.
+        g.frame(60);
+        CHECK(g.player<Stance>().lean * (way == controls::kLeanRight ? 1.0f : -1.0f) > 0.9f, "it stands back up with the key held");
         g.input().buttons = 0;
         g.frame(30);
+        CHECK(g.player<Stance>().lean == 0.0f, "it still leans, the key let go");
     }
     // Nor into a crate: the head stops short of it, as of a wall.
     ecs::Transform placed;
@@ -938,7 +935,6 @@ void test_stealth(Game& g)
     float const beside = g.reg.get_components<ecs::Transform>()[g.level().view]->get_local_position().x * right.x;
     CHECK(beside > 20.0f && beside < 35.0f, "its eyes %.0f to the side, the crate at 50", static_cast<double>(beside));
     g.input().buttons = 0;
-    g.player<Stance>().leaning = 0.0f;
     g.reg.delete_entity(crate);
     g.frame(30);
     for (int x = kBlocks.x / 2 - 8; x < kBlocks.x / 2 + 10; ++x)
