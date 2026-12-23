@@ -295,15 +295,26 @@ down whom on the top right. The crosshair opens as you move or shoot, an X on
 it tells a hit (red: down), red dots around it where you were hurt from. The
 keys are on the pause screen.
 
-A seed gives a building of 36 x 28 m (`tactical/src/Plan.cpp`): a main
+A seed gives a building of two or three storeys within 36 x 28 m
+(`tactical/src/Plan.cpp`), in L, T or U: the same footprint, corridors and
+windows on each floor, the inner walls and the rooms its own. On each, a main
 corridor, narrower ones that cross it up to the outside walls, and big rooms
 between them, each for something (`RoomKind`: offices, kitchen, meeting room,
 servers, long archives and locker rooms...) with its furniture, made of the same blocks as the walls. A
 piece that would close a passage isn't put there. Wood, fabric and ceramic
-break; metal (dark) doesn't. `building_tests --plan <seed>` prints one.
+break; metal (dark) doesn't. `building_tests --plan <seed>` prints one, floor by floor.
+
+Two stairwells link the floors. No physics there: `Building::stairs_under`
+gives the height under the feet, that players and robots are held to. A place
+to walk on is (x, y, storey), and `Building::path` goes from one floor to
+another. Floors are hard: nothing breaks them. A lamp is lit only for who is
+on its floor (`Lamp`), as light goes through them.
 
 A wall is light, hard, hard up to the height of a window's sill, or light in
-some cells and hard in the others. One light cell in four is reinforced.
+some cells and hard in the others. One light wall in four is reinforced. Each has
+one of four finishes, painted or not (`color_of`), and tiles or wood at the
+bottom in some rooms: what tells whether it breaks is its surface, brick,
+concrete or metal plates, never its color.
 
 1 unit is 1 cm. A bullet leaves a hole on both sides of a light wall
 (`Material::Soft`, brick) and goes on weaker, through two of them at most; a
@@ -314,7 +325,8 @@ ones (concrete). `Building` (`tactical/includes/Building.hpp`) holds the blocks,
 nothing of entities, and answers bullets itself (`trace`): no physics body
 per block. `BuildingSystem` shows it as a few boxes per square of 8 x 8
 blocks, put together again when one changes. What no longer holds to the
-ground falls (`take_loose`). `build_level` (`Level.hpp`) starts another
+ground or to a hard block falls (`take_loose`); a picture, with the first
+block gone behind it. `build_level` (`Level.hpp`) starts another
 building over: everything in it has a `LevelPiece`.
 
 `EnemySystem` is the robots' side: each sees in front of it as far as the
@@ -336,7 +348,7 @@ frames, skirting boards and pictures, each part of them held by a block and
 gone with it, as one `CuboidChunk` per square. Blocks alone stop people and
 bullets, so a piece of furniture must show something in each of its own
 (`building_tests` checks it). The rest is in `tactical/src/Grounds.cpp`: the
-floors and lamps of the rooms, the roof, and outside a street, trees and cars,
+floors, ceilings and lamps of the rooms, the edge of the roof, and outside a street, trees and cars,
 the same for every seed. Bullets stop on those, which don't break.
 
 The menus are boxes of the `ui` plugin (`add_menus`, `Hud.cpp`), and
