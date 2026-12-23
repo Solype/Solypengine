@@ -1,3 +1,4 @@
+#include <algorithm>
 // Headless tests of the building: its plan, shots, what falls. Run by ctest;
 // --plan <seed> prints one instead.
 #include "Building.hpp"
@@ -352,6 +353,29 @@ void check_falls()
 }
 
 // From one target to each other: a way that goes through nothing.
+// A picture falls with any of the blocks behind it, and is shown again by
+// the chunk it is in.
+void check_pictures(std::uint32_t seed)
+{
+    Building const plan(seed);
+    int tried = 0;
+    for (int chunk = 0; chunk < Building::kChunks && tried < 5; ++chunk)
+        for (Detail const& picture : plan.details(chunk)) {
+            if (!picture.whole || picture.held_to.x < 0 || picture.held_to == picture.held || plan.at(picture.held_to) != Material::Soft)
+                continue;
+            Building building = plan;
+            building.take_changed();
+            building.shoot_out(picture.held_to);
+            auto const changed = building.take_changed();
+            CHECK(std::ranges::find(changed, chunk) != changed.end(), seed);
+            for (Detail const& left : building.details(chunk))
+                CHECK(left.low != picture.low || left.high != picture.high, seed);
+            ++tried;
+            break;
+        }
+    CHECK(tried > 0, seed);
+}
+
 void check_paths(std::uint32_t seed)
 {
     Building const building(seed);
@@ -417,6 +441,8 @@ int main(int argc, char **argv)
     CHECK(g_above >= 30, 0u);
     for (std::uint32_t seed = 1; seed <= 40; ++seed)
         check_paths(seed);
+    for (std::uint32_t seed = 1; seed <= 5; ++seed)
+        check_pictures(seed);
     check_way_through();
     check_shots();
     check_falls();
