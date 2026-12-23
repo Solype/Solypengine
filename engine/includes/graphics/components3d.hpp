@@ -3,6 +3,7 @@
 #include "RenderId.hpp"
 #include "Color.hpp"
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -200,14 +201,14 @@ struct Cuboid {
     Surface surface = Surface::Flat;
 };
 
-// Static scenery made of many boxes (dungeon walls, a level's blocks),
+// Scenery made of many boxes (dungeon walls, a level's blocks),
 // drawn and culled as one: the renderers test the chunk's bounds against
 // the view once, then draw its boxes in the same instanced batches as
 // Cuboids, and SceneOccluders counts each of them. A box follows the
 // Cuboid conventions (size in render axes, bottom face on its position),
 // at `position` (gameplay axes) in the entity's space.
-// shortcut: boxes don't turn and take no Material; add a rotation or a
-// Material per chunk when scenery needs them.
+// Rebuilt at every tick, it is still far cheaper than an entity for each box.
+// shortcut: boxes take no Material; add one per chunk when scenery needs it.
 // Fill it with add(): it keeps the bounds and the revision (what
 // renderers compare to know the boxes changed) up to date.
 struct CuboidChunk {
@@ -217,18 +218,26 @@ struct CuboidChunk {
         renderer::Color color = renderer::Color::White;
         float specular = 1.0f; // see MeshRenderer::specular
         Surface surface = Surface::Flat;
+        // Around `position`, in gameplay axes.
+        glm::quat rotation{ 1.0f, 0.0f, 0.0f, 0.0f };
     };
 
     void add(Box const& box)
     {
         glm::vec3 const half{ box.size.x * 0.5f, box.size.z * 0.5f, 0.0f };
-        glm::vec3 const low = box.position - half;
-        glm::vec3 const high = box.position + half + glm::vec3(0.0f, 0.0f, box.size.y);
+        glm::vec3 low = box.position - half;
+        glm::vec3 high = box.position + half + glm::vec3(0.0f, 0.0f, box.size.y);
+        // Turned, no corner is further than that.
+        if (box.rotation != glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) {
+            low = box.position - glm::length(box.size);
+            high = box.position + glm::length(box.size);
+        }
         _low = _boxes.empty() ? low : glm::min(_low, low);
         _high = _boxes.empty() ? high : glm::max(_high, high);
         _boxes.push_back(box);
         for (float const v : { box.position.x, box.position.y, box.position.z, box.size.x, box.size.y, box.size.z,
-                 box.color.r(), box.color.g(), box.color.b(), box.color.a(), box.specular, static_cast<float>(box.surface) })
+                 box.color.r(), box.color.g(), box.color.b(), box.color.a(), box.specular, static_cast<float>(box.surface),
+                 box.rotation.w, box.rotation.x, box.rotation.y, box.rotation.z })
             _revision = (_revision ^ std::hash<float>{}(v)) * 1099511628211ull;
     }
 
