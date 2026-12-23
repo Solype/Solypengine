@@ -243,6 +243,7 @@ void Core::register_native_components()
     _reg.register_component<components3d::Material>();
     _reg.register_component<components3d::Billboard>();
     _reg.register_component<components3d::NotOccluding>();
+    _reg.register_component<components3d::MaterialColors>();
     _reg.register_component<components3d::Text3D>();
     _reg.register_component<audio::AudioSource>();
     _reg.register_component<audio::AudioListener>();
