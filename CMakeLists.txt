@@ -191,6 +191,16 @@ function(solypengine_hot)
     endif()
 endfunction()
 
+# solypengine_components_in(<file> <source>...): the game's COMPONENTs are
+# registered by that file alone, which includes all their headers, and not
+# again by every source: more than half of their compile time otherwise
+# (engine/includes/ecs/Declare.hpp).
+function(solypengine_components_in file)
+    set(others ${ARGN})
+    list(REMOVE_ITEM others ${CMAKE_CURRENT_SOURCE_DIR}/${file})
+    set_property(SOURCE ${others} APPEND PROPERTY COMPILE_DEFINITIONS SOLYPENGINE_COMPONENTS_ELSEWHERE)
+endfunction()
+
 # Before the games: defines solypengine_add_plugin, and games may link
 # against plugins.
 add_subdirectory(plugins)

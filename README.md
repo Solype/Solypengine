@@ -162,7 +162,10 @@ skipped with a message.
     `ctest --test-dir build-package -R package`, check that nothing is
     missing.
 
-- The scripts compile 4 files at once; `JOBS=8 ./build.sh` for another number.
+- `./build.sh debug tactical` builds one game only, with the engine and the
+  renderer: no other game, nor the tests.
+- `build.sh` compiles as many files at once as the free RAM allows (2 to 8),
+  `build.bat` 4; `JOBS=8 ./build.sh` for another number.
   Never `cmake --build <dir> -j` without one: make then starts every file
   together and fills the RAM.
 
@@ -980,6 +983,11 @@ SYSTEM(GunSystem, ecs::Components<Gun>, ecs::Resources<Stats>) {
   `static void describe(ecs::ComponentDescription<Gun>&)`.
 - A system whose constructor takes arguments is still a class added in
   `on_init`.
+- In the two games, only `src/Components.cpp` registers the components, for the
+  other files to compile 2 to 5 times faster: a new header with a `COMPONENT`
+  must be included there. Forgotten, the game stops with "Cannot retrieve
+  unregistered component". Another game does without unless its
+  `CMakeLists.txt` calls `solypengine_components_in`.
 - One `SYSTEM` per file of its own, `src/systems/<its name>.cpp`, lets the
   editor's build replace it while the game runs (below).
 

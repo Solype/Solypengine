@@ -133,6 +133,17 @@ struct DeclaredComponent {
 
 }
 
+// Registering a component is a lot of code, made again by every file its
+// header is in. A game may have it in one only: the others are compiled with
+// SOLYPENGINE_COMPONENTS_ELSEWHERE, where a COMPONENT is but a struct. The one
+// without it includes them all (solypengine_components_in, CMakeLists.txt).
+#ifdef SOLYPENGINE_COMPONENTS_ELSEWHERE
+
+#define COMPONENT(Name) struct Name : ::ecs::detail::DeclaredComponent<Name>
+#define SOLYPENGINE_DECLARE_FIELD(name, ...)
+
+#else
+
 #define COMPONENT(Name)                                                                                  \
     struct Name;                                                                                         \
     SOLYPENGINE_HIDDEN inline bool const Name##_declared = ::ecs::detail::declare_component<Name>();     \
@@ -141,6 +152,8 @@ struct DeclaredComponent {
 #define SOLYPENGINE_DECLARE_FIELD(name, ...)                                                             \
     SOLYPENGINE_HIDDEN static inline bool const name##_declared = ::ecs::detail::declare_field<Self>(    \
         [](::ecs::ComponentDescription<Self>& description) { description.__VA_ARGS__; });
+
+#endif
 
 #define FIELD(type, name, value, ...)                                                                    \
     type name = value;                                                                                   \

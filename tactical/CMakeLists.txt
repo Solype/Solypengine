@@ -7,6 +7,8 @@ file(GLOB TACTICAL_SYSTEMS CONFIGURE_DEPENDS src/systems/*.cpp)
 # Every block broken goes over the whole building.
 solypengine_hot(src/Building.cpp src/Plan.cpp src/Decor.cpp)
 
+solypengine_components_in(src/Components.cpp ${TACTICAL_SOURCES} ${TACTICAL_SYSTEMS})
+
 add_library(tactical SHARED ${TACTICAL_SOURCES})
 if(NOT SOLYPENGINE_SPLIT_SYSTEMS)
     target_sources(tactical PRIVATE ${TACTICAL_SYSTEMS})

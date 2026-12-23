@@ -12,7 +12,8 @@ FetchContent_MakeAvailable(raylib)
 
 # Third-party code: its warnings (jar_mod.h's stringop-overflow, in the
 # MOD audio loader) aren't ours to fix, and would drown out ours.
-target_compile_options(raylib PRIVATE -w)
+# Optimized in Debug too: nobody steps through it, and it copies every box drawn.
+target_compile_options(raylib PRIVATE -w $<$<CONFIG:Debug>:-O2>)
 
 file(GLOB_RECURSE GRAPHICS_SOURCES
     CONFIGURE_DEPENDS
