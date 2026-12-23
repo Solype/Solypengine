@@ -441,7 +441,7 @@ void test_friends(Game& g)
             g.frame(40);
             std::vector<std::size_t> held;
             for (std::size_t const id : g.reg.get_components<HeldWeapon>().used_indices())
-                if (g.reg.get_components<SoldierBody>()[g.reg.get_components<HeldWeapon>()[id]->by])
+                if (HeldWeapon const& weapon = *g.reg.get_components<HeldWeapon>()[id]; !weapon.sight && g.reg.get_components<SoldierBody>()[weapon.by])
                     held.push_back(id);
             CHECK(g.count<SoldierBody>() == 1 && held.size() == 1, "%zu bodies, %zu rifles", g.count<SoldierBody>(), held.size());
             if (held.size() != 1)
@@ -623,6 +623,16 @@ void test_loadout(Game& g)
     g.hold(controls::kPrimary, 1);
     g.frame(120);
     CHECK(weapon.slot == 0 && weapon.ammo == kGuns[3].magazine - 1 && weapon.spare == kGuns[4].magazine - 1, "reloaded from the holster");
+
+    // In the head, whatever the gun and the vest; not elsewhere.
+    for (Gun const& gun : kGuns)
+        CHECK(damage_to(BodyPart::Head) * gun.damage * 0.36f * kKits[1].armor >= 100.0f, "%s doesn't kill in the head through two walls", gun.name);
+    take(0, 1, 0);
+    g.hold(controls::kSecondary, 1);
+    g.frame(40);
+    auto const targets = g.targets();
+    CHECK(g.shoot_at(targets[0], BodyPart::Head) && g.target(targets[0]).down, "alive, shot in the head by the weakest");
+    CHECK(g.shoot_at(targets[1], BodyPart::Torso) && !g.target(targets[1]).down, "down in one shot in the body");
 
     // Every pellet goes, one cartridge.
     take(2, 1, 0);
@@ -1379,7 +1389,7 @@ int serve(Libraries const& libraries, std::string const& port)
 }
 
 // By the one who is there from the start.
-constexpr Style kWorn{ 3, 2, 4, { 0, 1, 2 } };
+constexpr Style kWorn{ 3, 2, 4, { 0, 1, 2, 2, 1 } };
 
 int join_late(Libraries const& libraries, std::string const& address)
 {
@@ -1706,8 +1716,12 @@ void test_menu(Libraries const& libraries)
     click("skin");
     click("weapon");
     click("primary");
+    click("secondary_sight");
     click("kit");
-    Style const picked{ 2, 1, 1, { 1, 0, 1 } };
+    // Another gun, its own sight.
+    Style const picked{ 2, 1, 1, { 1, 0, 1, kGuns[1].sight, 1 } };
+    CHECK(values.text("gun0") == kGuns[1].name && values.text("gun0_4") == "35" && values.number("gun1_4_ratio") < values.number("gun0_4_ratio") && values.text("gun1_7") == "× 1",
+        "it says %s rounds", values.text("gun0_4").c_str());
     CHECK(g.player<Weapon>().loadout == picked.loadout && g.player<Weapon>().ammo == kGuns[1].magazine && g.player<Weapon>().charges == 1 && g.player<Health>().armor < 1.0f,
         "%d rounds, %d charges", g.player<Weapon>().ammo, g.player<Weapon>().charges);
     CHECK(g.level().style == picked && values.text("outfit") == style::kOutfits[2].name, "picked %s", to_text(g.level().style).c_str());
@@ -1724,7 +1738,7 @@ void test_menu(Libraries const& libraries)
     std::string kept;
     std::getline(std::ifstream(profile) >> std::ws, kept);
     std::filesystem::remove(profile);
-    CHECK(style_from(kept) == picked && style_from("9 0 0 0 0 0") == Style{} && style_from("0 0 0 0 0 3") == Style{} && style_from("1 1 1") == Style{} && style_from("a") == Style{} && style_from("") == Style{}, "kept '%s'", kept.c_str());
+    CHECK(style_from(kept) == picked && style_from("9 0 0 0 0 0") == Style{} && style_from("0 0 0 0 0 3") == Style{} && to_text(style_from("1 1 1")) == "1 1 1 0 0 0 0 0" && style_from("0 0 0 0 0 0 9 0") == Style{} && style_from("a") == Style{} && style_from("") == Style{}, "kept '%s'", kept.c_str());
     for (std::size_t i = 2; i < style::kOutfits.size(); ++i)
         click("outfit");
     CHECK(g.level().style.outfit == 0, "the last outfit isn't followed by the first");

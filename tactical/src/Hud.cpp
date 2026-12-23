@@ -4,6 +4,7 @@
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
 #include "ui/Components.hpp"
+#include <array>
 #include <cmath>
 #include <string>
 #include <type_traits>
@@ -102,6 +103,12 @@ tactical::ShownWhen shown_when(std::string value)
     tactical::ShownWhen shown;
     shown.value = std::move(value);
     return shown;
+}
+tactical::Reticle reticle(int sight)
+{
+    tactical::Reticle mark;
+    mark.sight = sight;
+    return mark;
 }
 tactical::Crosshair crosshair(glm::vec2 side)
 {
@@ -223,17 +230,40 @@ void add_hud(ecs::registry& reg, renderer::AssetId font)
     hud.text(&prompt, {}, 16.0f, Color::White, "{prompt}");
     hud.tag(prompt, shown_when("prompt"));
 
-    // The sight's, when aiming: a dot, a ring around it, four marks.
+    // The sights', when aiming, in the order of kSights.
     Color const red = Color::from_rgba8(255, 50, 36);
-    constexpr float kRing = 22.0f;
-    constexpr int kSteps = 48;
-    hud.tag(hud.panel(nullptr, { kMiddle, kMiddle }, glm::vec2(4.0f), red), Reticle{});
+    auto const mark = [&](int sight, glm::vec2 at, glm::vec2 size, Color color) {
+        hud.tag(hud.panel(nullptr, { kMiddle, kMiddle, at }, size, color), reticle(sight));
+    };
+    mark(0, {}, glm::vec2(9.0f), Color(1.0f, 0.2f, 0.14f, 0.3f));
+    mark(0, {}, glm::vec2(5.0f), red);
+
+    constexpr float kRing = 26.0f;
+    constexpr int kSteps = 60;
+    mark(1, {}, glm::vec2(3.0f), red);
     for (int i = 0; i < kSteps; ++i) {
         float const angle = glm::radians(360.0f) * static_cast<float>(i) / static_cast<float>(kSteps);
-        hud.tag(hud.panel(nullptr, { kMiddle, kMiddle, glm::vec2(std::cos(angle), std::sin(angle)) * kRing }, glm::vec2(2.0f), red), Reticle{});
+        mark(1, glm::vec2(std::cos(angle), std::sin(angle)) * kRing, glm::vec2(2.0f), red);
     }
     for (glm::vec2 const side : { glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1) })
-        hud.tag(hud.panel(nullptr, { kMiddle, kMiddle, side * (kRing + 4.0f) }, glm::abs(side) * 6.0f + 2.0f, red), Reticle{});
+        mark(1, side * (kRing + 4.0f), glm::abs(side) * 6.0f + 2.0f, red);
+
+    // A chevron, its point on the target, and marks for further away.
+    for (int i = 0; i < 9; ++i)
+        for (float const side : { -1.0f, 1.0f })
+            mark(2, { side * static_cast<float>(i) * 1.5f, static_cast<float>(i) * 2.0f + 1.0f }, glm::vec2(3.0f), red);
+    for (int i = 0; i < 3; ++i)
+        mark(2, { 0.0f, 32.0f + 12.0f * static_cast<float>(i) }, { 14.0f - 4.0f * static_cast<float>(i), 2.0f }, red);
+
+    // Fine lines, open in the middle.
+    Color const black(0.02f, 0.02f, 0.02f, 0.9f);
+    mark(3, {}, glm::vec2(3.0f), red);
+    for (glm::vec2 const side : { glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1) }) {
+        mark(3, side * 90.0f, glm::abs(side) * 149.0f + 1.0f, black);
+        mark(3, side * 220.0f, glm::abs(side) * 107.0f + 3.0f, black);
+    }
+    for (int i = 1; i < 5; ++i)
+        mark(3, { 0.0f, 25.0f * static_cast<float>(i) + 15.0f }, { 9.0f, 1.0f }, black);
 
     // Over everything: the end.
     ecs::entity const banner = hud.panel(nullptr, { { 0.5f, 0.38f }, kMiddle }, std::nullopt, Color(0.03f, 0.04f, 0.06f, 0.85f), { 30.0f, 18.0f });
@@ -268,9 +298,10 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
         return hud.stack(&all, { kMiddle, kMiddle }, ui::Stack::Direction::Column, ui::Stack::Align::Center, 8.0f);
     };
     int order = 0;
+    float height = 44.0f;
     // `shown`: only while that value isn't empty.
     auto const button = [&](ecs::entity const& column, std::string const& action, std::string const& label, char const *shown = nullptr) {
-        ecs::entity const entity = hud.panel(&column, {}, glm::vec2(kWidth, 44.0f), kPanel);
+        ecs::entity const entity = hud.panel(&column, {}, glm::vec2(kWidth, height), kPanel);
         reg.get_components<ui::Box>()[entity]->order = order++;
         ui::Button button;
         button.action = action;
@@ -326,16 +357,40 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
     shade_box.size = { 36.0f, 100.0f };
     hud.text(&all, { { 0.25f, 0.07f }, kTop }, 46.0f, Color::White, "PERSONNALISER", kCenter);
     ecs::entity const look = hud.stack(&all, { { 0.25f, 0.55f }, kMiddle }, ui::Stack::Direction::Column, ui::Stack::Align::Center, 8.0f);
+    height = 36.0f;
     button(look, "primary", "1 : {primary}");
-    line(look, "{primary_about}");
+    button(look, "primary_sight", "Viseur : {primary_sight}");
+    line(look, "{primary_sight_about}");
     button(look, "secondary", "2 : {secondary}");
-    line(look, "{secondary_about}");
+    button(look, "secondary_sight", "Viseur : {secondary_sight}");
+    line(look, "{secondary_sight_about}");
     button(look, "kit", "Équipement : {kit}");
     line(look, "{kit_about}");
     button(look, "outfit", "Tenue : {outfit}");
     button(look, "skin", "Peau : {skin}");
     button(look, "weapon", "Couleur des armes : {weapon_color}");
     button(look, "back", "Retour");
+    height = 44.0f;
+
+    // What the two guns are worth: MenuSystem's `show_stats`.
+    constexpr float kColumn = 300.0f;
+    constexpr float kRow = 21.0f;
+    std::array<char const *, 8> const stats{ "Dégâts", "Cadence", "Précision", "Mobilité", "Chargeur", "Recharge", "Brique", "Zoom" };
+    ecs::entity const sheet = hud.panel(&all, { { 1.0f, 0.0f }, { 1.0f, 0.0f }, { -20.0f, 20.0f } },
+        glm::vec2(kColumn * 2.0f, 74.0f + kRow * static_cast<float>(stats.size())), Color(0.02f, 0.03f, 0.05f, 0.78f));
+    for (int slot = 0; slot < 2; ++slot) {
+        float const left = kColumn * static_cast<float>(slot) + 16.0f;
+        std::string const gun = "gun" + std::to_string(slot);
+        hud.text(&sheet, { {}, {}, { left, 12.0f } }, 18.0f, kAccent, "{" + gun + "}");
+        hud.text(&sheet, { {}, {}, { left, 36.0f } }, 12.0f, kGrey, "{" + gun + "_about}");
+        for (std::size_t i = 0; i < stats.size(); ++i) {
+            float const top = 62.0f + kRow * static_cast<float>(i);
+            std::string const value = gun + "_" + std::to_string(i);
+            hud.text(&sheet, { {}, {}, { left, top } }, 14.0f, kGrey, stats[i]);
+            hud.gauge(sheet, { left + 82.0f, top + 5.0f }, 100.0f, value + "_ratio");
+            hud.text(&sheet, { {}, {}, { left + 192.0f, top } }, 14.0f, Color::White, "{" + value + "}");
+        }
+    }
 
     ecs::entity const pause = screen("menu_pause", "PAUSE", true);
     line(pause, "Adresse à donner aux autres : {lan}", "lan");

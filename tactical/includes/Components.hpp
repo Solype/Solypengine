@@ -245,6 +245,9 @@ inline void equip(Weapon& weapon, Health& health, Loadout const& loadout)
 // The weapon as seen, in front of the camera.
 COMPONENT(WeaponModel) {
 };
+// And what is on it.
+COMPONENT(SightModel) {
+};
 
 // A charge stuck on a wall.
 COMPONENT(Charge) {
@@ -303,6 +306,8 @@ COMPONENT(Target) {
 // The weapon in the hands of a robot, or of a SoldierBody, for the eyes only.
 COMPONENT(HeldWeapon) {
     ecs::entity by{ 0, 0 };
+    // Of a SoldierBody: what is on it, an entity of its own.
+    bool sight = false;
 };
 
 enum class BodyPart { Head, Torso, Arm, Leg };
@@ -349,12 +354,14 @@ COMPONENT(StealthPill) {
 // What the sight shows when aiming: on the screen rather than in the lens,
 // where a real one seems to be on the target too.
 COMPONENT(Reticle) {
+    int sight = 0; // of kSights
 };
 
 inline float damage_to(BodyPart part)
 {
     switch (part) {
-        case BodyPart::Head: return 100.0f;
+        // Dead, whatever the gun, the vest and the walls before.
+        case BodyPart::Head: return 1000.0f;
         case BodyPart::Torso: return 40.0f;
         case BodyPart::Leg: return 25.0f;
         case BodyPart::Arm: break;

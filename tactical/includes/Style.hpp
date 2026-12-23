@@ -77,7 +77,7 @@ inline components3d::MaterialColors weapon_colors(Style const& style)
     return { { weapon.main, weapon.dark } };
 }
 
-// As kept in a file: "2 0 1 3 0 2", in the order of Style. What isn't one gives the first of each.
+// As kept in a file: "2 0 1 3 0 2 3 0", in the order of Style. What isn't one gives the first of each.
 std::string to_text(Style const& style);
 Style style_from(std::string const& text);
 

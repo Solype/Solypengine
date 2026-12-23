@@ -278,7 +278,7 @@ them. They shoot back, and 100 points of health have to last the whole building.
 
 | Input | Action |
 |---|---|
-| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held, and half the mouse's (`kAimedSpeed`, `Controls.hpp`) |
+| Mouse, left / right click | Look, shoot / aim through the sight: one speed, whatever else is held, and half the mouse's (`kAimedSpeed`, `Controls.hpp`), less when it zooms |
 | ZQSD (WASD) | Move: heard from close |
 | Shift, held | Sprint, forward only, the gun down; shooting stops it: heard from far |
 | A (Q) | Slow and silent walk, on or off |
@@ -374,7 +374,13 @@ choice there, to add others or to balance them.
 |---|---|
 | Primary | Assault rifle; submachine gun, lighter and faster but weaker; shotgun, 8 pellets that open brick walls; precision rifle, with a scope: one bullet goes through brick |
 | Secondary | Pistol, or compact submachine gun |
+| Sight, on each | Red dot, holographic, ×2 with a chevron, or ×3 scope: a gun comes with one, any goes on any |
 | Equipment | 4 charges; a heavy vest, a third less hurt but slower, with 1 charge; or light, faster, with 2 |
+
+The screen shows what the two guns are worth side by side (`show_stats`,
+`MenuSystem.cpp`), from the same table the game plays with. Whatever the gun, a
+bullet in the head kills, through a vest or a wall too (`damage_to`); robots'
+bullets hurt the same everywhere.
 
 A client sends its `Style`, `Loadout` included; the server checks it, equips the
 player and puts it in the `SoldierState` everybody receives. Kept in

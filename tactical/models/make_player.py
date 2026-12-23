@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Makes what the players look like, out of the files of poly.pizza (CREDITS.md):
 
-  held_<gun>.glb  each gun and its sight, in one, the middle of the lens at the
-                  origin. The rifle's: open
+  held_<gun>.glb  each gun without a sight, the middle of its lens at the origin
+  sight_<n>.glb   the sights, to put at the same place: dot, holo, combat, scope,
+                  and scope_view, what one sees through that last one
   arms_<gun>.glb  the arms that hold it, for one's own view, in the axes of the gun
   player.glb      swat.glb and more clips. Of the upper body, both hands on each
                   gun: <gun>, <gun>_Crouch, <gun>_Sprint (held low, swinging). Of
@@ -10,7 +11,7 @@
                   Crouch, Crouch_Walk
 
 usage: make_player.py DIR
-DIR: where swat.glb, rifle_west.glb, holographic.glb and the guns are, and where
+DIR: where swat.glb, rifle_west.glb and the guns are, and where
 to write. Prints the table of Arsenal.hpp's `in_hands`.
 Needs numpy. No environment variable.
 example: make_player.py tactical/models"""
@@ -24,17 +25,18 @@ SCALE = 0.98  # of the character, for one of the rifle (Level.hpp)
 # In the axes of the rifle: it points at -z, y up. In meters.
 GRIP = np.array([0.0, -0.075, 0.112])
 GUARD = np.array([0.0, -0.004, -0.125])
-# The middle of the sight's lens: the origin of rifle.glb and arms.glb.
+# The middle of the sight's lens: the origin of held_*.glb, arms_*.glb and sight_*.glb.
 LENS = np.array([0.0, 0.079, 0.02])
+LENS_OVER_RAIL = 0.038
 # The other guns: they point at +x, in units of their own.
 #   size: meters in a unit; grip, guard, rail: where the hands and the sight go;
-#   sight: its size, 0 for one that has its own, whose middle is `rail`
+#   sight: its size, as Gun::sight_size (Arsenal.hpp); top: what is higher goes
 #   ahead: how much further it is held, in meters
 GUNS = {
     "smg": dict(size=0.17, grip=(0.0, -0.05), guard=(1.25, 0.38), rail=(0.55, 0.88), sight=1.0, ahead=0.0),
     "shotgun": dict(size=0.17, grip=(-0.05, -0.05), guard=(1.6, -0.12), rail=(0.75, 0.3), sight=1.0, ahead=-0.05),
-    "sniper": dict(size=0.17, grip=(-0.85, 0.1), guard=(0.5, 0.25), rail=(-0.3, 0.82), sight=0.0, ahead=0.0),
-    "pistol": dict(size=0.12, grip=(-0.05, 0.0), guard=(0.1, -0.2), rail=(0.15, 0.7), sight=0.6, ahead=0.08),
+    "sniper": dict(size=0.17, grip=(-0.85, 0.1), guard=(0.5, 0.25), rail=(-0.3, 0.65), sight=1.0, ahead=0.0, top=0.655),
+    "pistol": dict(size=0.12, grip=(-0.05, 0.0), guard=(0.1, -0.2), rail=(0.15, 0.7), sight=0.75, ahead=0.08),
     "smg_compact": dict(size=0.15, grip=(0.0, -0.05), guard=(1.5, 0.32), rail=(0.6, 0.72), sight=1.0, ahead=0.0),
 }
 # The rifle in the character's axes: it points at +z.
@@ -251,7 +253,7 @@ COLORS = {
 }
 
 
-def make_rifle(rifle, sight, path):
+def make_rifle(rifle, path):
     parts = []
     pose = Pose(rifle)
     for v, n, triangles, material, follows in skinned(rifle, pose):
@@ -259,18 +261,72 @@ def make_rifle(rifle, sight, path):
         kept = ~np.isin(follows, ["Rear Sights", "Front Sights"])[triangles].any(1)
         name = material["name"]
         parts.append((v - LENS, n, triangles[kept], name, COLORS.get(name, material["pbrMetallicRoughness"]["baseColorFactor"])))
-    on_rail = pose.place("Attach_Scope")
-    global RAIL_TO_LENS
-    RAIL_TO_LENS = LENS - on_rail
-    for v, n, triangles, material, _ in skinned(sight, Pose(sight)):
-        name = material["name"]
-        # Nor its own marks, in blue: the game draws them (Reticle).
-        if name not in ("M_PCL_Flat_Glass", "M_PCL_Flat_Blue.Cerulean"):
-            parts.append((v + on_rail - LENS, n, triangles, name, COLORS.get(name, material["pbrMetallicRoughness"]["baseColorFactor"])))
     save_still(path, parts)
 
 
-def make_gun(gun, name, sight, path):
+def make_sight(name, path):
+    """In the axes of the rifle, the middle of the lens at the origin."""
+    dark, light, mark = (0.075, 0.078, 0.085, 1), (0.2, 0.205, 0.22, 1), (0.6, 0.09, 0.05, 1)
+    corners, shades = [], []
+
+    def quad(a, b, c, d, color):
+        corners.append((a, b, c, d))
+        shades.append(color)
+
+    def box(low, high, color):
+        (x, y, z), (u, v, w) = low, high
+        quad((x, y, w), (u, y, w), (u, v, w), (x, v, w), color)
+        quad((u, y, z), (x, y, z), (x, v, z), (u, v, z), color)
+        quad((u, y, w), (u, y, z), (u, v, z), (u, v, w), color)
+        quad((x, y, z), (x, y, w), (x, v, w), (x, v, z), color)
+        quad((x, v, w), (u, v, w), (u, v, z), (x, v, z), color)
+        quad((x, y, z), (u, y, z), (u, y, w), (x, y, w), color)
+
+    def tube(inside, outside, front, back, color, sides=32):
+        for k in range(sides):
+            (c, s), (d, t) = ((np.cos(a), np.sin(a)) for a in 2 * np.pi * np.array([k, k + 1]) / sides)
+            quad((c * outside, s * outside, back), (c * outside, s * outside, front), (d * outside, t * outside, front), (d * outside, t * outside, back), color)
+            quad((d * inside, t * inside, back), (d * inside, t * inside, front), (c * inside, s * inside, front), (c * inside, s * inside, back), color)
+            quad((c * inside, s * inside, back), (c * outside, s * outside, back), (d * outside, t * outside, back), (d * inside, t * inside, back), color)
+            quad((d * inside, t * inside, front), (d * outside, t * outside, front), (c * outside, s * outside, front), (c * inside, s * inside, front), color)
+
+    rail = -LENS_OVER_RAIL
+    if name == "dot":
+        tube(0.0155, 0.0175, -0.016, 0.012, dark)
+        box((-0.007, rail, -0.014), (0.007, -0.016, 0.010), dark)
+        box((-0.012, rail, -0.018), (0.012, rail + 0.005, 0.014), light)
+        box((0.017, -0.004, -0.006), (0.0215, 0.004, 0.002), mark)
+    elif name == "holo":
+        for x in -1, 1:
+            box((min(x * 0.0215, x * 0.0235), -0.017, -0.012), (max(x * 0.0215, x * 0.0235), 0.0165, 0.008), dark)
+        box((-0.0235, 0.0145, -0.012), (0.0235, 0.0165, 0.008), dark)
+        box((-0.0235, rail, -0.030), (0.0235, -0.0165, 0.022), dark)
+        box((-0.0145, rail, 0.022), (0.0145, -0.0185, 0.025), light)
+    elif name == "combat":
+        tube(0.0175, 0.0190, -0.028, 0.012, dark)
+        tube(0.0185, 0.0205, 0.006, 0.013, light)
+        tube(0.0185, 0.0215, -0.034, -0.022, dark)
+        box((-0.008, rail, -0.024), (0.008, -0.0185, 0.006), dark)
+        box((-0.013, rail, -0.028), (0.013, rail + 0.005, 0.010), light)
+        box((-0.004, 0.0185, -0.014), (0.004, 0.0245, -0.004), mark)
+    elif name == "scope":
+        tube(0.0100, 0.0120, -0.120, 0.050, dark)
+        tube(0.0150, 0.0185, 0.040, 0.085, dark)
+        tube(0.0170, 0.0205, -0.175, -0.110, dark)
+        box((-0.006, 0.010, -0.030), (0.006, 0.020, -0.018), light)
+        box((0.010, -0.006, -0.030), (0.020, 0.006, -0.018), light)
+        for z in -0.075, 0.015:
+            box((-0.008, rail, z), (0.008, -0.010, z + 0.014), light)
+    elif name == "scope_view":
+        tube(0.0160, 0.2, -0.001, 0.001, (0.0, 0.0, 0.0, 1), 64)
+    parts = []
+    for q, color in zip(np.array(corners, float), shades):
+        n = unit(np.cross(q[1] - q[0], q[2] - q[0]))
+        parts.append((q, np.repeat(n[None], 4, 0), np.array([[0, 1, 2], [0, 2, 3]]), str(color[0]), color))
+    save_still(path, parts)
+
+
+def make_gun(gun, name, path):
     """Returns where its lens and its guard are, in the axes of the rifle, its grip on the rifle's."""
     turned = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
     of = GUNS[name]
@@ -280,8 +336,9 @@ def make_gun(gun, name, sight, path):
         return (points - grip) @ turned.T * of["size"] + GRIP
 
     rail = place(np.array([*of["rail"], 0.0]))
-    lens = rail + RAIL_TO_LENS * of["sight"]
-    parts = [(place(v) - lens, n @ turned.T, triangles, material["name"], material["pbrMetallicRoughness"]["baseColorFactor"])
+    lens = rail + np.array([0.0, LENS_OVER_RAIL, 0.0]) * of["sight"]
+    top = of.get("top", np.inf)
+    parts = [(place(v) - lens, n @ turned.T, triangles[~(v[triangles][:, :, 1] > top).all(1)], material["name"], material["pbrMetallicRoughness"]["baseColorFactor"])
              for v, n, triangles, material, _ in skinned(gun, Pose(gun))]
 
     def area(part):
@@ -290,9 +347,7 @@ def make_gun(gun, name, sight, path):
 
     # The game paints the first two (weapon_colors, Style.hpp).
     parts.sort(key=area, reverse=True)
-    for v, n, triangles, material, _ in skinned(sight, Pose(sight)) if of["sight"] else ():
-        if material["name"] not in ("M_PCL_Flat_Glass", "M_PCL_Flat_Blue.Cerulean"):
-            parts.append((v * of["sight"] + rail - lens, n, triangles, material["name"], COLORS[material["name"]]))
+    parts = [part for part in parts if len(part[2])]
     save_still(path, parts)
     return lens, place(np.array([*of["guard"], 0.0]))
 
@@ -396,12 +451,14 @@ def main():
         print(__doc__)
         sys.exit(0 if sys.argv[1:2] in (["-h"], ["--help"]) else 2)
     out = sys.argv[1]
-    swat, rifle, sight = (File(f"{out}/{name}.glb") for name in ("swat", "rifle_west", "holographic"))
-    make_rifle(rifle, sight, out + "/held_rifle.glb")
+    swat, rifle = File(f"{out}/swat.glb"), File(f"{out}/rifle_west.glb")
+    make_rifle(rifle, out + "/held_rifle.glb")
+    for name in "dot", "holo", "combat", "scope", "scope_view":
+        make_sight(name, f"{out}/sight_{name}.glb")
     # Lens, guard, how far ahead.
     guns = {"rifle": (LENS, GUARD, 0.0)}
     for name, of in GUNS.items():
-        guns[name] = (*make_gun(File(f"{out}/{name}.glb"), name, sight, f"{out}/held_{name}.glb"), of["ahead"])
+        guns[name] = (*make_gun(File(f"{out}/{name}.glb"), name, f"{out}/held_{name}.glb"), of["ahead"])
     for material in swat.json["materials"]:
         if material["name"] in COLORS:
             material["pbrMetallicRoughness"]["baseColorFactor"] = list(COLORS[material["name"]])

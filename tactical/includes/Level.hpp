@@ -138,6 +138,9 @@ struct Level {
     renderer::AssetId soldier{0};
     // In the order of kGuns, and the arms that hold each.
     std::vector<renderer::AssetId> guns = std::vector(kGuns.size(), renderer::AssetId{ 0 }), arms = guns;
+    // In the order of kSights, and what is seen through a scope.
+    std::vector<renderer::AssetId> sights = std::vector(kSights.size(), renderer::AssetId{ 0 });
+    renderer::AssetId scope_view{ 0 };
     std::array<renderer::AssetId, enemy::kModelPaths.size()> enemies{ renderer::AssetId{0}, renderer::AssetId{0}, renderer::AssetId{0} };
     renderer::AssetId enemy_weapon{0};
     Sounds sounds;

@@ -42,13 +42,15 @@ glm::vec3 read_way(net::ByteReader& in)
 
 void put_style(net::ByteWriter& out, Style const& style)
 {
-    for (std::uint8_t const value : { style.outfit, style.skin, style.weapon, style.loadout.primary, style.loadout.secondary, style.loadout.kit })
+    for (std::uint8_t const value : { style.outfit, style.skin, style.weapon, style.loadout.primary, style.loadout.secondary, style.loadout.kit,
+             style.loadout.primary_sight, style.loadout.secondary_sight })
         out.u8(value);
 }
 Style take_style(net::ByteReader& in)
 {
     Style style;
-    for (std::uint8_t *const value : { &style.outfit, &style.skin, &style.weapon, &style.loadout.primary, &style.loadout.secondary, &style.loadout.kit })
+    for (std::uint8_t *const value : { &style.outfit, &style.skin, &style.weapon, &style.loadout.primary, &style.loadout.secondary, &style.loadout.kit,
+             &style.loadout.primary_sight, &style.loadout.secondary_sight })
         *value = in.u8();
     return style;
 }

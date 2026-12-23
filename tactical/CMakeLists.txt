@@ -42,6 +42,7 @@ file(GLOB TACTICAL_SOUNDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sounds/*
 # Those of Level.hpp and Arsenal.hpp only: models/CREDITS.md has them all.
 foreach(model player punk hoodie worker pistol
         held_rifle held_smg held_shotgun held_sniper held_pistol held_smg_compact
+        sight_dot sight_holo sight_combat sight_scope sight_scope_view
         arms_rifle arms_smg arms_shotgun arms_sniper arms_pistol arms_smg_compact)
     file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/models/${model}.glb DESTINATION ${CMAKE_SOURCE_DIR}/games/tactical)
 endforeach()

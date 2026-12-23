@@ -131,11 +131,17 @@ void AppearanceSystem::execute(float dt, Accessor sys, ecs::Command& command)
         SoldierState const& state = sys.get<Soldier>(body->soldier)->state;
         bool const own = body->soldier == level->player;
         Style const& style = own ? level->style : state.style;
-        std::size_t const gun = gun_in(style.loadout, own ? 0 : state.slot);
+        int const slot = own ? 0 : state.slot;
+        std::size_t const gun = gun_in(style.loadout, slot);
         if (auto& mesh = sys.get<components3d::MeshRenderer>(entity))
-            mesh->model = level->guns[gun];
+            mesh->model = weapon.sight ? level->sights[sight_in(style.loadout, slot)] : level->guns[gun];
         if (auto& in_hand = sys.get<ecs::Transform>(entity))
             in_hand->set_local_position(kGuns[gun].in_hands);
+        if (weapon.sight) {
+            if (auto& mesh = sys.get<components3d::MeshRenderer>(entity))
+                mesh->scale = player::kGunScale * kGuns[gun].sight_size;
+            continue;
+        }
         if (auto& colors = sys.get<components3d::MaterialColors>(entity))
             *colors = weapon_colors(style);
         else
@@ -144,8 +150,13 @@ void AppearanceSystem::execute(float dt, Accessor sys, ecs::Command& command)
     // In this one's own hands.
     if (auto& weapon = sys.get<Weapon>(level->player)) {
         std::size_t const gun = gun_in(weapon->loadout, weapon->slot);
+        std::size_t const sight = sight_in(weapon->loadout, weapon->slot);
         // Through a scope, one doesn't see the gun.
-        bool const seen = kGuns[gun].fov >= kScoped || weapon->aim < 0.9f;
+        bool const seen = !kSights[sight].scope || weapon->aim < 0.9f;
+        for (auto [entity, on_it, mesh] : sys.query<SightModel, components3d::MeshRenderer>()) {
+            mesh.model = seen ? level->sights[sight] : level->scope_view;
+            mesh.scale = player::kGunScale * (seen ? kGuns[gun].sight_size : 1.0f);
+        }
         for (auto [entity, mesh, colors] : sys.query<components3d::MeshRenderer, components3d::MaterialColors>()) {
             if (sys.get<SoldierBody>(entity) || sys.get<HeldWeapon>(entity))
                 continue;
@@ -154,17 +165,18 @@ void AppearanceSystem::execute(float dt, Accessor sys, ecs::Command& command)
             mesh.model = !seen ? renderer::AssetId{ 0 } : arms ? level->arms[gun] : level->guns[gun];
         }
     }
-    auto const arm = [&](ecs::entity by, ecs::Transform&& in_hand, components3d::MeshRenderer&& mesh) {
+    auto const arm = [&](ecs::entity by, ecs::Transform&& in_hand, components3d::MeshRenderer&& mesh, bool sight = false) {
         for (auto [other, weapon] : sys.query<HeldWeapon>())
-            if (weapon.by == by)
+            if (weapon.by == by && weapon.sight == sight)
                 return;
         ecs::GlobalTransform attached;
         attached._parent = by;
         command.create_entity(std::move(attached), std::move(in_hand), std::move(mesh), components3d::AttachToBone{ "Wrist.R" },
-            components3d::NotOccluding{}, HeldWeapon{ .by = by });
+            components3d::NotOccluding{}, HeldWeapon{ .by = by, .sight = sight });
     };
     for (auto [entity, body] : sys.query<SoldierBody>())
-        arm(entity, at(kGuns[0].in_hands, kGunInHandsTurn), gun_mesh(*level, 0));
+        for (bool const sight : { false, true })
+            arm(entity, at(kGuns[0].in_hands, kGunInHandsTurn), gun_mesh(*level, 0), sight);
     for (auto [entity, target] : sys.query<Target>()) {
         components3d::MeshRenderer mesh;
         mesh.model = level->enemy_weapon;

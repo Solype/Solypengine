@@ -48,6 +48,10 @@ void add_weapon(ecs::registry& reg, tactical::Level const& level, ecs::entity vi
     ecs::entity const arms = add_child(reg, weapon, {});
     reg.emplace_component<components3d::MeshRenderer>(arms, tactical::gun_mesh(level, 0)).model = level.arms[0];
     reg.emplace_component<components3d::NotOccluding>(arms);
+    ecs::entity const sight = add_child(reg, weapon, {});
+    reg.emplace_component<tactical::SightModel>(sight);
+    reg.emplace_component<components3d::MeshRenderer>(sight, tactical::gun_mesh(level, 0));
+    reg.emplace_component<components3d::NotOccluding>(sight);
     // AppearanceSystem's to fill.
     reg.emplace_component<components3d::MaterialColors>(weapon);
     reg.emplace_component<components3d::MaterialColors>(arms);
@@ -79,14 +83,14 @@ void TacticalGame::on_init(ecs::registry& reg)
         environment->shadow_area = 4600.0f;
         environment->specular_strength = 0.5f;
         environment->filmic = true;
-        environment->exposure = 0.62f;
-        environment->ground_light = Color::from_rgba8(190, 165, 140);
+        environment->exposure = 0.85f;
+        environment->ground_light = Color::from_rgba8(225, 208, 190);
         environment->sky = true;
         environment->sky_color = Color::from_rgba8(70, 120, 186);
-        environment->ambient_occlusion = 0.9f;
+        environment->ambient_occlusion = 0.6f;
         environment->occlusion_radius = 70.0f;
         environment->antialias = true;
-        environment->vignette = 0.35f;
+        environment->vignette = 0.1f;
     }
     if (auto store = reg.resource<assets::AssetStore>(); store.is_valid()) {
         level.soldier = store->register_asset<assets::ModelAsset>(tactical::player::kModelPath);
@@ -94,6 +98,9 @@ void TacticalGame::on_init(ecs::registry& reg)
             level.guns[i] = store->register_asset<assets::ModelAsset>(tactical::kGuns[i].model);
             level.arms[i] = store->register_asset<assets::ModelAsset>(tactical::kGuns[i].arms);
         }
+        for (std::size_t i = 0; i < tactical::kSights.size(); ++i)
+            level.sights[i] = store->register_asset<assets::ModelAsset>(tactical::kSights[i].model);
+        level.scope_view = store->register_asset<assets::ModelAsset>(tactical::kScopeViewPath);
         // Read now: at the first tick, it would freeze the game.
         auto models = reg.resource<anim::Models>();
         models->load(tactical::player::kModelPath);
@@ -162,7 +169,7 @@ void TacticalGame::on_init(ecs::registry& reg)
     auto& sky = reg.emplace_component<components3d::Light>(ambient);
     sky.type = components3d::Light::Type::Ambient;
     sky.color = Color::from_rgba8(190, 205, 230);
-    sky.intensity = 0.8f;
+    sky.intensity = 1.1f;
     ecs::entity const sun = reg.create_entity();
     auto& light = reg.emplace_component<components3d::Light>(sun);
     light.color = Color::from_rgba8(255, 240, 214);
