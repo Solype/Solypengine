@@ -142,4 +142,16 @@ std::string UdpTransport::resolve(std::string const& host_port)
     }
 }
 
+std::string UdpTransport::lan_address()
+{
+    // The one the system would send from. Connecting a UDP socket sends
+    // nothing, and that address is nobody's (RFC 5737).
+    asio::io_context io;
+    asio::ip::udp::socket socket(io);
+    std::error_code error;
+    socket.connect(asio::ip::udp::endpoint(asio::ip::make_address_v4("192.0.2.1"), 9), error);
+    auto const endpoint = error ? asio::ip::udp::endpoint() : socket.local_endpoint(error);
+    return error || endpoint.address().is_unspecified() ? "" : endpoint.address().to_string();
+}
+
 }

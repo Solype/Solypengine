@@ -200,6 +200,7 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     level.chunks.assign(static_cast<std::size_t>(Building::kChunksX * Building::kChunksY), {});
     if (!level.headless)
         add_rooms(reg, level.building);
+    level.built_with_enemies = level.with_enemies;
     level.time = 0.0f;
     level.targets = level.with_enemies ? static_cast<int>(level.building.targets().size()) : 0;
     level.targets_down = 0;

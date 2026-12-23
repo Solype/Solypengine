@@ -6,6 +6,7 @@
 #include "ui/Components.hpp"
 #include <cmath>
 #include <string>
+#include <type_traits>
 
 namespace {
 
@@ -27,6 +28,8 @@ struct Spot {
 struct Hud {
     ecs::registry& reg;
     renderer::AssetId font;
+    // The parent of what is given none.
+    std::optional<ecs::entity> root = std::nullopt;
 
     ecs::entity box(ecs::entity const *parent, Spot spot, std::optional<glm::vec2> size = std::nullopt, glm::vec2 padding = {})
     {
@@ -34,6 +37,8 @@ struct Hud {
         auto& global = reg.emplace_component<ecs::GlobalTransform>(entity);
         if (parent)
             global._parent = *parent;
+        else
+            global._parent = root;
         reg.emplace_component<ecs::Transform>(entity);
         ui::Box box;
         box.anchor = spot.anchor;
@@ -82,7 +87,13 @@ struct Hud {
         reg.emplace_component<ui::Bar>(full, ui::Bar{ value, Color::from_rgba8(230, 60, 50), Color::from_rgba8(240, 242, 246) });
     }
     template<typename Tag>
-    void tag(ecs::entity entity, Tag value) { reg.emplace_component<Tag>(entity, std::move(value)); }
+    void tag(ecs::entity entity, Tag value)
+    {
+        // Until its value is known: the first picture may come before.
+        if constexpr (std::is_same_v<Tag, tactical::ShownWhen>)
+            reg.get_components<ui::Box>()[entity]->visible = false;
+        reg.emplace_component<Tag>(entity, std::move(value));
+    }
 };
 
 // Their members one by one: a component has a base.
@@ -125,6 +136,15 @@ void add_hud(ecs::registry& reg, renderer::AssetId font)
 {
     Hud hud{ reg, font };
     using ui::Stack;
+
+    // All of it goes away under a menu.
+    {
+        ecs::entity const all = hud.box(nullptr, {});
+        auto& box = reg.get_components<ui::Box>()[all].value();
+        box.width = box.height = Size::Percent;
+        hud.tag(all, shown_when("hud"));
+        hud.root = all;
+    }
 
     // Red when hit, under the rest.
     {
@@ -215,13 +235,93 @@ void add_hud(ecs::registry& reg, renderer::AssetId font)
     for (glm::vec2 const side : { glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1) })
         hud.tag(hud.panel(nullptr, { kMiddle, kMiddle, side * (kRing + 4.0f) }, glm::abs(side) * 6.0f + 2.0f, red), Reticle{});
 
-    // Over everything: the pause, the end.
+    // Over everything: the end.
     ecs::entity const banner = hud.panel(nullptr, { { 0.5f, 0.38f }, kMiddle }, std::nullopt, Color(0.03f, 0.04f, 0.06f, 0.85f), { 30.0f, 18.0f });
     reg.get_components<ui::Box>()[banner]->layer = 10;
     reg.emplace_component<ui::Stack>(banner, ui::Stack{ Stack::Direction::Column, Stack::Align::Center, 10.0f });
     hud.text(&banner, {}, 30.0f, Color::White, "{banner}", kCenter);
     hud.text(&banner, {}, 15.0f, kGrey, "{banner_more}", kCenter);
     hud.tag(banner, shown_when("banner"));
+}
+
+void add_menus(ecs::registry& reg, renderer::AssetId font)
+{
+    Hud hud{ reg, font };
+    constexpr float kWidth = 380.0f;
+
+    // The whole window, a title, a column to fill.
+    auto const screen = [&](std::string const& shown, std::string const& title, bool help) {
+        ecs::entity const all = hud.panel(nullptr, {}, std::nullopt, Color(0.02f, 0.03f, 0.05f, 0.72f));
+        auto& box = reg.get_components<ui::Box>()[all].value();
+        box.width = box.height = Size::Percent;
+        box.layer = 100;
+        hud.tag(all, shown_when(shown));
+        hud.text(&all, { { 0.5f, 0.09f }, kTop }, 46.0f, Color::White, title, kCenter);
+        hud.text(&all, { { 0.5f, 0.18f }, kTop }, 16.0f, kAccent, "{status}", kCenter);
+        if (help)
+            hud.text(&all, { { 0.5f, 1.0f }, { 0.5f, 1.0f }, { 0.0f, -18.0f } }, 14.0f, kGrey,
+                "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir\n"
+                "Alt / Espace : se pencher (appuyer encore : se redresser)   F3 : hitbox\n"
+                "E : sauter, passer une fenêtre   R : recharger   Clic droit : viser\n"
+                "V : frapper, neutraliser par derrière   F : charge sur un mur de brique\n"
+                "B : recommencer   N : autre bâtiment", kCenter);
+        return hud.stack(&all, { kMiddle, kMiddle }, ui::Stack::Direction::Column, ui::Stack::Align::Center, 8.0f);
+    };
+    int order = 0;
+    // `shown`: only while that value isn't empty.
+    auto const button = [&](ecs::entity const& column, std::string const& action, std::string const& label, char const *shown = nullptr) {
+        ecs::entity const entity = hud.panel(&column, {}, glm::vec2(kWidth, 44.0f), kPanel);
+        reg.get_components<ui::Box>()[entity]->order = order++;
+        ui::Button button;
+        button.action = action;
+        reg.emplace_component<ui::Button>(entity, button);
+        hud.text(&entity, { kMiddle, kMiddle }, 19.0f, Color::White, label, kCenter);
+        if (shown)
+            hud.tag(entity, shown_when(shown));
+    };
+    auto const line = [&](ecs::entity const& column, std::string const& label, char const *shown = nullptr) {
+        ecs::entity const entity = hud.text(&column, {}, 16.0f, kGrey, label, kCenter);
+        reg.get_components<ui::Box>()[entity]->order = order++;
+        if (shown)
+            hud.tag(entity, shown_when(shown));
+    };
+
+    ecs::entity const main = screen("menu_main", "TACTICAL", true);
+    button(main, "play", "Jouer seul");
+    button(main, "host", "Héberger une partie");
+    button(main, "join", "Rejoindre une partie");
+    button(main, "robots", "Robots : {robots}");
+    button(main, "hitboxes", "Hitbox visibles : {hitboxes}");
+    button(main, "quit", "Quitter");
+
+    ecs::entity const join = screen("menu_join", "REJOINDRE", false);
+    line(join, "Adresse de l'hôte, par exemple 192.168.1.10");
+    {
+        ecs::entity const frame = hud.panel(&join, {}, glm::vec2(kWidth, 48.0f), Color(0.0f, 0.0f, 0.0f, 0.6f));
+        reg.get_components<ui::Box>()[frame]->order = order++;
+        ecs::entity const typed = hud.box(&frame, { kMiddle, kMiddle });
+        components2d::Text text;
+        text.font = font;
+        text.size = 22.0f;
+        text.align = kCenter;
+        reg.emplace_component<components2d::Text>(typed, text);
+        ui::Field field;
+        field.value = "address";
+        field.action = "connect";
+        reg.emplace_component<ui::Field>(typed, field);
+    }
+    button(join, "connect", "Se connecter");
+    button(join, "back", "Retour");
+
+    ecs::entity const pause = screen("menu_pause", "PAUSE", true);
+    line(pause, "Adresse à donner aux autres : {lan}", "lan");
+    button(pause, "resume", "Reprendre");
+    button(pause, "again", "Recommencer", "own_game");
+    button(pause, "next", "Autre bâtiment", "own_game");
+    button(pause, "robots", "Robots : {robots}", "own_game");
+    button(pause, "hitboxes", "Hitbox visibles : {hitboxes}");
+    button(pause, "leave", "Menu principal");
+    button(pause, "quit", "Quitter le jeu");
 }
 
 }

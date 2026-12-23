@@ -264,8 +264,11 @@ systems: read them as relative weights and spikes, then confirm in Release.
 ## Playing tactical
 
 `./solypengine --game=tactical` (without `--game`, the engine asks which
-one), with `--seed=<n>` for a given building. For now the robots only come
-with `--enemies`. Bring every robot down: one
+one) opens on a menu: play alone, host, join by address, and the settings
+(robots or not, hitboxes shown or not), also on the pause screen. The robots
+come or go with the building started over, on leaving the menu.
+`--no-enemies` starts without them; `--seed=<n>` goes straight into a given
+building. Bring every robot down: one
 bullet in the head, three in the body; in the legs, it stays down on
 them. They shoot back, and 100 points of health have to last the whole building.
 
@@ -282,7 +285,7 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | V | Strike: a hole in a light wall, or half a robot's health; from behind one that knows nothing, take it down without a noise |
 | F | Stick a charge on a light wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
 | B / N | The same building again / another one |
-| Escape | Pause (then A, Q on QWERTY, quits) |
+| Escape | Pause: the settings, the main menu, quit |
 
 The HUD (`tactical/src/Hud.cpp`, `HudSystem`) is laid out as in the
 well-known tactical shooters: the clock at the top, the team on its left and
@@ -333,8 +336,13 @@ bullets, so a piece of furniture must show something in each of its own
 floors and lamps of the rooms, the roof, and outside a street, trees and cars,
 the same for every seed. Bullets stop on those, which don't break.
 
+The menus are boxes of the `ui` plugin (`add_menus`, `Hud.cpp`), and
+`MenuSystem` does what their buttons say.
+
 Several can play the same building (`tactical/includes/Net.hpp`), 4 clients
-at most unless `--max-clients` says more:
+at most unless `--max-clients` says more. From the menu, the host's pause
+screen gives the address to type on the others (UDP port 27015, to open in
+its firewall if they get no answer). Or from the command line:
 
 ```bash
 ./solypengine --game=tactical --server                  # plays, and hosts

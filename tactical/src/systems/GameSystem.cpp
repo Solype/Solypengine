@@ -1,5 +1,6 @@
 #include "GameSystem.hpp"
 #include "Controls.hpp"
+#include "MenuSystem.hpp"
 #include "Net.hpp"
 #include "WeaponSystem.hpp"
 #include <cmath>
@@ -91,6 +92,7 @@ void follow(tactical::Level& level, tactical::Soldier const& soldier, tactical::
 void GameSystem::setup(ecs::SystemSetup& setup)
 {
     setup.after<WeaponSystem>();
+    setup.after<MenuSystem>();
 }
 
 void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
@@ -119,17 +121,9 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
     if (!keys.is_valid() || !state.is_valid())
         return;
 
-#ifdef SOLYPENGINE_EDITOR_TOOLS
-    // The editor's Play: there is no menu to skip.
-    state->start_level = false;
-#endif
-    if (keys->just_pressed(KeyCode::Escape))
-        level.paused = !level.paused;
-    if (level.paused && keys->just_pressed(KeyCode::Q))
-        state->should_stop = true;
     bool const again = keys->just_pressed(KeyCode::B);
-    if (again || keys->just_pressed(KeyCode::N)) {
-        level.paused = false;
+    // Not while an address is typed.
+    if (!level.paused() && (again || keys->just_pressed(KeyCode::N))) {
         if (!level.simulates()) {
             // The server decides.
             std::uint8_t const message[] = { tactical::wire::kBuild, again ? std::uint8_t(1) : std::uint8_t(0) };
@@ -141,11 +135,13 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
         }
     }
     // Ticks go on, of no length. Nobody stops the others' time.
-    state->time_scale = level.paused && !online ? 0.0f : 1.0f;
+    state->time_scale = level.paused() && !online ? 0.0f : 1.0f;
+    auto mouse = sys.resource<input::ButtonInput<input::MouseButton>>();
+    level.clicking = mouse.is_valid() && mouse->pressed(input::MouseButton::Left) && (level.clicking || level.paused());
     if (auto& bindings = sys.get<input::InputBindings>(level.player))
-        bindings->enabled = !level.paused && !down;
+        bindings->enabled = !level.paused() && !level.clicking && !down;
     if (auto window = sys.resource<renderer::WindowInfo>(); window.is_valid())
-        window->cursor_mode = level.paused ? renderer::WindowInfo::CursorMode::Visible : renderer::WindowInfo::CursorMode::Locked;
+        window->cursor_mode = level.paused() ? renderer::WindowInfo::CursorMode::Visible : renderer::WindowInfo::CursorMode::Locked;
 
     level.message_left -= dt;
 
@@ -162,8 +158,8 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
     values->set("building", text);
     std::snprintf(text, sizeof text, "Neutralise les cibles   %d / %d", level.targets_down, level.targets);
     values->set("objective", text);
-    values->set("hint", online ? "Échap : pause et commandes   •   " + std::to_string(up) + " / " + std::to_string(players) + " debout"
-                               : std::string("Échap : pause et commandes"));
+    values->set("hint", online ? "Échap : menu et commandes   •   " + std::to_string(up) + " / " + std::to_string(players) + " debout"
+                               : std::string("Échap : menu et commandes"));
     values->set("ammo", weapon->reloading > 0.0f ? std::string("--") : std::to_string(weapon->ammo));
     std::snprintf(text, sizeof text, "/ %d", tactical::Weapon::kMagazine);
     values->set("magazine", text);
@@ -202,16 +198,8 @@ void GameSystem::execute(float dt, Accessor sys, ecs::Command&)
         link = network->summary();
     std::string banner, more;
     if (!level.simulates() && (level.round == 0 || link.state != "connected")) {
-        banner = link.state == "disconnected" ? "Pas de réponse du serveur" : "Connexion au serveur...";
+        banner = "Connexion au serveur...";
         more = link.address;
-    } else if (level.paused) {
-        banner = "Pause";
-        more = "Échap : reprendre   •   A : quitter\n\n"
-               "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir\n"
-               "Alt / Espace : se pencher (appuyer encore : se redresser)   F3 : hitboxes\n"
-               "E : sauter, passer une fenêtre   R : recharger\n"
-               "Clic droit : viser   V : frapper, neutraliser par derrière   F : charge sur un mur de brique\n"
-               "B : recommencer   N : autre bâtiment";
     } else if (level.lost) {
         banner = online ? "L'équipe est à terre" : "Tu es à terre";
         more = "B : recommencer   •   N : autre bâtiment";

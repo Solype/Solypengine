@@ -29,7 +29,7 @@
 // on its screen (Moved::seen), and the server puts the other players back
 // where they were then to judge its bullets and blows (as_seen).
 // shortcut: not the robots nor the crates, taken where they are now; keep
-// their past too if robots come back to online games.
+// their past too if shots at running robots miss online.
 namespace tactical {
 
 // The same on both sides.

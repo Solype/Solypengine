@@ -118,7 +118,6 @@ struct Game {
         reg.emplace_resource<audio::SoundQueue>();
         state = &reg.emplace_resource<ecs::EngineState>();
         state->arguments = std::move(arguments);
-        state->arguments.push_back("--enemies");
         state->headless = headless;
         reg.register_event<input::KeyEvent>(ecs::EventScope::Frame);
         reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
@@ -1337,6 +1336,58 @@ void test_rewind(Libraries const& libraries)
     waitpid(child, nullptr, 0);
 }
 
+void test_menu(Libraries const& libraries)
+{
+    using tactical::Screen;
+    Game g(libraries.game, libraries.systems, libraries.plugins, {});
+    auto& values = g.resource<ui::Values>();
+    auto const click = [&](char const *action) {
+        g.resource<ui::Clicks>().add({ action, g.level().player });
+        g.frame(3);
+    };
+    g.frame(10);
+    CHECK(g.level().screen == Screen::Main && g.level().time < 0.1f && g.level().targets > 0, "no main menu, or no robots behind it");
+
+    // The letters of an address aren't the game's keys.
+    std::uint32_t const seed = g.level().seed;
+    click("join");
+    g.tap(KeyCode::N);
+    g.frame(3);
+    CHECK(g.level().screen == Screen::Join && g.level().seed == seed, "another building while typing");
+    values.set("address", "");
+    click("connect");
+    CHECK(g.state->library_requests.empty(), "connects to nothing");
+    g.tap(KeyCode::Escape);
+    CHECK(g.level().screen == Screen::Main, "no way back");
+
+    // Without robots, and the click on the button isn't a shot.
+    click("robots");
+    CHECK(values.text("robots") == "non" && g.level().targets > 0, "changed before it's played");
+    auto& mouse = g.resource<input::ButtonInput<input::MouseButton>>();
+    mouse.press(input::MouseButton::Left);
+    g.frame();
+    click("play");
+    CHECK(!g.level().paused() && g.level().seed == seed && g.count<Target>() == 0 && !g.level().won(), "%zu robots left", g.count<Target>());
+    CHECK(!g.player<input::InputBindings>().enabled, "the click shoots");
+    mouse.release(input::MouseButton::Left);
+    g.frame(2);
+    CHECK(g.player<input::InputBindings>().enabled && g.level().time > 0.0f, "not playing");
+
+    g.tap(KeyCode::Escape);
+    click("robots");
+    click("next");
+    CHECK(!g.level().paused() && g.level().seed != seed && g.count<Target>() > 0, "no robots in the next one");
+    g.tap(KeyCode::Escape);
+    click("leave");
+    CHECK(g.level().screen == Screen::Main && g.state->library_requests.empty(), "not back to the menu");
+
+    click("host");
+    CHECK(g.resource<net::Network>().is_server() && g.state->library_requests.size() == 1, "doesn't host: %s", g.resource<net::Network>().status().c_str());
+    g.state->library_requests.clear();
+    click("quit");
+    CHECK(g.state->should_stop, "doesn't quit");
+}
+
 void test_flow(Game& g)
 {
     g.player<Weapon>() = Weapon{};
@@ -1349,11 +1400,11 @@ void test_flow(Game& g)
     float const time = g.level().time;
     g.tap(KeyCode::Escape);
     g.frame(30);
-    CHECK(g.level().paused && g.level().time - time < 0.1f, "not paused");
-    CHECK(g.resource<ui::Values>().text("banner").starts_with("Pause"), "the pause isn't told");
+    CHECK(g.level().paused() && g.level().time - time < 0.1f, "not paused");
+    CHECK(!g.resource<ui::Values>().text("menu_pause").empty() && g.resource<ui::Values>().text("hud").empty(), "the pause isn't shown");
     g.tap(KeyCode::Escape);
     g.frame(2);
-    CHECK(!g.level().paused && g.level().time > time, "still paused");
+    CHECK(!g.level().paused() && g.level().time > time, "still paused");
 
     // The same again: as at the start, nothing left behind.
     g.tap(KeyCode::B);
@@ -1392,7 +1443,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s <test> <game library> <directory of its systems, or \"\"> <plugin library>...\n"
-            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, flow, net, host, lag, rewind or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
+            "Plays the tactical game a little, without a window. <test>: start, keys, targets, friends, walls, windows, enemies, stealth, moves, flow, menu, net, host, lag, rewind or all.\nExample: ctest --test-dir build -R tactical\n", argv[0]);
         return 0;
     }
     if (argc < 5) {
@@ -1416,6 +1467,11 @@ int main(int argc, char **argv)
         int const before = g_failures;
         test_rewind({ argv[2], argv[3], { argv + 4, argv + argc } });
         std::printf("%s rewind\n", g_failures == before ? "[ ok ]" : "[FAIL]");
+    }
+    if (!std::strcmp(argv[1], "menu") || !std::strcmp(argv[1], "all")) {
+        int const before = g_failures;
+        test_menu({ argv[2], argv[3], { argv + 4, argv + argc } });
+        std::printf("%s menu\n", g_failures == before ? "[ ok ]" : "[FAIL]");
     }
     if (!std::strcmp(argv[1], "host") || !std::strcmp(argv[1], "all")) {
         int const before = g_failures;

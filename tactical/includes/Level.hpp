@@ -111,14 +111,18 @@ struct HudState {
     std::array<float, 3> feed_left{};
 };
 
+// What is over the game, see MenuSystem.
+enum class Screen { None, Main, Join, Pause };
+
 // Resource: the game under way.
 struct Level {
     net::Mode mode = net::Mode::Offline;
     bool headless = false;
-    // shortcut: no robots unless `--enemies` is given, to try the moves in
-    // peace; back on by default once that is done.
-    bool with_enemies = false;
-    // F3: the hitboxes, as wires. shortcut: shown from the start while the
+    // A setting of the menus, `--no-enemies` at first; and what the building
+    // there was made with.
+    bool with_enemies = true;
+    bool built_with_enemies = true;
+    // F3, or the menus: the hitboxes, as wires. shortcut: shown from the start while the
     // lean is tried; off by default once that is done.
     bool show_hitboxes = true;
     // Not on a client: it only predicts its own player.
@@ -142,7 +146,10 @@ struct Level {
     int targets_down = 0;
     int shots = 0;
     int shots_hit = 0;
-    bool paused = false;
+    Screen screen = Screen::None;
+    bool paused() const { return screen != Screen::None; }
+    // The click that closed a menu is still held: it isn't a shot.
+    bool clicking = false;
     bool lost = false;
     // Since the robots last listened.
     std::vector<Noise> noises;

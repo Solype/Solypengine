@@ -13,7 +13,9 @@
 #include "graphics/Environment.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
+#include "net/Transport.hpp"
 #include "ui/Components.hpp"
+#include "ui/Values.hpp"
 #include <cmath>
 #include <string>
 
@@ -163,11 +165,31 @@ void TacticalGame::on_init(ecs::registry& reg)
     light.direction = { 0.45f, -0.3f, -1.0f };
 
     tactical::add_hud(reg, font);
+    tactical::add_menus(reg, font);
 
     std::vector<std::string> arguments;
     if (auto state = reg.resource<ecs::EngineState>(); state.is_valid())
         arguments = state->arguments;
-    level.with_enemies = std::ranges::find(arguments, "--enemies") != arguments.end();
+    level.with_enemies = std::ranges::find(arguments, "--no-enemies") == arguments.end();
+    if (auto values = reg.resource<ui::Values>(); values.is_valid()) {
+        // The settings, when it is loaded again to host, join or leave.
+        if (values->has("robots"))
+            level.with_enemies = values->text("robots") == "oui";
+        if (values->has("hitboxes"))
+            level.show_hitboxes = values->text("hitboxes") == "oui";
+        // A building asked for by its number is played at once.
+        bool const asked = std::ranges::any_of(arguments, [](std::string const& argument) { return argument.starts_with("--seed="); });
+        if (!level.headless && level.mode == net::Mode::Offline && (!asked || !values->text("to_menu").empty()))
+            level.screen = tactical::Screen::Main;
+        std::string lan;
+        if (level.mode == net::Mode::Server && !level.headless) {
+            std::string const bound = reg.resource<net::Network>()->summary().address;
+            lan = net::UdpTransport::lan_address();
+            if (!lan.empty())
+                lan += bound.substr(std::min(bound.rfind(':'), bound.size()));
+        }
+        values->set("lan", lan);
+    }
     // A client waits for the server's.
     if (level.simulates())
         tactical::build_level(reg, tactical::first_seed(arguments));
