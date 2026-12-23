@@ -261,6 +261,10 @@ COMPONENT(Target) {
     // Through a trapdoor, in units a second: 0 when it stands.
     float falling = 0.0f;
     std::vector<glm::vec3> path;
+    // The nearest it came to the next point of it, and for how long no nearer.
+    float nearest = 0.0f;
+    float held_up = 0.0f;
+    std::size_t points = 0;
     glm::vec3 goal{ 0.0f };
     float trip = 0.0f;
     // Seconds before it goes somewhere.

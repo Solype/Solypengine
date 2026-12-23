@@ -211,6 +211,7 @@ void EnemySystem::decide(Level const& level, Target& target, glm::vec3 own, bool
         around.searched = true;
         target.goal = to;
         target.path = level.building.path(own, to, around.crates);
+        target.points = 0;
         float length = 0.0f;
         glm::vec3 from = own;
         for (auto point = target.path.rbegin(); point != target.path.rend(); from = *point++)
@@ -280,6 +281,15 @@ float EnemySystem::walk(Accessor& sys, Level const& level, Target& target, ecs::
 
     glm::vec2 const way = glm::vec2(target.path.back()) - own;
     float const left = glm::length(way);
+    // Going round somebody who doesn't move, for one: it gives up.
+    if (target.points != target.path.size() || left < target.nearest - 10.0f) {
+        target.points = target.path.size();
+        target.nearest = left;
+        target.held_up = 0.0f;
+    } else if ((target.held_up += dt) > 3.0f) {
+        target.points = 0;
+        return stop(1.0f);
+    }
     glm::vec2 const ahead = way / left;
     glm::vec2 const forward(transform.get_local_rotation() * glm::vec3(0.0f, -1.0f, 0.0f));
     float speed = target.hunts && glm::distance(position, target.goal) > kCareful ? kRunSpeed : kWalkSpeed;

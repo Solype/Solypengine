@@ -1011,12 +1011,15 @@ void test_moves(Game& g)
     while (caller < targets.size() && g.target(targets[caller]).stays)
         ++caller;
     glm::vec2 noise = last[caller];
+    float closest = 1e6f;
     for (Building::Place const& there : building.targets())
-        if (float const away = glm::distance(glm::vec2(on_floor(there.block)), last[caller]); there.storey == 0 && away > 700.0f && away < 1400.0f)
+        if (float const away = glm::distance(glm::vec2(on_floor(there.block)), last[caller]); there.storey == 0 && away > 700.0f && away < closest) {
+            closest = away;
             noise = glm::vec2(on_floor(there.block));
+        }
     CHECK(noise != last[caller], "no other room");
     fastest = 0.0f;
-    g.level().noises.push_back({ glm::vec3(noise, 100.0f), 1500.0f });
+    g.level().noises.push_back({ glm::vec3(noise, 100.0f), std::max(1500.0f, closest + 400.0f) });
     float nearest = 1e6f;
     int hunting = 0;
     for (int i = 0; i < 25 && nearest > 100.0f; ++i) {
