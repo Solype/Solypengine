@@ -5,12 +5,13 @@
   sight_<n>.glb   the sights, to put at the same place: dot, holo, combat, scope,
                   and scope_view, what one sees through that last one
   arms_<gun>.glb  the arms that hold it, for one's own view, in the axes of the gun
-  player.glb      swat.glb and more clips. Of the legs, under hips that don't
+  player.glb      swat.glb with its Death and Idle_Gun, and more clips. Of the
+                  legs, under hips that don't
                   swing the gun: Walk_<n>, Run_<n>, Low_<n> (crouched), n the way
                   they go in eighths of a turn to the right, 0 ahead; Crouch, Air.
                   Of the upper body, both hands on each gun: <gun> (at the hip),
                   _Crouch, _Aim (its lens at the eye), _Aim_Crouch, _Sprint (held
-                  low, swinging), _Reload. Each lasts a second: the game sets
+                  low, swinging), _Reload. Those that move last a second: the game sets
                   their speed, and steps go on from one clip to another
 
 usage: make_player.py DIR
@@ -31,6 +32,8 @@ GRIP = np.array([0.0, -0.075, 0.112])
 GUARD = np.array([0.0, -0.004, -0.125])
 # The middle of the sight's lens: the origin of held_*.glb, arms_*.glb and sight_*.glb.
 LENS = np.array([0.0, 0.079, 0.02])
+# Seconds of a clip that is one pose: the renderer reads 60 a second of each.
+STILL = 0.05
 LENS_OVER_RAIL = 0.038
 # The other guns: they point at +x, in units of their own.
 #   size: meters in a unit; grip, guard, rail: where the hands and the sight go;
@@ -558,7 +561,7 @@ def main():
             arms.append(((v - there) @ FLIP * SCALE - lens, n @ FLIP, triangles[mine], material["name"], color))
         save_still(f"{out}/arms_{name}.glb", [a for a in arms if len(a[2])])
         title = name.capitalize()
-        upper += [(title + end, [0.0, 1.0], [pose] * 2) for end, pose in zip(("", "_Crouch", "_Aim", "_Aim_Crouch"), poses)]
+        upper += [(title + end, [0.0, STILL], [pose] * 2) for end, pose in zip(("", "_Crouch", "_Aim", "_Aim_Crouch"), poses)]
         upper += [(title + "_Sprint", cycle, [hold(swat, False, lens, guard, ahead, stride=t) for t in cycle]),
                   (title + "_Reload", cycle, [hold(swat, False, lens, guard, ahead, reload=t) for t in cycle])]
         if name == "rifle":
@@ -571,7 +574,9 @@ def main():
 
     # In the order of Level.hpp's `player` and of Arsenal.hpp's kGuns.
     legs = [(f"{gait}_{way}", cycle, [step(swat, gait, way, t) for t in cycle]) for gait in ("Walk", "Run", "Low") for way in range(8)]
-    legs += [("Crouch", [0.0, 1.0], [crouch(swat)] * 2), ("Air", [0.0, 1.0], [in_the_air(swat)] * 2)]
+    legs += [("Crouch", [0.0, STILL], [crouch(swat)] * 2), ("Air", [0.0, STILL], [in_the_air(swat)] * 2)]
+    # Of its own, those the game plays: each one makes it longer to load.
+    swat.json["animations"] = [a for a in swat.json["animations"] if a["name"].split("|")[1] in ("Death", "Idle_Gun")]
     for name, times, poses in legs + upper:
         add_clip(swat, name, times, poses, joints)
     swat.save(out + "/player.glb")

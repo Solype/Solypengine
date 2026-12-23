@@ -32,14 +32,14 @@ inline constexpr char const *kModelPath = "./games/tactical/player.glb";
 inline constexpr float kScale = 98.0f;
 inline constexpr float kGunScale = 100.0f;
 inline constexpr int kDeath = 0;
-inline constexpr int kIdle = 5;
+inline constexpr int kIdle = 1;
 // Eight each, a step a second: the way they go, in eighths of a turn to the
 // right, 0 ahead (SoldierState::way).
-inline constexpr int kWalk = 24;
-inline constexpr int kRun = 32;
-inline constexpr int kCrouchWalk = 40;
-inline constexpr int kCrouch = 48;
-inline constexpr int kAir = 49;
+inline constexpr int kWalk = 2;
+inline constexpr int kRun = 10;
+inline constexpr int kCrouchWalk = 18;
+inline constexpr int kCrouch = 26;
+inline constexpr int kAir = 27;
 // Of the upper body, for each gun, from Gun::clip.
 enum Hold { AtHip, AtHipCrouched, Aimed, AimedCrouched, Sprinting, Reloading, kHolds };
 }

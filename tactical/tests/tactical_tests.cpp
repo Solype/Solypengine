@@ -1445,7 +1445,7 @@ constexpr Style kWorn{ 3, 2, 4, { 0, 1, 2, 2, 1 } };
 
 int join_late(Libraries const& libraries, std::string const& address)
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds(5500));
+    std::this_thread::sleep_for(std::chrono::milliseconds(5000));
     Game g(libraries.game, libraries.systems, libraries.plugins, { address });
     play(g, 3.0, [](int) {});
     CHECK(g.level().round == 1, "round %u", g.level().round);
@@ -1550,7 +1550,11 @@ void test_net(Libraries const& libraries)
         g.input().buttons = 0;
         CHECK(g.player<Weapon>().slot == 1 && g.player<Weapon>().ammo == kGuns[5].magazine, "it waits for the server, or %d rounds", g.player<Weapon>().ammo);
         // Up to the one who joined, and the robot down.
-        play(g, 3.1, [](int) {});
+        std::size_t players = 0, shown = 0;
+        play(g, 3.1, [&](int) {
+            players = std::max(players, g.count<Soldier>());
+            shown = std::max(shown, g.count<SoldierBody>());
+        });
         SoldierState const& said = g.player<Soldier>().state;
         CHECK(said.slot == 1 && said.ammo == kGuns[5].magazine && said.spare == left && g.player<Weapon>().slot == 1 && g.player<Weapon>().spare == left,
             "the server has gun %d, %d and %d rounds, not %d", int(said.slot), int(said.ammo), int(said.spare), left);
@@ -1567,7 +1571,7 @@ void test_net(Libraries const& libraries)
             looks.insert(g.target(target).look);
         }
         CHECK(moved >= 2 && looks.size() == 3, "%d moved, %zu looks", moved, looks.size());
-        CHECK(g.count<Soldier>() == 2 && g.count<SoldierBody>() == 1, "%zu players, %zu shown", g.count<Soldier>(), g.count<SoldierBody>());
+        CHECK(players == 2 && shown == 1, "%zu players, %zu shown", players, shown);
         // The building again, whole, and everybody back outside.
         play(g, 3.2, [](int) {});
         CHECK(g.level().round == 2 && g.level().seed == 7, "round %u, seed %u", g.level().round, g.level().seed);

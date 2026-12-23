@@ -43,17 +43,17 @@ struct Gun {
 
 inline constexpr std::array kGuns{
     Gun{ "Fusil d'assaut", "FUSIL   •   AUTO", "30 coups, polyvalent", "./games/tactical/held_rifle.glb", "./games/tactical/arms_rifle.glb",
-        30, 1.8f, 0.1f, true, 1, 1.0f, 0.02f, 1.0f, {}, 1.0f, 48.0f, 0, 1.0f, { -17.76f, 1.72f, 12.23f }, 50 },
+        30, 1.8f, 0.1f, true, 1, 1.0f, 0.02f, 1.0f, {}, 1.0f, 48.0f, 0, 1.0f, { -17.76f, 1.72f, 12.23f }, 28 },
     Gun{ "Pistolet-mitrailleur", "PM   •   AUTO", "35 coups, rapide et léger, moins de dégâts", "./games/tactical/held_smg.glb", "./games/tactical/arms_smg.glb",
-        35, 1.6f, 0.07f, true, 1, 0.65f, 0.028f, 0.7f, {}, 1.08f, 52.0f, 1, 1.0f, { -21.81f, 2.47f, 11.34f }, 56 },
+        35, 1.6f, 0.07f, true, 1, 0.65f, 0.028f, 0.7f, {}, 1.08f, 52.0f, 1, 1.0f, { -21.81f, 2.47f, 11.34f }, 34 },
     Gun{ "Fusil à pompe", "POMPE", "6 cartouches, ouvre les murs de brique", "./games/tactical/held_shotgun.glb", "./games/tactical/arms_shotgun.glb",
-        6, 2.6f, 0.75f, false, 8, 0.45f, 0.05f, 3.0f, { 2, 0 }, 1.0f, 55.0f, 1, 1.0f, { -13.45f, 0.83f, 17.89f }, 62 },
+        6, 2.6f, 0.75f, false, 8, 0.45f, 0.05f, 3.0f, { 2, 0 }, 1.0f, 55.0f, 1, 1.0f, { -13.45f, 0.83f, 17.89f }, 40 },
     Gun{ "Fusil de précision", "PRÉCISION", "5 coups, un impact perce la brique", "./games/tactical/held_sniper.glb", "./games/tactical/arms_sniper.glb",
-        5, 2.8f, 1.1f, false, 1, 2.6f, 0.06f, 4.0f, { 4, 0 }, 0.9f, 48.0f, 3, 1.0f, { -15.65f, 1.33f, 12.93f }, 68 },
+        5, 2.8f, 1.1f, false, 1, 2.6f, 0.06f, 4.0f, { 4, 0 }, 0.9f, 48.0f, 3, 1.0f, { -15.65f, 1.33f, 12.93f }, 46 },
     Gun{ "Pistolet", "PISTOLET", "15 coups, précis", "./games/tactical/held_pistol.glb", "./games/tactical/arms_pistol.glb",
-        15, 1.2f, 0.14f, false, 1, 0.8f, 0.015f, 1.2f, {}, 1.08f, 55.0f, 0, 0.75f, { -12.13f, 0.83f, 6.66f }, 74 },
+        15, 1.2f, 0.14f, false, 1, 0.8f, 0.015f, 1.2f, {}, 1.08f, 55.0f, 0, 0.75f, { -12.13f, 0.83f, 6.66f }, 52 },
     Gun{ "PM compact", "PM COMPACT", "25 coups, très rapide, faible de loin", "./games/tactical/held_smg_compact.glb", "./games/tactical/arms_smg_compact.glb",
-        25, 1.5f, 0.065f, true, 1, 0.5f, 0.035f, 0.7f, {}, 1.08f, 55.0f, 0, 1.0f, { -17.66f, 1.71f, 12.05f }, 80 },
+        25, 1.5f, 0.065f, true, 1, 0.5f, 0.035f, 0.7f, {}, 1.08f, 55.0f, 0, 1.0f, { -17.66f, 1.71f, 12.05f }, 58 },
 };
 // Of kGuns.
 inline constexpr std::array<std::size_t, 4> kPrimaries{ 0, 1, 2, 3 };
