@@ -268,7 +268,7 @@ Shape shape_of(ecs::registry& reg, ecs::entity entity)
 // physics::Collider3D through its description: the editor runs with or
 // without the physics plugin.
 struct Collider {
-    enum class Shape : std::int64_t { Box, Sphere, Plane, Capsule };
+    enum class Shape : std::int64_t { Box, Sphere, Plane, Capsule, Mesh };
     Shape shape = Shape::Box;
     glm::vec3 half_extents{ 0.0f };
     float radius = 0.0f;

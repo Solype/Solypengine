@@ -1,7 +1,10 @@
 #pragma once
 
+#include "physics/Mesh3D.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <memory>
+#include <utility>
 
 namespace physics {
 
@@ -26,6 +29,10 @@ struct Collider3D {
         // standing up unless turned. For characters: it slides over edges
         // a box would catch on (with RigidBody3D::lock_rotation to stay up).
         Capsule,
+        // Any closed surface, hollows included, for rays only: a hitbox.
+        // shortcut: nothing collides with it; for a solid hollow thing, put
+        // several boxes together.
+        Mesh,
     };
 
     Shape shape = Shape::Box;
@@ -35,6 +42,8 @@ struct Collider3D {
     // `radius`, which makes it a sphere.
     float half_height = 32.0f;
     glm::vec3 offset{0.0f};
+    // Mesh only; `half_extents` is then the box around it.
+    std::shared_ptr<Mesh3D const> mesh;
 
     // Combined per contact as sqrt(a * b) for friction, max(a, b) for
     // restitution (0 = no bounce, 1 = bounces back at full speed).
@@ -70,6 +79,16 @@ struct Collider3D {
         collider.shape = Shape::Capsule;
         collider.radius = radius;
         collider.half_height = half_height;
+        return collider;
+    }
+
+    // `mesh`: make_mesh's.
+    static Collider3D hollow(std::shared_ptr<Mesh3D const> mesh)
+    {
+        Collider3D collider;
+        collider.shape = Shape::Mesh;
+        collider.half_extents = mesh ? mesh->half_extents() : glm::vec3(0.0f);
+        collider.mesh = std::move(mesh);
         return collider;
     }
 

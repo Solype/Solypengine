@@ -139,6 +139,9 @@ public:
     // "host:port" (or "host", with kDefaultPort) resolved to the
     // "a.b.c.d:port" form datagrams from it will carry, "" if it can't be.
     static std::string resolve(std::string const& host_port);
+    // This machine's address on its network, for a player to give to the
+    // others. "" without a network.
+    static std::string lan_address();
 
 private:
     struct Impl;

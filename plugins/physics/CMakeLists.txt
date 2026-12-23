@@ -11,6 +11,7 @@ solypengine_hot(src/physics/PhysicsWorld3D.cpp src/physics/Narrowphase3D.cpp src
 add_executable(physics3d_tests
     tests/physics3d_tests.cpp
     src/physics/PhysicsWorld3D.cpp
+    src/physics/Mesh3D.cpp
     src/physics/Narrowphase3D.cpp
 )
 target_include_directories(physics3d_tests

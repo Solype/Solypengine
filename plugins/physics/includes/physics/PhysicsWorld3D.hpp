@@ -1,9 +1,11 @@
 #pragma once
 
+#include "physics/Mesh3D.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -16,7 +18,7 @@ namespace physics {
 // Collider3D/RigidBody3D/Transform in place, then copying the result
 // back); tests drive it directly (engine/tests/physics3d_tests.cpp).
 struct Body3D {
-    enum class Shape { Box, Sphere, Plane, Capsule };
+    enum class Shape { Box, Sphere, Plane, Capsule, Mesh };
     enum class Type { Dynamic, Kinematic, Static };
 
     // Whoever owns it (PhysicsSystem3D: the entity id). Reported back in
@@ -28,6 +30,8 @@ struct Body3D {
     float radius = 0.5f;
     // Capsule, along its local z: half its height, round ends included.
     float half_height = 1.0f;
+    // Mesh: in the box of `half_extents`. For rays only, touches nothing.
+    std::shared_ptr<Mesh3D const> mesh;
 
     Type type = Type::Dynamic;
     float mass = 1.0f;

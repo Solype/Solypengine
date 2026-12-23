@@ -170,6 +170,10 @@ public:
     bool present(ecs::registry& reg, ClientId me, double now, double tick_seconds, double delay = -1.0);
     // The delay present() played with last, in seconds.
     double playback_delay() const { return _delay; }
+    // What is on the client's screen, in the server's ticks: between two, as
+    // present() blends them. 0 before any. For the server to judge a shot on
+    // what its player saw.
+    double presented_tick() const;
 
     // --- Both --- //
 
