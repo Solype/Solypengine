@@ -91,6 +91,13 @@ void NetSendSystem::execute(float, Accessor sys, ecs::Command&)
         state.slot = static_cast<std::uint8_t>(weapon.slot);
         state.charges = static_cast<std::uint8_t>(std::clamp(weapon.charges, 0, 255));
         state.pace = speed > kSprinting ? 3 : speed > 250.0f ? 2 : speed > 30.0f ? 1 : 0;
+        if (state.pace > 0) {
+            float const turned = std::atan2(body.linear_velocity.y, body.linear_velocity.x) - state.yaw;
+            state.way = static_cast<std::uint8_t>(static_cast<int>(std::lround(turned / glm::radians(45.0f))) & 7);
+        }
+        state.aim = weapon.aim;
+        state.reloading = weapon.reloading > 0.0f;
+        state.in_the_air = !stance.grounded;
         state.stealth = static_cast<std::uint8_t>(soldier.stealth);
         state.can_take_down = soldier.can_take_down;
         state.notice = soldier.notice;

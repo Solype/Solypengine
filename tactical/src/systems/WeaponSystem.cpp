@@ -448,34 +448,57 @@ void WeaponSystem::hold(Context& context, Weapon& weapon, input::PlayerInput con
     auto const wall = context.level.building.trace(context.eye, context.look, kLength);
     weapon.tucked = toward(weapon.tucked, wall ? 1.0f - wall->distance / kLength : 0.0f, dt / 0.12f);
 
-    // In step with the feet: two steps a cycle.
-    float speed = 0.0f;
-    if (auto& body = context.sys.get<physics::RigidBody3D>(context.self); body && body->grounded)
-        speed = glm::length(glm::vec2(body->linear_velocity));
+    glm::vec2 velocity{ 0.0f };
+    bool grounded = true;
+    if (auto& body = context.sys.get<physics::RigidBody3D>(context.self)) {
+        velocity = body->linear_velocity;
+        grounded = body->grounded;
+    }
+    float const speed = grounded ? glm::length(velocity) : 0.0f;
     weapon.run = toward(weapon.run, speed > kSprinting ? 1.0f : 0.0f, dt / 0.18f);
-    weapon.stride = std::fmod(weapon.stride + dt * (4.0f + speed * 0.013f), 2.0f * std::numbers::pi_v<float>);
+    // In step with the feet: two steps a cycle.
+    weapon.stride = std::fmod(weapon.stride + dt * (1.6f + speed * 0.02f), 2.0f * std::numbers::pi_v<float>);
     float const run = glm::smoothstep(0.0f, 1.0f, weapon.run);
 
-    float const reload = weapon.reloading > 0.0f
-        ? std::sin(std::numbers::pi_v<float> * std::clamp(weapon.reloading / gun_of(weapon).reload, 0.0f, 1.0f)) : 0.0f;
+    // It follows, late: the way one goes, and where one looks.
+    float const yaw = input.axes[controls::kYawAxis];
+    glm::vec2 const looked{ yaw, glm::radians(input.axes[controls::kPitchAxis]) };
+    glm::vec2 turned = looked - weapon.looked;
+    turned.x = std::remainder(turned.x, 2.0f * std::numbers::pi_v<float>);
+    weapon.looked = looked;
+    glm::vec2 const ahead{ std::cos(yaw), std::sin(yaw) };
+    glm::vec2 const drift = glm::vec2(glm::dot(velocity, glm::vec2(-ahead.y, ahead.x)), glm::dot(velocity, ahead)) / 330.0f;
+    weapon.drift += (glm::clamp(drift, -1.5f, 1.5f) - weapon.drift) * (1.0f - std::exp(-dt / 0.09f));
+    weapon.lag += (glm::clamp(turned / dt, -6.0f, 6.0f) - weapon.lag) * (1.0f - std::exp(-dt / 0.07f));
+
+    // Out of the way and turned for as long as the magazine takes, which goes in with a push.
+    float const loaded = weapon.reloading > 0.0f ? 1.0f - weapon.reloading / gun_of(weapon).reload : 0.0f;
+    float const reload = glm::smoothstep(0.0f, 0.18f, loaded) * (1.0f - glm::smoothstep(0.8f, 1.0f, loaded));
+    float const push = std::sin(std::numbers::pi_v<float> * std::clamp((loaded - 0.6f) / 0.14f, 0.0f, 1.0f));
     float const aim = glm::smoothstep(0.0f, 1.0f, weapon.aim);
+    // Down the sights, nothing moves it off the middle of the screen.
+    float const loose = 1.0f - aim;
+    // On its way there it dips, and rolls into the shoulder.
+    float const raising = std::sin(std::numbers::pi_v<float> * weapon.aim);
     glm::vec3 position = glm::mix(glm::vec3{ 11.0f, -34.0f, -9.0f }, glm::vec3{ 0.0f, -13.0f, 0.0f }, aim);
-    position += glm::vec3{ 0.0f, weapon.kick * 1.8f + weapon.tucked * 34.0f, -reload * 10.0f - weapon.tucked * 8.0f };
+    position += glm::vec3{ 0.0f, weapon.kick * 1.8f + weapon.tucked * 34.0f, -reload * 4.0f + push * 2.0f - weapon.tucked * 8.0f };
+    position += glm::vec3{ 0.0f, 2.0f, -1.6f } * raising;
+    position += glm::vec3{ -1.1f * weapon.drift.x - 0.5f * weapon.lag.x, 1.4f * weapon.drift.y, 0.4f * weapon.lag.y - 0.5f * std::abs(weapon.drift.y) } * loose;
     // The blow: forward, across.
     float const blow = std::sin(std::numbers::pi_v<float> * weapon.swing);
     position += glm::vec3{ -10.0f, -24.0f, 4.0f } * blow;
-    // Walking sways it a little, sprinting a lot, across the chest. Nothing down
-    // the sights.
-    float const sway = (std::min(speed / 480.0f, 1.0f) * 0.5f + run * 2.6f) * (1.0f - aim);
+    // Breathing moves it a little, walking more, sprinting a lot, across the chest.
+    float const sway = (0.12f + std::min(speed / 480.0f, 1.0f) * 0.7f + run * 2.4f) * loose;
     position += glm::vec3{ std::sin(weapon.stride), 0.0f, -0.7f * std::abs(std::cos(weapon.stride)) } * sway;
     position += glm::vec3{ 3.0f, 0.0f, -3.0f } * run;
     position.z -= weapon.drawing * 22.0f;
     // Muzzle down while reloading or against a wall, up with each shot.
-    float const down = reload * 0.6f + weapon.tucked * 0.9f - weapon.kick * 0.02f * (1.0f - aim)
-        + run * 0.12f + weapon.drawing * 0.7f;
+    float const down = reload * 0.35f - push * 0.12f + weapon.tucked * 0.9f - weapon.kick * 0.02f * loose
+        + run * 0.12f + weapon.drawing * 0.7f + (0.02f * weapon.drift.y + 0.015f * weapon.lag.y) * loose;
     float const across = blow * 0.9f - run * (0.65f + 0.08f * std::sin(weapon.stride));
+    float const rolled = raising * 0.12f - reload * 0.45f + weapon.drift.x * 0.06f * loose;
     for (auto [entity, model, transform] : context.sys.query<WeaponModel, ecs::Transform>()) {
         transform.set_local_position(position);
-        transform.set_local_rotation(glm::angleAxis(across, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::angleAxis(down, glm::vec3(1.0f, 0.0f, 0.0f)));
+        transform.set_local_rotation(glm::angleAxis(across, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::angleAxis(down, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(rolled, glm::vec3(0.0f, 1.0f, 0.0f)));
     }
 }

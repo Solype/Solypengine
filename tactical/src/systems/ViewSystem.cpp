@@ -7,7 +7,6 @@ namespace {
 
 // Degrees: the head stays straighter than the back (kLeanAngle).
 constexpr float kLeanRoll = 18.0f;
-constexpr float kVignette = 0.35f;
 
 }
 
@@ -29,13 +28,10 @@ void ViewSystem::execute(float dt, Accessor sys, ecs::Command&)
         return;
     camera->pitch = input->axes[tactical::controls::kPitchAxis];
     float const aim = glm::smoothstep(0.0f, 1.0f, weapon->aim);
-    tactical::Gun const& gun = tactical::gun_of(*weapon);
-    // Dark around what a scope shows.
-    if (auto environment = sys.resource<renderer::Environment>(); environment.is_valid())
-        environment->vignette = glm::mix(kVignette, gun.fov < tactical::kScoped ? 1.0f : kVignette, aim);
-    camera->fov = glm::mix(70.0f, gun.fov, aim);
+    float const fov = tactical::aimed_fov(weapon->loadout, weapon->slot);
+    camera->fov = glm::mix(70.0f, fov, aim);
     if (auto& bindings = sys.get<input::InputBindings>(level->player))
-        bindings->mouse_axes = tactical::controls::look_axes(aim, gun.fov);
+        bindings->mouse_axes = tactical::controls::look_axes(aim, fov);
     auto& stance = sys.get<tactical::Stance>(level->player);
     // At every frame, the lean only at every tick.
     float const roll = stance ? stance->lean * kLeanRoll : 0.0f;

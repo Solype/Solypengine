@@ -42,13 +42,15 @@ glm::vec3 read_way(net::ByteReader& in)
 
 void put_style(net::ByteWriter& out, Style const& style)
 {
-    for (std::uint8_t const value : { style.outfit, style.skin, style.weapon, style.loadout.primary, style.loadout.secondary, style.loadout.kit })
+    for (std::uint8_t const value : { style.outfit, style.skin, style.weapon, style.loadout.primary, style.loadout.secondary, style.loadout.kit,
+             style.loadout.primary_sight, style.loadout.secondary_sight })
         out.u8(value);
 }
 Style take_style(net::ByteReader& in)
 {
     Style style;
-    for (std::uint8_t *const value : { &style.outfit, &style.skin, &style.weapon, &style.loadout.primary, &style.loadout.secondary, &style.loadout.kit })
+    for (std::uint8_t *const value : { &style.outfit, &style.skin, &style.weapon, &style.loadout.primary, &style.loadout.secondary, &style.loadout.kit,
+             &style.loadout.primary_sight, &style.loadout.secondary_sight })
         *value = in.u8();
     return style;
 }
@@ -68,7 +70,8 @@ void write_soldier(Soldier const& soldier, net::ByteWriter& out)
     out.u8(state.spare);
     out.u8(state.slot);
     out.u8(state.charges);
-    out.u8(state.pace);
+    out.u8(static_cast<std::uint8_t>(state.pace | (state.way << 2) | (state.reloading ? 32 : 0) | (state.in_the_air ? 64 : 0)));
+    out.u8(small(state.aim));
     out.u8(static_cast<std::uint8_t>(state.stealth | (state.can_take_down ? 4 : 0)));
     out.u8(static_cast<std::uint8_t>(state.notice));
     out.u8(state.notices);
@@ -92,7 +95,12 @@ bool read_soldier(net::ByteReader& in, Soldier& soldier)
     state.spare = in.u8();
     state.slot = in.u8();
     state.charges = in.u8();
-    state.pace = in.u8();
+    std::uint8_t const moving = in.u8();
+    state.pace = moving & 3;
+    state.way = (moving >> 2) & 7;
+    state.reloading = (moving & 32) != 0;
+    state.in_the_air = (moving & 64) != 0;
+    state.aim = large(in.u8());
     std::uint8_t const flags = in.u8();
     state.stealth = flags & 3;
     state.can_take_down = (flags & 4) != 0;

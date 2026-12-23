@@ -14,9 +14,49 @@ void build(ecs::Resource<ecs::EngineState> state, std::uint32_t seed)
     state->between_frames.push_back([seed](ecs::registry& reg) { tactical::build_level(reg, seed); });
 }
 
+// The bars of the menu, in its order (add_menus): what it says, how full.
+void show_stats(ui::Values& values, tactical::Loadout const& loadout, int slot)
+{
+    tactical::Gun const& gun = tactical::kGuns[tactical::gun_in(loadout, slot)];
+    float const hurt = tactical::damage_to(tactical::BodyPart::Torso) * gun.damage;
+    float const rate = 60.0f / gun.interval;
+    float const precision = 1.0f - gun.spread / 0.08f;
+    float const speed = gun.speed * tactical::kKits[loadout.kit].speed;
+    int const holes = (tactical::kWallStrength + gun.punch.power - 1) / gun.punch.power;
+    float const zoom = tactical::kSights[tactical::sight_in(loadout, slot)].zoom;
+    auto const said = [](char const *format, auto... numbers) {
+        char text[32];
+        std::snprintf(text, sizeof text, format, numbers...);
+        return std::string(text);
+    };
+    std::pair<std::string, float> const stats[]{
+        { gun.pellets > 1 ? said("%d × %.0f", gun.pellets, static_cast<double>(hurt)) : said("%.0f", static_cast<double>(hurt)), hurt * static_cast<float>(gun.pellets) / 145.0f },
+        { said("%.0f / min", static_cast<double>(rate)), rate / 925.0f },
+        { said("%.0f %%", static_cast<double>(precision * 100.0f)), precision },
+        { said("%.0f %%", static_cast<double>(speed * 100.0f)), (speed - 0.75f) / 0.42f },
+        { said("%d", gun.magazine), static_cast<float>(gun.magazine) / 35.0f },
+        { said("%.1f s", static_cast<double>(gun.reload)), 1.0f - gun.reload / 3.5f },
+        { said("%d %s", holes, gun.pellets > 1 ? "plombs" : holes > 1 ? "balles" : "balle"), 1.0f / static_cast<float>(holes) },
+        { said("× %.0f", static_cast<double>(zoom)), zoom / 3.0f },
+    };
+    std::string const name = "gun" + std::to_string(slot);
+    values.set(name, gun.name);
+    values.set(name + "_about", gun.about);
+    for (std::size_t i = 0; i < std::size(stats); ++i) {
+        values.set(name + "_" + std::to_string(i), stats[i].first);
+        values.set(name + "_" + std::to_string(i) + "_ratio", stats[i].second);
+    }
+}
+
 void pick(Level& level, std::uint8_t& chosen, std::size_t count)
 {
     chosen = static_cast<std::uint8_t>((chosen + 1u) % count);
+    // Another gun comes with its own sight.
+    tactical::Loadout& loadout = level.style.loadout;
+    if (&chosen == &loadout.primary)
+        loadout.primary_sight = tactical::kGuns[tactical::gun_in(loadout, 0)].sight;
+    if (&chosen == &loadout.secondary)
+        loadout.secondary_sight = tactical::kGuns[tactical::gun_in(loadout, 1)].sight;
     std::ofstream file(level.style_file);
     if (!(file << tactical::to_text(level.style) << '\n'))
         std::fprintf(stderr, "Can't keep the player's style in %s\n", level.style_file.c_str());
@@ -83,6 +123,10 @@ void MenuSystem::activate(Accessor& sys, Level& level, std::string const& action
         pick(level, level.style.loadout.primary, tactical::kPrimaries.size());
     } else if (action == "secondary") {
         pick(level, level.style.loadout.secondary, tactical::kSecondaries.size());
+    } else if (action == "primary_sight") {
+        pick(level, level.style.loadout.primary_sight, tactical::kSights.size());
+    } else if (action == "secondary_sight") {
+        pick(level, level.style.loadout.secondary_sight, tactical::kSights.size());
     } else if (action == "kit") {
         pick(level, level.style.loadout.kit, tactical::kKits.size());
     } else if (action == "outfit") {
@@ -166,13 +210,20 @@ void MenuSystem::execute(float, Accessor sys, ecs::Command&)
     {
         tactical::Gun const& primary = tactical::kGuns[tactical::gun_in(level.style.loadout, 0)];
         tactical::Gun const& secondary = tactical::kGuns[tactical::gun_in(level.style.loadout, 1)];
+        tactical::Sight const& primary_sight = tactical::kSights[level.style.loadout.primary_sight];
+        tactical::Sight const& secondary_sight = tactical::kSights[level.style.loadout.secondary_sight];
         tactical::Kit const& kit = tactical::kKits[level.style.loadout.kit];
         values->set("primary", primary.name);
-        values->set("primary_about", primary.about);
+        values->set("primary_sight", primary_sight.name);
+        values->set("primary_sight_about", primary_sight.about);
         values->set("secondary", secondary.name);
-        values->set("secondary_about", secondary.about);
+        values->set("secondary_sight", secondary_sight.name);
+        values->set("secondary_sight_about", secondary_sight.about);
         values->set("kit", kit.name);
         values->set("kit_about", kit.about);
+        if (level.screen == Screen::Style)
+            for (int const slot : { 0, 1 })
+                show_stats(*values.operator->().operator->(), level.style.loadout, slot);
     }
     values->set("outfit", tactical::style::kOutfits[level.style.outfit].name);
     values->set("skin", tactical::style::kSkins[level.style.skin].name);

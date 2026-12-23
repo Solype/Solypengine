@@ -45,7 +45,7 @@ void HudSystem::execute(float, Accessor sys, ecs::Command&)
     }
     // Only while the sight is in front of the eye.
     for (auto [entity, reticle, box] : sys.query<Reticle, ui::Box>())
-        box.visible = weapon->aim > 0.95f && weapon->tucked < 0.05f && weapon->swing <= 0.0f && !level.paused();
+        box.visible = reticle.sight == static_cast<int>(sight_in(weapon->loadout, weapon->slot)) && weapon->aim > 0.95f && weapon->tucked < 0.05f && weapon->swing <= 0.0f && !level.paused();
 
     HudState const& hud = level.hud;
     for (auto [entity, marker, box, text] : sys.query<HitMarker, ui::Box, components2d::Text>()) {
