@@ -87,7 +87,7 @@ physics::Collider3D crate_collider()
 }
 components3d::Cuboid charge_look(glm::vec3 normal)
 {
-    glm::vec3 const size = std::abs(normal.x) > 0.5f ? glm::vec3{ 5.0f, 24.0f, 34.0f } : glm::vec3{ 34.0f, 24.0f, 5.0f };
+    glm::vec3 const size = std::abs(normal.z) > 0.5f ? glm::vec3{ 34.0f, 5.0f, 24.0f } : std::abs(normal.x) > 0.5f ? glm::vec3{ 5.0f, 24.0f, 34.0f } : glm::vec3{ 34.0f, 24.0f, 5.0f };
     return { size, renderer::Color::from_rgba8(214, 70, 44), 0.2f };
 }
 

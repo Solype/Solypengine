@@ -181,8 +181,8 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     stance.pitch = input.axes[controls::kPitchAxis];
 
     // On stairs, held on the slope they make rather than by the physics: no hop
-    // from step to step, no sliding. Not when jumping over them.
-    std::optional<float> stairs = climbing ? std::nullopt : level.building.stairs_under(transform.get_local_position());
+    // from step to step, no sliding. The same between the beams of a floor. Not when jumping over them.
+    std::optional<float> stairs = climbing ? std::nullopt : level.building.footing(transform.get_local_position());
     if (stairs) {
         float const over = transform.get_local_position().z - *stairs;
         if (over > (body.gravity_scale == 0.0f ? 25.0f : 4.0f) || over < -60.0f || body.linear_velocity.z > 250.0f)
@@ -245,7 +245,7 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     if (stairs) {
         // Where the slope will be after this tick. Slower than a jump, see above.
         glm::vec3 const feet = transform.get_local_position();
-        auto const next = level.building.stairs_under(feet + glm::vec3(now * dt, 0.0f));
+        auto const next = level.building.footing(feet + glm::vec3(now * dt, 0.0f));
         vertical = std::clamp((next.value_or(*stairs) - feet.z) / dt, -245.0f, 245.0f);
     }
     if (input.just_pressed(controls::kJump) && grounded && stance.crouch < 0.5f && !down)

@@ -18,6 +18,7 @@ constexpr float kSight = 2200.0f;
 constexpr float kCalmView = 0.5f;
 constexpr float kAlarmedView = 0.0f;
 constexpr float kAlarm = 6.0f;
+constexpr float kGravity = 980.0f;
 // From the moment it sees somebody to its first bullet. Longer from far away.
 constexpr float kReaction = 0.55f;
 constexpr float kReactionFar = 0.5f;
@@ -76,7 +77,19 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
         }
 
     for (auto [entity, target, transform, animation] : sys.query<Target, ecs::Transform, components3d::SkeletalAnimation>()) {
-        if (target.down) {
+        // The floor gave way under it, or under its body.
+        glm::vec3 const feet = transform.get_local_position();
+        if (float const over = feet.z - level.building.floor_under(feet); over > 20.0f || target.falling > 0.0f) {
+            target.falling += kGravity * dt;
+            float const step = std::min(over, target.falling * dt);
+            transform.set_local_position(feet - glm::vec3(0.0f, 0.0f, step));
+            if (step >= over)
+                target.falling = 0.0f;
+            target.path.clear();
+            target.alarm = std::max(target.alarm, target.down ? 0.0f : kAlarm);
+            target.trip = 0.0f;
+        }
+        if (target.falling > 0.0f || target.down) {
             target.raised = std::max(target.raised - dt / kRaiseTime, 0.0f);
         } else {
             glm::vec3 const own = transform.get_local_position();

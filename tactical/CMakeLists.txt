@@ -83,7 +83,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS)
     add_dependencies(tactical_tests tactical ${TACTICAL_PLUGINS})
     # From the root: it reads ./games/tactical.
     # One each, to run at the same time.
-    foreach(part start keys targets friends walls windows enemies stealth moves stairs flow menu net host lag rewind)
+    foreach(part start keys targets friends walls windows enemies stealth moves stairs floors flow menu net host lag rewind)
         add_test(NAME tactical_${part}
             COMMAND tactical_tests ${part} $<TARGET_FILE:tactical> ${CMAKE_SOURCE_DIR}/games/tactical.systems ${plugin_files}
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

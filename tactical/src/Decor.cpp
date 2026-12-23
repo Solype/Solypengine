@@ -644,6 +644,63 @@ void dress_walls(std::vector<Detail>& details, Building const& building, std::ve
     }
 }
 
+Look floor_look(RoomKind kind)
+{
+    switch (kind) {
+        case RoomKind::Office:
+        case RoomKind::Meeting: return Look::WoodFloor;
+        case RoomKind::Lounge: return Look::DarkFloor;
+        case RoomKind::OpenSpace: return Look::CarpetFloor;
+        case RoomKind::Kitchen: return Look::KitchenFloor;
+        case RoomKind::Restroom: return Look::RestroomFloor;
+        case RoomKind::Hall: return Look::HallFloor;
+        case RoomKind::Corridor: return Look::CorridorFloor;
+        case RoomKind::Servers: return Look::ServerFloor;
+        case RoomKind::Storage:
+        case RoomKind::Archive:
+        case RoomKind::Stairs:
+        case RoomKind::Lockers: break;
+    }
+    return Look::BareFloor;
+}
+
+void dress_floors(std::vector<Detail>& details, Building const& building)
+{
+    // Held by the slab, above or below them.
+    auto const on_slab = [&details](glm::vec2 low, glm::vec2 high, int storey, float thick, Look look) {
+        float const z = static_cast<float>(storey) * kStoreyHeight;
+        details.push_back({ .low = { low, z }, .high = { high, z + thick }, .look = look, .held = { 0, 0, -1 } });
+    };
+    auto const under_slab = [&details](glm::vec2 low, glm::vec2 high, int storey, float thick, Look look) {
+        float const z = static_cast<float>(storey) * kStoreyHeight - kBlock;
+        details.push_back({ .low = { low, z - thick }, .high = { high, z }, .look = look, .held = { 0, 0, 1 } });
+    };
+    constexpr float kSide = static_cast<float>(kCell) * kBlock;
+    for (Building::Room const& room : building.rooms()) {
+        glm::vec2 const low = glm::vec2(room.low) * kSide + kBlock * 0.5f;
+        glm::vec2 const high = glm::vec2(room.high) * kSide + kBlock * 0.5f;
+        if (room.storey > 0)
+            on_slab(low, high, room.storey, 1.0f, floor_look(room.kind));
+        if (room.storey + 1 < building.storeys())
+            under_slab(low, high, room.storey + 1, 2.0f, Look::Ceiling);
+    }
+    // Over the rest, with a frame: seen from both sides.
+    for (glm::ivec3 const trapdoor : building.trapdoors()) {
+        constexpr float kFrame = 7.0f;
+        glm::vec2 const low = glm::vec2(trapdoor) * kBlock;
+        glm::vec2 const high = low + static_cast<float>(kTrapdoor) * kBlock;
+        auto const both = [&](glm::vec2 from, glm::vec2 to, float thick, Look look) {
+            on_slab(from, to, trapdoor.z, thick, look);
+            under_slab(from, to, trapdoor.z, thick + 1.0f, look);
+        };
+        both(low, high, 2.0f, Look::Trapdoor);
+        both(low - kFrame, { high.x + kFrame, low.y }, 3.0f, Look::Dark);
+        both({ low.x - kFrame, high.y }, high + kFrame, 3.0f, Look::Dark);
+        both({ low.x - kFrame, low.y }, { low.x, high.y }, 3.0f, Look::Dark);
+        both({ high.x, low.y }, { high.x + kFrame, high.y }, 3.0f, Look::Dark);
+    }
+}
+
 void dress_stairs(std::vector<Detail>& details, Building::Stairs const& stairs, int storey)
 {
     constexpr int kSteps = 10;

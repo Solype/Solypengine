@@ -17,6 +17,10 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
         for (auto [entity, mark] : sys.query<Mark>())
             if (mark.block.z >= 0 && level->building.at(mark.block) == Material::None)
                 command.delete_entity(entity);
+    if (!changed.empty())
+        for (auto [entity, lamp] : sys.query<Lamp>())
+            if (level->building.at(lamp.held) == Material::None)
+                command.delete_entity(entity);
     for (int const chunk : changed) {
         auto& shown = level->chunks[static_cast<std::size_t>(chunk)];
         for (ecs::entity const& entity : shown)

@@ -34,11 +34,14 @@ inline components3d::Surface surface_of(Material material)
 {
     switch (material) {
         case Material::Soft: return components3d::Surface::Brick;
-        case Material::Hard: return components3d::Surface::Concrete;
+        case Material::Floor:
+        case Material::Hatch: return components3d::Surface::Planks;
         case Material::Wood: return components3d::Surface::Wood;
         case Material::Fabric: return components3d::Surface::Fabric;
+        case Material::Beam:
         case Material::Reinforced:
         case Material::Metal: return components3d::Surface::Metal;
+        case Material::Hard:
         case Material::Stairs: return components3d::Surface::Concrete;
         case Material::Ceramic:
         case Material::None: break;
@@ -58,6 +61,9 @@ inline renderer::Color color_of(Material material, std::uint8_t finish = 0)
         case Material::Stairs: return concrete[0];
         case Material::Hard: return concrete[finish % 4];
         case Material::Reinforced: return plates[finish % 4];
+        case Material::Floor: return Color::from_rgba8(142, 104, 68);
+        case Material::Hatch: return Color::from_rgba8(176, 122, 62);
+        case Material::Beam: return Color::from_rgba8(92, 96, 104);
         case Material::Wood: return renderer::Color::from_rgba8(166, 116, 70);
         case Material::Fabric: return renderer::Color::from_rgba8(66, 108, 142);
         case Material::Ceramic: return renderer::Color::from_rgba8(232, 234, 236);
@@ -114,6 +120,17 @@ inline Paint paint_of(Look look)
         case Look::TilePanel: return { rgb(222, 226, 222), 0.8f, Surface::Tiles };
         case Look::BlueTilePanel: return { rgb(126, 164, 172), 0.8f, Surface::Tiles };
         case Look::WoodPanel: return { rgb(150, 106, 70), 0.3f, Surface::Planks };
+        case Look::WoodFloor: return { rgb(172, 126, 82), 0.4f, Surface::Wood };
+        case Look::DarkFloor: return { rgb(134, 92, 62), 0.4f, Surface::Wood };
+        case Look::CarpetFloor: return { rgb(94, 108, 126), 0.0f, Surface::Carpet };
+        case Look::KitchenFloor: return { rgb(206, 200, 188), 0.6f, Surface::Tiles };
+        case Look::RestroomFloor: return { rgb(156, 182, 188), 0.8f, Surface::Tiles };
+        case Look::HallFloor: return { rgb(188, 180, 166), 0.8f, Surface::Tiles };
+        case Look::CorridorFloor: return { rgb(158, 152, 142), 0.5f, Surface::Tiles };
+        case Look::ServerFloor: return { rgb(120, 126, 134), 0.6f, Surface::Tiles };
+        case Look::BareFloor: return { rgb(138, 136, 130), 0.2f, Surface::Concrete };
+        case Look::Ceiling: return { rgb(222, 222, 216), 0.0f, Surface::Tiles };
+        case Look::Trapdoor: return { rgb(196, 134, 62), 0.3f, Surface::Planks };
         case Look::kCount: break;
     }
     return { rgb(255, 0, 255) };
@@ -183,7 +200,8 @@ void leave_mark(Spawner& spawner, Level const& level, glm::vec3 point, glm::vec3
     Mark mark;
     if (glm::ivec3 const block = block_behind(point, normal); level.building.at(block) != Material::None)
         mark.block = block;
-    ecs::Transform transform = at(point - glm::vec3(0.0f, 0.0f, 2.0f));
+    // Its bottom face is there; over what covers the floors.
+    ecs::Transform transform = at(point + glm::vec3(0.0f, 0.0f, normal.z > 0.5f ? 1.0f : normal.z < -0.5f ? -2.6f : -2.0f));
     ecs::GlobalTransform global = placed(transform);
     // Sizes in the render's axes: y up.
     glm::vec3 const flat = glm::mix(glm::vec3(4.0f), glm::vec3(0.6f), glm::abs(glm::vec3(normal.x, normal.z, normal.y)));

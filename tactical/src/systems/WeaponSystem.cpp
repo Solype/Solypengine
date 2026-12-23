@@ -307,7 +307,11 @@ void WeaponSystem::strike(Context& context, Weapon& weapon)
     weapon.swing = 1.0f;
     if (!level.simulates())
         return;
-    auto const wall = level.building.trace(context.eye, context.look, kStrikeReach);
+    auto wall = level.building.trace(context.eye, context.look, kStrikeReach);
+    if (wall) {
+        wall->block = level.building.board_beside(wall->block);
+        wall->material = level.building.at(wall->block);
+    }
     std::optional<physics::RayHit3D> other;
     if (auto world = context.sys.resource<physics::PhysicsWorld3D>(); world.is_valid())
         other = world->raycast(context.eye, context.look, wall ? wall->distance : kStrikeReach, channel::kHitbox | channel::kShot, true);
@@ -350,8 +354,14 @@ void WeaponSystem::place_charge(Context& context, Weapon& weapon)
         context.soldier->tell(Notice::NoCharge);
         return;
     }
-    auto const wall = level.building.trace(context.eye, context.look, kChargeReach);
-    if (!wall || std::abs(wall->normal.z) > 0.5f) {
+    auto wall = level.building.trace(context.eye, context.look, kChargeReach);
+    if (wall) {
+        wall->block = level.building.board_beside(wall->block);
+        wall->material = level.building.at(wall->block);
+    }
+    // On a floor or under a ceiling, not on a table.
+    bool const flat = wall && std::abs(wall->normal.z) > 0.5f;
+    if (!wall || (flat && furniture(wall->material))) {
         context.soldier->tell(Notice::NoWall);
         return;
     }
@@ -360,7 +370,7 @@ void WeaponSystem::place_charge(Context& context, Weapon& weapon)
         return;
     }
     --weapon.charges;
-    ecs::Transform transform = at(wall->point + wall->normal * 2.0f - glm::vec3(0.0f, 0.0f, 12.0f));
+    ecs::Transform transform = at(wall->point + wall->normal * 2.0f - glm::vec3(0.0f, 0.0f, !flat ? 12.0f : wall->normal.z < 0.0f ? 5.0f : 0.0f));
     ecs::GlobalTransform global = placed(transform);
     Charge charge;
     charge.block = wall->block;
@@ -393,6 +403,9 @@ void WeaponSystem::blow_charges(Accessor& sys, ecs::Command& command, Level& lev
         // Not through the walls still there.
         auto const reached = [&](glm::vec3 feet, float height) {
             glm::vec3 const chest = feet + glm::vec3(0.0f, 0.0f, height) - center;
+            // Through a floor: those over it and those under.
+            if (std::abs(charge.normal.z) > 0.5f)
+                return glm::length(chest) < kBlast * 1.2f && !level.building.trace(center, chest, glm::length(chest));
             return glm::length(feet - glm::vec3(center.x, center.y, floor)) < kBlast && !level.building.trace(center, chest, glm::length(chest));
         };
         // Whoever placed it had it in hand, and knows: only the others.

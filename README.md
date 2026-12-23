@@ -282,8 +282,8 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | Fn, Ctrl or C | Crouch: slower, silent, hidden behind a counter. Few keyboards send Fn: ThinkPads do, on Linux, but keep some keys pressed with it to themselves (Fn Space, Fn S) |
 | Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower. A press leans, another stands back up |
 | R | Reload |
-| V | Strike: a hole in a light wall, or half a robot's health; from behind one that knows nothing, take it down without a noise |
-| F | Stick a charge on a light or reinforced wall. 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
+| V | Strike: a hole in a light wall or floor, or half a robot's health; from behind one that knows nothing, take it down without a noise |
+| F | Stick a charge on a light or reinforced wall, a wood or carpet floor, a trapdoor (from under too). 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
 | B / N | The same building again / another one |
 | Escape | Pause: the settings, the main menu, quit |
 
@@ -307,8 +307,15 @@ break; metal (dark) doesn't. `building_tests --plan <seed>` prints one, floor by
 Two stairwells link the floors. No physics there: `Building::stairs_under`
 gives the height under the feet, that players and robots are held to. A place
 to walk on is (x, y, storey), and `Building::path` goes from one floor to
-another. Floors are hard: nothing breaks them. A lamp is lit only for who is
-on its floor (`Lamp`), as light goes through them.
+another. A lamp is lit only for who is on its floor (`Lamp`), as light goes
+through them.
+
+Wood and carpet floors (`light_floor`) break, tiles and concrete ones don't.
+Boards take four bullets, a blow or a charge, from over or under, but steel
+beams hold them: one sees and shoots between two, and doesn't fall
+(`Building::footing`). Most of those rooms have a trapdoor: a charge opens all
+of it, and who is on it falls to the floor below, unhurt; robots go around the
+hole (`Building::lay_floors`).
 
 A wall is light, hard, hard up to the height of a window's sill, or light in
 some cells and hard in the others. One light wall in four is reinforced. Each has

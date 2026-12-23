@@ -37,13 +37,16 @@ inline constexpr int kHatchHeight = 5;
 // What somebody standing needs above the floor, in blocks.
 inline constexpr int kWalkHeight = 8;
 
-// Walls, then furniture, then what stairs are made of.
-enum class Material : std::uint8_t { None, Soft, Hard, Reinforced, Wood, Fabric, Ceramic, Metal, Stairs };
+// Walls, floors that break (boards, trapdoors, and the beams that hold them),
+// then furniture, then what stairs are made of.
+enum class Material : std::uint8_t { None, Soft, Hard, Reinforced, Floor, Hatch, Beam, Wood, Fabric, Ceramic, Metal, Stairs };
 // Under bullets or a blow.
 constexpr bool breaks(Material material)
 {
-    return material != Material::None && material != Material::Hard && material != Material::Reinforced && material != Material::Metal && material != Material::Stairs;
+    return material != Material::None && material != Material::Hard && material != Material::Reinforced && material != Material::Beam && material != Material::Metal && material != Material::Stairs;
 }
+// Holds for a few bullets, see kWallStrength.
+constexpr bool wears(Material material) { return material == Material::Soft || material == Material::Floor || material == Material::Hatch; }
 // Under a charge.
 constexpr bool blows_up(Material material) { return breaks(material) || material == Material::Reinforced; }
 // What a block of a light wall takes before it breaks: four of the rifle's
@@ -60,9 +63,20 @@ struct Punch {
 // Furniture and stairs are shown by their details, walls by their blocks.
 constexpr bool furniture(Material material) { return material >= Material::Wood; }
 
+// A trapdoor's side, wide enough to fall through; boards between two beams
+// aren't.
+inline constexpr int kTrapdoor = 5;
+inline constexpr int kBetweenBeams = 2;
+
 enum class RoomKind : std::uint8_t { Hall, Corridor, Office, OpenSpace, Meeting, Kitchen, Lounge, Storage, Servers, Restroom, Archive, Lockers, Stairs };
 inline constexpr std::size_t kRoomKinds = 13;
 char const *name_of(RoomKind kind);
+// Whether the floor of such a room breaks, over another storey: wood and
+// carpet do, tiles and concrete don't.
+constexpr bool light_floor(RoomKind kind)
+{
+    return kind == RoomKind::Office || kind == RoomKind::Meeting || kind == RoomKind::Lounge || kind == RoomKind::OpenSpace;
+}
 
 // The south side, where one comes in, is at y = 0; the building goes to -y.
 inline glm::vec3 block_corner(glm::ivec3 block)
@@ -107,6 +121,7 @@ enum class Look : std::uint8_t {
     BookRed, BookBlue, BookGreen, BookYellow, BookCream, BookBrown,
     Cardboard, Leaf, Clay, Red, Trim, Skirting,
     Step, TilePanel, BlueTilePanel, WoodPanel,
+    WoodFloor, DarkFloor, CarpetFloor, KitchenFloor, RestroomFloor, HallFloor, CorridorFloor, ServerFloor, BareFloor, Ceiling, Trapdoor,
     kCount
 };
 // A box, in units from the grid's corner. It goes with the blocks: each part
@@ -171,6 +186,7 @@ public:
         _worn(_blocks.size(), 0),
         _finish(_blocks.size(), 0),
         _in_the_way(static_cast<std::size_t>(kBlocks.x) * kBlocks.y * kMaxStoreys, 0),
+        _open(_in_the_way.size(), false),
         _parts(static_cast<std::size_t>(kBlocks.x) * kBlocks.y, Part::None) {}
     // Plan.cpp.
     explicit Building(std::uint32_t seed);
@@ -183,6 +199,8 @@ public:
     bool covers(glm::ivec2 cell) const;
     // Their first block, z being the storey: they take 4 x 4.
     std::vector<glm::ivec3> const& crates() const { return _crates; }
+    // Their first block, z being the storey they are the floor of.
+    std::vector<glm::ivec3> const& trapdoors() const { return _trapdoors; }
     // Nothing outside.
     Room const *room_at(glm::vec3 position) const;
     // The cell of the south wall with the way in.
@@ -210,15 +228,25 @@ public:
     // Takes one out. Nothing for what is hard, or not there.
     std::optional<Block> shoot_out(glm::ivec3 block);
     // Opens what breaks around a block hit on the side `normal`: a window if
-    // it is high enough, else a way through for somebody crouched.
+    // it is high enough, else a way through for somebody crouched. In a floor:
+    // the boards between the beams, or the whole trapdoor.
     std::vector<Block> breach(glm::ivec3 block, glm::vec3 normal);
     // A hole the size of a head, for a blow.
     std::vector<Block> smash(glm::ivec3 block, glm::vec3 normal);
+    // Of a beam, the boards or the trapdoor it holds, if any is left; else that
+    // block. What covers them doesn't show which is which.
+    glm::ivec3 board_beside(glm::ivec3 block) const;
+    // Over the hole of a trapdoor.
+    bool falls(glm::vec3 feet) const;
     // No block in that box, in units.
     bool empty(glm::vec3 low, glm::vec3 high) const;
     // How high the stairs are under feet that are on them, or close to.
     std::optional<float> stairs_under(glm::vec3 feet) const;
-    // The floor, or the stairs, nearest to feet inside.
+    // What feet are held up by where blocks alone wouldn't: the stairs, and the
+    // beams on both sides of missing boards, where they would sink in.
+    std::optional<float> footing(glm::vec3 feet) const;
+    // The floor, or the stairs, nearest to feet inside; under a trapdoor's
+    // hole, that of the storey below.
     float floor_under(glm::vec3 feet) const;
     // Where that is for what follows: a block, and the storey as z. A flight of
     // stairs is of the storey it leaves from.
@@ -232,7 +260,7 @@ public:
     // empty if there is no way. `crates`: where they are, to go around.
     std::vector<glm::vec3> path(glm::vec3 from, glm::vec3 to, std::vector<glm::vec3> const& crates = {}) const;
     // Takes out what the blocks that went since the last call were holding.
-    // What is hard always holds.
+    // What is hard always holds, and beams.
     std::vector<Block> take_loose();
 
     // The chunks changed since the last call: y * kChunksX + x, then the
@@ -254,6 +282,8 @@ private:
     // Of the flight that leaves from `storey`, at a point over stairs.
     float stairs_height(glm::vec2 point, int storey) const;
     void add_stairs(Stairs const& stairs);
+    // Boards, beams and a trapdoor under the rooms that have a light floor.
+    void lay_floors(std::uint32_t seed);
     // Into _by_chunk.
     void sort_details();
 
@@ -266,6 +296,8 @@ private:
     // How many blocks each place of each floor has below kWalkHeight; none for
     // those of the stairs.
     std::vector<std::uint8_t> _in_the_way;
+    // Holes left by trapdoors, in the floor of each storey.
+    std::vector<bool> _open;
     std::vector<Part> _parts;
     std::vector<Stairs> _stairs;
     std::vector<bool> _covered;
@@ -273,6 +305,7 @@ private:
     std::vector<Room> _rooms;
     std::vector<Place> _targets;
     std::vector<glm::ivec3> _crates;
+    std::vector<glm::ivec3> _trapdoors;
     std::vector<Detail> _details;
     std::array<std::vector<std::uint32_t>, static_cast<std::size_t>(kChunks)> _by_chunk;
     int _entrance = 0;

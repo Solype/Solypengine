@@ -20,6 +20,8 @@ inline constexpr std::uint32_t kHitbox = 1u << 3; // a part of somebody, for bul
 
 // A lamp, lit only for who is on its storey: light goes through floors.
 COMPONENT(Lamp) {
+    // The block it hangs from: they fall together.
+    glm::ivec3 held{ 0 };
     float floor = 0.0f;
     float intensity = 0.0f;
     float range = 0.0f;
@@ -256,6 +258,8 @@ COMPONENT(Target) {
     READ_ONLY_FIELD(bool, hunts, false)
     // The way it follows (Building::path), where that leads, and the seconds
     // left to get there.
+    // Through a trapdoor, in units a second: 0 when it stands.
+    float falling = 0.0f;
     std::vector<glm::vec3> path;
     glm::vec3 goal{ 0.0f };
     float trip = 0.0f;

@@ -16,6 +16,7 @@ namespace {
 int g_failures = 0;
 // Buildings with walls on a hard base.
 int g_above = 0;
+int g_trapdoors = 0;
 
 #define CHECK(condition, seed)                                                                   \
     do {                                                                                         \
@@ -95,7 +96,7 @@ void print(Building const& building)
                 bool const window = wall && at(5) == Material::None;
                 bool const base = seen == Material::Hard && at(6) == Material::Soft;
                 bool const out = !building.covers({ x / kCell, y / kCell }) && seen == Material::None;
-                std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : out ? '.' : " +#%wfcm/"[static_cast<int>(seen)]);
+                std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : out ? '.' : " +#%___wfcm/"[static_cast<int>(seen)]);
             }
             std::putchar('\n');
         }
@@ -353,6 +354,65 @@ void check_falls()
 }
 
 // From one target to each other: a way that goes through nothing.
+// Floors that break, under some rooms only.
+void check_floors(std::uint32_t seed)
+{
+    glm::vec3 const up{ 0.0f, 0.0f, 1.0f };
+    Building const plan(seed);
+    int boards = 0;
+    for (Building::Room const& room : plan.rooms())
+        for (int y = room.low.y * kCell; y <= room.high.y * kCell && room.storey > 0; ++y)
+            for (int x = room.low.x * kCell; x <= room.high.x * kCell; ++x) {
+                glm::ivec3 const block{ x, y, room.storey * kStorey - 1 };
+                Material const material = plan.at(block);
+                bool const inner = x > room.low.x * kCell && y > room.low.y * kCell && x < room.high.x * kCell && y < room.high.y * kCell;
+                bool const light = material == Material::Floor || material == Material::Hatch || material == Material::Beam;
+                CHECK(!light || !inner || light_floor(room.kind), seed);
+                boards += light;
+                if (material == Material::Floor && boards % 37 == 0) {
+                    Building building = plan;
+                    // Four bullets a board, from under as from over.
+                    for (int i = 1; i < kWallStrength; ++i)
+                        CHECK(building.shoot(block, i % 2 == 0 ? up : -up, {}).empty(), seed);
+                    CHECK(building.shoot(block, up, {}).size() == 1, seed);
+                    // A charge: all the boards around, never wide enough to fall.
+                    building = plan;
+                    auto const out = building.breach(block, up);
+                    CHECK(out.size() >= 3 && building.at(block) == Material::None, seed);
+                    building.take_loose();
+                    CHECK(building.floor_under(on_floor(glm::ivec2(block), room.storey)) == static_cast<float>(room.storey) * kStoreyHeight, seed);
+                    for (int j = -3; j <= 3; ++j)
+                        for (int i = -3; i <= 3; ++i) {
+                            glm::ivec3 const corner = block + glm::ivec3{ i, j, 0 };
+                            int left = 0;
+                            for (int k = 0; k < 9; ++k)
+                                left += building.at(corner + glm::ivec3{ k % 3, k / 3, 0 }) != Material::None;
+                            // The rest is a stairwell, or outside.
+                            bool const in_room = glm::all(glm::greaterThanEqual(glm::ivec2(corner), room.low * kCell)) && glm::all(glm::lessThanEqual(glm::ivec2(corner) + 2, room.high * kCell));
+                            CHECK(left > 0 || !in_room, seed);
+                        }
+                }
+            }
+    CHECK(boards > 100, seed);
+    for (glm::ivec3 const trapdoor : plan.trapdoors()) {
+        Building building = plan;
+        glm::ivec3 const middle = trapdoor + glm::ivec3{ kTrapdoor / 2, kTrapdoor / 2, 0 };
+        glm::ivec3 const block{ glm::ivec2(middle), trapdoor.z * kStorey - 1 };
+        glm::vec3 const feet = on_floor(glm::ivec2(middle), trapdoor.z);
+        CHECK(building.walkable(middle) && !building.falls(feet) && building.board_beside({ trapdoor.x - 1, trapdoor.y, block.z }) == glm::ivec3(trapdoor.x, trapdoor.y, block.z), seed);
+        // From a corner of it, all goes; one falls there, and lands on a floor
+        // one can walk away from.
+        CHECK(building.breach({ trapdoor.x, trapdoor.y, block.z }, -up).size() == static_cast<std::size_t>(kTrapdoor * kTrapdoor) && building.take_loose().empty(), seed);
+        CHECK(!building.walkable(middle) && building.falls(feet) && building.floor_under(feet) == feet.z - kStoreyHeight, seed);
+        CHECK(building.empty(feet + glm::vec3(-60.0f, -60.0f, -kStoreyHeight + 1.0f), feet + glm::vec3(60.0f, 60.0f, 100.0f)), seed);
+        CHECK(building.walkable(middle - glm::ivec3{ 0, 0, 1 }), seed);
+        // Robots go around.
+        for (glm::vec3 const point : building.path(on_floor(plan.targets().front().block, plan.targets().front().storey), feet))
+            CHECK(!building.falls(point), seed);
+    }
+    g_trapdoors += static_cast<int>(plan.trapdoors().size());
+}
+
 // A picture falls with any of the blocks behind it, and is shown again by
 // the chunk it is in.
 void check_pictures(std::uint32_t seed)
@@ -439,6 +499,10 @@ int main(int argc, char **argv)
     for (std::uint32_t seed = 1; seed <= 40; ++seed)
         check_details(seed);
     CHECK(g_above >= 30, 0u);
+    for (std::uint32_t seed = 1; seed <= 40; ++seed)
+        check_floors(seed);
+    CHECK(g_trapdoors >= 80, 0u);
+    std::printf("%d trapdoors\n", g_trapdoors);
     for (std::uint32_t seed = 1; seed <= 40; ++seed)
         check_paths(seed);
     for (std::uint32_t seed = 1; seed <= 5; ++seed)

@@ -925,9 +925,59 @@ Building::Building(std::uint32_t seed) : Building()
         for (Stairs const& stairs : _stairs)
             builder.climb(stairs, last);
     }
+    lay_floors(seed);
+    dress_floors(_details, *this);
     sort_details();
     _changed.fill(true);
     _gone.clear();
+}
+
+void Building::lay_floors(std::uint32_t seed)
+{
+    // Apart: it changes nothing else of a seed.
+    std::mt19937 random(seed ^ 0xf1002u);
+    constexpr int kPeriod = kBetweenBeams + 1;
+    for (Room const& room : _rooms) {
+        if (room.storey == 0 || !light_floor(room.kind))
+            continue;
+        int const z = room.storey * kStorey - 1;
+        glm::ivec2 const low = room.low * kCell + 1;
+        glm::ivec2 const high = room.high * kCell;
+        // Beams go the short way.
+        int const across = high.x - low.x >= high.y - low.y ? 0 : 1;
+        for (int y = low.y; y < high.y; ++y)
+            for (int x = low.x; x < high.x; ++x) {
+                glm::ivec3 const block{ x, y, z };
+                // Under a wall or a pillar, or over one, it stays hard.
+                auto const wall = [this](glm::ivec3 other) { return at(other) != Material::None && !furniture(at(other)); };
+                if (at(block) == Material::Hard && !wall(block + glm::ivec3{ 0, 0, 1 }) && !wall(block - glm::ivec3{ 0, 0, 1 }))
+                    set(block, (block[across] - low[across]) % kPeriod == kBetweenBeams ? Material::Beam : Material::Floor);
+            }
+
+        // A trapdoor, between two beams, with nothing over nor under it.
+        std::vector<glm::ivec2> places;
+        for (int y = low.y + 1; y + kTrapdoor < high.y; ++y)
+            for (int x = low.x + 1; x + kTrapdoor < high.x; ++x) {
+                if ((glm::ivec2{ x, y }[across] - low[across]) % kPeriod != 0)
+                    continue;
+                bool fits = true;
+                for (int j = -1; j <= kTrapdoor && fits; ++j)
+                    for (int i = -1; i <= kTrapdoor && fits; ++i)
+                        fits = (at({ x + i, y + j, z }) == Material::Floor || at({ x + i, y + j, z }) == Material::Beam)
+                            && _in_the_way[index({ x + i, y + j, room.storey })] == 0 && _in_the_way[index({ x + i, y + j, room.storey - 1 })] == 0;
+                for (glm::ivec3 const crate : _crates)
+                    fits = fits && ((crate.z != room.storey && crate.z != room.storey - 1) || crate.x + 4 < x || crate.y + 4 < y || crate.x > x + kTrapdoor || crate.y > y + kTrapdoor);
+                if (fits)
+                    places.push_back({ x, y });
+            }
+        if (places.empty())
+            continue;
+        glm::ivec2 const place = places[random() % places.size()];
+        for (int j = -1; j <= kTrapdoor; ++j)
+            for (int i = -1; i <= kTrapdoor; ++i)
+                set({ place.x + i, place.y + j, z }, i < 0 || j < 0 || i == kTrapdoor || j == kTrapdoor ? Material::Beam : Material::Hatch);
+        _trapdoors.push_back({ place, room.storey });
+    }
 }
 
 Building::Room const *Building::room_at(glm::vec3 position) const

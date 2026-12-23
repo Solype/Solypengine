@@ -1,6 +1,8 @@
 // What isn't made of blocks: the street and what stands along it, the edge of the roof,
 // the floors and lamps of the rooms.
 #include "Level.hpp"
+#include "Decor.hpp"
+#include "Effects.hpp"
 #include <algorithm>
 #include <numbers>
 #include <random>
@@ -230,30 +232,6 @@ void add_grounds(ecs::registry& reg)
 void add_rooms(ecs::registry& reg, Building const& building)
 {
     add_top(reg, building);
-    struct Floor {
-        Color color;
-        Surface surface;
-        float specular;
-    };
-    auto const floor_of = [](RoomKind kind) -> Floor {
-        using enum RoomKind;
-        switch (kind) {
-            case Office:
-            case Meeting: return { Color::from_rgba8(172, 126, 82), Surface::Wood, 0.4f };
-            case Lounge: return { Color::from_rgba8(134, 92, 62), Surface::Wood, 0.4f };
-            case OpenSpace: return { Color::from_rgba8(94, 108, 126), Surface::Carpet, 0.0f };
-            case Kitchen: return { Color::from_rgba8(206, 200, 188), Surface::Tiles, 0.6f };
-            case Restroom: return { Color::from_rgba8(156, 182, 188), Surface::Tiles, 0.8f };
-            case Hall: return { Color::from_rgba8(188, 180, 166), Surface::Tiles, 0.8f };
-            case Corridor: return { Color::from_rgba8(158, 152, 142), Surface::Tiles, 0.5f };
-            case Servers: return { Color::from_rgba8(120, 126, 134), Surface::Tiles, 0.6f };
-            case Storage:
-            case Archive:
-            case Stairs:
-            case Lockers: break;
-        }
-        return { Color::from_rgba8(138, 136, 130), Surface::Concrete, 0.2f };
-    };
     constexpr float kSide = static_cast<float>(kCell) * kBlock;
     glm::vec2 const corner(block_corner({ 0, 0, 0 }));
     for (Building::Room const& room : building.rooms()) {
@@ -269,18 +247,21 @@ void add_rooms(ecs::registry& reg, Building const& building)
                     else
                         low[stairs.along] = corner[stairs.along] + static_cast<float>(stairs.high[stairs.along]) * kBlock;
                 }
-        Floor const floor = floor_of(room.kind);
-        ecs::Transform transform = at(glm::vec3((low + high) * 0.5f, base + 1.0f));
-        ecs::GlobalTransform global = placed(transform);
-        components3d::Plane plane;
-        plane.size = high - low;
-        plane.color = floor.color;
-        plane.surface = floor.surface;
-        plane.specular = floor.specular;
-        reg.create_entity(std::move(global), std::move(transform), std::move(plane), components3d::NotOccluding{}, LevelPiece{});
-
+        // The others are details of the building: they break (dress_floors).
+        if (room.storey == 0) {
+            Paint const floor = paint_of(floor_look(room.kind));
+            ecs::Transform transform = at(glm::vec3((low + high) * 0.5f, 1.0f));
+            ecs::GlobalTransform global = placed(transform);
+            components3d::Plane plane;
+            plane.size = high - low;
+            plane.color = floor.color;
+            plane.surface = floor.surface;
+            plane.specular = floor.specular;
+            reg.create_entity(std::move(global), std::move(transform), std::move(plane), components3d::NotOccluding{}, LevelPiece{});
+        }
         CuboidChunk ceiling;
-        box(ceiling, glm::vec3((low + high) * 0.5f, base + kStoreyHeight - kBlock - 2.0f), glm::vec3(high - low, 2.0f), Color::from_rgba8(222, 222, 216), 0.0f, Surface::Tiles);
+        if (room.storey + 1 == building.storeys())
+            box(ceiling, glm::vec3((low + high) * 0.5f, base + kStoreyHeight - kBlock - 2.0f), glm::vec3(high - low, 2.0f), Color::from_rgba8(222, 222, 216), 0.0f, Surface::Tiles);
         reg.create_entity(placed(ecs::Transform{}), ecs::Transform{}, std::move(ceiling), components3d::NotOccluding{}, LevelPiece{});
 
         // One lamp for every 4 x 4 cells or so, its light right under it.
@@ -301,7 +282,7 @@ void add_rooms(ecs::registry& reg, Building const& building)
                 light.range = std::max(step.x, step.y) * 0.5f + 420.0f;
                 ecs::Transform hung = at(glm::vec3(middle, base + kStoreyHeight - kBlock - 60.0f));
                 ecs::GlobalTransform there = placed(hung);
-                reg.create_entity(std::move(there), std::move(hung), std::move(look), std::move(light), Lamp{ .floor = base, .intensity = 2.4f, .range = std::max(step.x, step.y) * 0.5f + 420.0f },
+                reg.create_entity(std::move(there), std::move(hung), std::move(look), std::move(light), Lamp{ .held = { block_under(middle), (room.storey + 1) * kStorey - 1 }, .floor = base, .intensity = 2.4f, .range = std::max(step.x, step.y) * 0.5f + 420.0f },
                     components3d::NotOccluding{}, LevelPiece{});
             }
     }

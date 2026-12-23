@@ -15,6 +15,8 @@ glm::ivec3 along_wall(glm::vec3 normal)
 {
     return std::abs(normal.x) > 0.5f ? glm::ivec3{ 0, 1, 0 } : glm::ivec3{ 1, 0, 0 };
 }
+// Across it: up, but for a floor.
+glm::ivec3 up_wall(glm::vec3 normal) { return std::abs(normal.z) > 0.5f ? glm::ivec3{ 0, 1, 0 } : glm::ivec3{ 0, 0, 1 }; }
 
 }
 
@@ -62,6 +64,13 @@ void Building::set(glm::ivec3 block, Material material, std::uint8_t finish)
     }
     if (material == Material::None && there != Material::None)
         _gone.push_back(block);
+    if (there == Material::Hatch && material == Material::None && block.z / kStorey + 1 < _storeys)
+        _open[index({ block.x, block.y, block.z / kStorey + 1 })] = true;
+    // The beams beside are bare from now on, see details.
+    if (wears(there) && there != Material::Soft)
+        for (glm::ivec3 const side : { glm::ivec3{ 1, 0, 0 }, glm::ivec3{ -1, 0, 0 }, glm::ivec3{ 0, 1, 0 }, glm::ivec3{ 0, -1, 0 } })
+            if (inside(block + side))
+                _changed[chunk_of(block + side)] = true;
     there = material;
     _worn[index(block)] = 0;
     _finish[index(block)] = finish;
@@ -125,13 +134,14 @@ Building::Exit Building::through(glm::ivec3 block, glm::vec3 point, glm::vec3 di
 std::vector<Building::Block> Building::shoot(glm::ivec3 block, glm::vec3 normal, Punch punch)
 {
     glm::ivec3 const along = along_wall(normal);
+    glm::ivec3 const up = up_wall(normal);
     std::vector<Block> out;
     for (int z = -punch.reach; z <= punch.reach; ++z)
         for (int i = -punch.reach; i <= punch.reach; ++i) {
-            glm::ivec3 const there = block + along * i + glm::ivec3{ 0, 0, z };
+            glm::ivec3 const there = block + along * i + up * z;
             if (i * i + z * z > punch.reach * punch.reach)
                 continue;
-            if (at(there) == Material::Soft) {
+            if (wears(at(there))) {
                 std::uint8_t& worn = _worn[index(there)];
                 worn = static_cast<std::uint8_t>(std::min(worn + punch.power, kWallStrength));
                 if (worn < kWallStrength)
@@ -156,9 +166,20 @@ std::optional<Building::Block> Building::shoot_out(glm::ivec3 block)
 std::vector<Building::Block> Building::breach(glm::ivec3 block, glm::vec3 normal)
 {
     glm::ivec3 const along = along_wall(normal);
+    std::vector<Block> out;
+    if (std::abs(normal.z) > 0.5f) {
+        bool const trapdoor = at(block) == Material::Hatch;
+        int const reach = trapdoor ? kTrapdoor - 1 : 2;
+        for (int y = -reach; y <= reach; ++y)
+            for (int x = -reach; x <= reach; ++x)
+                if (glm::ivec3 const there = block + glm::ivec3{ x, y, 0 }; at(there) == (trapdoor ? Material::Hatch : Material::Floor)) {
+                    out.push_back({ there, at(there), finish_at(there) });
+                    set(there, Material::None);
+                }
+        return out;
+    }
     int const floor = block.z / kStorey * kStorey;
     bool const window = block.z - floor >= kHatchHeight;
-    std::vector<Block> out;
     for (int i = -2; i <= 2; ++i)
         for (int z = window ? kWindowFrom : 0; z < (window ? kDoorHeight : kHatchHeight); ++z)
             if (glm::ivec3 const there{ block.x + along.x * i, block.y + along.y * i, floor + z }; blows_up(at(there))) {
@@ -170,13 +191,30 @@ std::vector<Building::Block> Building::breach(glm::ivec3 block, glm::vec3 normal
 
 std::vector<Building::Block> Building::smash(glm::ivec3 block, glm::vec3 normal)
 {
-    glm::ivec3 const up{ 0, 0, 1 };
+    glm::ivec3 const up = up_wall(normal);
     glm::ivec3 const along = along_wall(normal);
     std::vector<Block> out;
     for (glm::ivec3 const at : { block, block + along, block - along, block + up, block - up })
         if (auto const taken = shoot_out(at))
             out.push_back(*taken);
     return out;
+}
+
+glm::ivec3 Building::board_beside(glm::ivec3 block) const
+{
+    if (at(block) != Material::Beam)
+        return block;
+    for (Material const wanted : { Material::Hatch, Material::Floor })
+        for (glm::ivec3 const side : { glm::ivec3{ 1, 0, 0 }, glm::ivec3{ -1, 0, 0 }, glm::ivec3{ 0, 1, 0 }, glm::ivec3{ 0, -1, 0 } })
+            if (at(block + side) == wanted)
+                return block + side;
+    return block;
+}
+
+bool Building::falls(glm::vec3 feet) const
+{
+    glm::ivec3 const spot = spot_of(feet);
+    return inside({ spot.x, spot.y, 0 }) && _open[index(spot)];
 }
 
 bool Building::empty(glm::vec3 low, glm::vec3 high) const
@@ -252,10 +290,28 @@ std::optional<float> Building::stairs_under(glm::vec3 feet) const
     return stairs_height(glm::vec2(feet), spot.z);
 }
 
+std::optional<float> Building::footing(glm::vec3 feet) const
+{
+    if (auto const stairs = stairs_under(feet))
+        return stairs;
+    glm::ivec3 const spot = spot_of(feet);
+    glm::ivec3 const under{ glm::ivec2(spot), spot.z * kStorey - 1 };
+    if (spot.z == 0 || !inside(under) || at(under) != Material::None || _open[index(spot)])
+        return std::nullopt;
+    for (int axis = 0; axis < 2; ++axis)
+        for (int away = -kBetweenBeams; away <= kBetweenBeams; ++away) {
+            glm::ivec3 beam = under;
+            beam[axis] += away;
+            if (at(beam) == Material::Beam)
+                return static_cast<float>(spot.z) * kStoreyHeight;
+        }
+    return std::nullopt;
+}
+
 float Building::floor_under(glm::vec3 feet) const
 {
     auto const stairs = stairs_under(feet);
-    return stairs ? *stairs : static_cast<float>(spot_of(feet).z) * kStoreyHeight;
+    return stairs ? *stairs : static_cast<float>(spot_of(feet).z - (falls(feet) ? 1 : 0)) * kStoreyHeight;
 }
 
 bool Building::walkable(glm::ivec3 spot) const
@@ -267,7 +323,7 @@ bool Building::walkable(glm::ivec3 spot) const
         return false;
     for (int y = spot.y - 1; y <= spot.y + 1; ++y)
         for (int x = spot.x - 1; x <= spot.x + 1; ++x)
-            if (_in_the_way[index({ x, y, spot.z })] != 0)
+            if (_in_the_way[index({ x, y, spot.z })] != 0 || _open[index({ x, y, spot.z })])
                 return false;
     return covers((glm::ivec2(spot) - 1) / kCell);
 }
@@ -437,7 +493,7 @@ std::vector<Building::Block> Building::take_loose()
             bool holds = false;
             for (std::size_t i = 0; i < piece.size() && !holds; ++i) {
                 Material const material = at(piece[i]);
-                holds = piece[i].z == 0 || material == Material::Hard || material == Material::Stairs || held.contains(index(piece[i]));
+                holds = piece[i].z == 0 || material == Material::Hard || material == Material::Beam || material == Material::Stairs || held.contains(index(piece[i]));
                 for (glm::ivec3 const way : sides)
                     if (glm::ivec3 const other = piece[i] + way; at(other) != Material::None && seen.insert(index(other)).second)
                         piece.push_back(other);
@@ -562,6 +618,13 @@ std::vector<Detail> Building::details(int chunk) const
                 left.push_back(detail);
             continue;
         }
+        // What covers a floor goes from a beam with the boards beside it.
+        bool const covering = detail.look >= Look::WoodFloor && detail.look <= Look::Ceiling;
+        auto const holds = [&](glm::ivec3 block) {
+            return at(block) != Material::None && !(covering && at(block) == Material::Beam
+                && (at(block + glm::ivec3{ 1, 0, 0 }) == Material::None || at(block - glm::ivec3{ 1, 0, 0 }) == Material::None
+                    || at(block + glm::ivec3{ 0, 1, 0 }) == Material::None || at(block - glm::ivec3{ 0, 1, 0 }) == Material::None));
+        };
         glm::ivec3 const from = glm::max(first, corner);
         glm::ivec3 const to = glm::min(last, end);
         auto const add = [&](glm::ivec3 a, glm::ivec3 b) {
@@ -574,7 +637,7 @@ std::vector<Detail> Building::details(int chunk) const
         for (int z = from.z; z <= to.z; ++z)
             for (int y = from.y; y <= to.y; ++y)
                 for (int x = from.x; x <= to.x; ++x)
-                    all = all && at({ x, y, z }) != Material::None;
+                    all = all && holds({ x, y, z });
         if (all) {
             add(from, to);
             continue;
@@ -584,7 +647,7 @@ std::vector<Detail> Building::details(int chunk) const
             for (int y = from.y; y <= to.y; ++y)
                 for (int x = from.x; x <= to.x; ++x) {
                     int const start = x;
-                    while (x <= to.x && at({ x, y, z }) != Material::None)
+                    while (x <= to.x && holds({ x, y, z }))
                         ++x;
                     if (x > start)
                         add({ start, y, z }, { x - 1, y, z });

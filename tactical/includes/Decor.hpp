@@ -22,6 +22,11 @@ void dress(std::vector<Detail>& details, Piece piece, glm::ivec2 size, glm::ivec
 // Of a storey, heights being from its floor: skirting boards, panels, frames
 // around the openings, what hangs on the walls.
 void dress_walls(std::vector<Detail>& details, Building const& building, std::vector<Opening> const& openings, int storey, std::uint32_t seed);
+// The floors and ceilings that a hole may go through: all but the ground and
+// what is under the roof. Once every storey is there.
+void dress_floors(std::vector<Detail>& details, Building const& building);
+// What the floor of a room is covered with.
+Look floor_look(RoomKind kind);
 // The steps up from that storey, where they are.
 void dress_stairs(std::vector<Detail>& details, Building::Stairs const& stairs, int storey);
 
