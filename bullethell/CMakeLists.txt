@@ -9,6 +9,8 @@ if(SOLYPENGINE_SPLIT_SYSTEMS)
     list(REMOVE_ITEM BULLETHELL_SOURCES ${BULLETHELL_SYSTEMS})
 endif()
 
+solypengine_components_in(src/Components.cpp ${BULLETHELL_SOURCES} ${BULLETHELL_SYSTEMS})
+
 add_library(bullethell ${SOLYPENGINE_LIBRARY_TYPE}
     ${BULLETHELL_SOURCES}
 )

@@ -2,7 +2,7 @@
 rem Windows counterpart of build.sh, with MinGW-w64 (e.g. MSYS2's
 rem mingw-w64-x86_64-toolchain and cmake on PATH). Same modes and build
 rem directories; no ASan on Windows, so Debug and test only differ from
-rem Release by -O0 and the asserts.
+rem Release by -O1 and the asserts.
 setlocal
 set mode=%1
 if "%mode%"=="" set mode=debug

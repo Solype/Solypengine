@@ -4,6 +4,8 @@
 #include "components/components2d.hpp"
 #include "graphics/CameraView.hpp"
 #include "graphics/components3d.hpp"
+#include <atomic>
+#include <thread>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -131,7 +133,8 @@ struct OccluderHit {
 // components3d::NotOccluding (bullets, effects) or is hidden.
 //
 // Rays go through a grid on the ground plane (render x, z) once
-// build_index() has run (collect_occluders runs it): only the cells the
+// build_index() has run (after collect_occluders, the first ray runs it, so
+// a frame that asks nothing doesn't pay for it): only the cells the
 // ray crosses are looked at, nearest first, and the walk stops at the
 // first cell past the nearest hit. Floors, and boxes or balls too big for
 // the grid, are tested on every ray. Filled by hand without build_index(),
@@ -181,7 +184,11 @@ struct SceneOccluders {
         floors.clear();
         box_bounds.clear();
         _index.valid = false;
+        _index_later = No;
     }
+
+    // Has the first ray build the index.
+    void index_when_asked() { _index_later = Asked; }
 
     // The bounds of a unit box ([-0.5, 0.5]^3) placed by `placement`.
     static Bounds unit_box_bounds(glm::mat4 const& placement)
@@ -273,6 +280,7 @@ struct SceneOccluders {
     // or ball was added or removed since.
     bool indexed() const
     {
+        build_index_if_asked();
         return _index.valid && _index.box_count == boxes.size() && _index.ball_count == balls.size()
             && box_bounds.size() == boxes.size();
     }
@@ -381,6 +389,25 @@ private:
         std::vector<std::uint32_t> cursor;
     };
     Index _index;
+    enum Later : int { No, Asked, Building };
+    mutable int _index_later = No;
+
+    // Several systems may ask at the same time: one builds, the others wait.
+    // No static mutex: each Windows library would have its own.
+    void build_index_if_asked() const
+    {
+        std::atomic_ref<int> later(_index_later);
+        int state = Asked;
+        if (later.load(std::memory_order_acquire) == No)
+            return;
+        if (later.compare_exchange_strong(state, Building)) {
+            const_cast<SceneOccluders *>(this)->build_index();
+            later.store(No, std::memory_order_release);
+            return;
+        }
+        while (later.load(std::memory_order_acquire) != No)
+            std::this_thread::yield();
+    }
 
     static std::uint32_t cell_hash(int x, int z)
     {
@@ -667,7 +694,7 @@ void collect_occluders(Accessor& sys_con, SceneOccluders& out, ModelBounds&& mod
             return glm::scale(glm::translate(mesh_render_matrix(*global, mesh), (low + high) * 0.5f), size);
         });
     }
-    out.build_index();
+    out.index_when_asked();
 }
 
 }

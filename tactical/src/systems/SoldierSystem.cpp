@@ -145,15 +145,9 @@ void SoldierSystem::move(Accessor& sys, tactical::Level& level, Body const& self
     glm::vec2 const forward{ std::cos(yaw), std::sin(yaw) };
     glm::vec2 const right{ -forward.y, forward.x };
 
-    // To the side, as far as the walls let it: a press leans, another, or
-    // going down, stands back up.
-    if (input.just_pressed(controls::kLeanRight))
-        stance.leaning = stance.leaning > 0.0f ? 0.0f : 1.0f;
-    if (input.just_pressed(controls::kLeanLeft))
-        stance.leaning = stance.leaning < 0.0f ? 0.0f : -1.0f;
-    if (down)
-        stance.leaning = 0.0f;
-    float const asked = climbing ? 0.0f : stance.leaning;
+    // To the side while the key is held, as far as the walls let it.
+    float const asked = climbing || down ? 0.0f
+        : static_cast<float>(input.held(controls::kLeanRight)) - static_cast<float>(input.held(controls::kLeanLeft));
     // Fast, then easing in: about a quarter of a second.
     float const turned = dt * (1.0f + 8.0f * std::abs(asked - stance.lean));
     stance.lean += std::clamp(asked - stance.lean, -turned, turned);

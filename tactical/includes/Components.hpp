@@ -75,8 +75,6 @@ COMPONENT(Stance) {
     glm::vec2 leaned{ 0.0f };
     // Where it faces, on the ground.
     glm::vec2 ahead{ 0.0f };
-    // The way it was asked to lean: a press leans, another stands back up.
-    float leaning = 0.0f;
     // Degrees down where it looks, as input::PlayerInput has it.
     float pitch = 0.0f;
     // Climbing over something: 1 at its start, then down to 0. From where to

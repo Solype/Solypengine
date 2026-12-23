@@ -10,6 +10,33 @@ namespace {
 
 glm::quat as_quat(glm::vec4 const& v) { return { v.w, v.x, v.y, v.z }; }
 
+// Between two rotations. Close to each other, as two keys or two ticks are, the
+// straight line is the same to a thousandth of a degree, without trigonometry.
+glm::quat turn_between(glm::quat const& a, glm::quat const& b, float t)
+{
+    float const cosine = glm::dot(a, b);
+    if (std::abs(cosine) < 0.999f)
+        return glm::normalize(glm::slerp(a, b, t));
+    return glm::normalize(a * (1.0f - t) + b * (cosine < 0.0f ? -t : t));
+}
+
+// A bone in its parent: translation, rotation and scale in one go.
+glm::mat4 matrix_of(BonePose const& pose)
+{
+    glm::mat3 const turn = glm::mat3_cast(pose.rotation);
+    return { glm::vec4(turn[0] * pose.scale.x, 0.0f), glm::vec4(turn[1] * pose.scale.y, 0.0f),
+        glm::vec4(turn[2] * pose.scale.z, 0.0f), glm::vec4(pose.translation, 1.0f) };
+}
+
+// parent * local, neither with a perspective: their last row is 0 0 0 1.
+glm::mat4 placed_in(glm::mat4 const& parent, glm::mat4 const& local)
+{
+    glm::vec3 const x(parent[0]), y(parent[1]), z(parent[2]);
+    auto const turned = [&](glm::vec4 const& v) { return x * v.x + y * v.y + z * v.z; };
+    return { glm::vec4(turned(local[0]), 0.0f), glm::vec4(turned(local[1]), 0.0f), glm::vec4(turned(local[2]), 0.0f),
+        glm::vec4(turned(local[3]) + glm::vec3(parent[3]), 1.0f) };
+}
+
 // At `time`, or the nearest key out of them.
 glm::vec4 sample(Model::Channel const& channel, float time)
 {
@@ -21,12 +48,12 @@ glm::vec4 sample(Model::Channel const& channel, float time)
     auto const i = static_cast<std::size_t>(next - channel.times.begin());
     glm::vec4 const& a = channel.values[i - 1];
     glm::vec4 const& b = channel.values[i];
-    if (channel.step)
+    if (channel.step || a == b)
         return a;
     float const t = (time - channel.times[i - 1]) / (channel.times[i] - channel.times[i - 1]);
     if (channel.path != Model::Channel::Path::Rotation)
         return glm::mix(a, b, t);
-    glm::quat const q = glm::slerp(as_quat(a), as_quat(b), t);
+    glm::quat const q = turn_between(as_quat(a), as_quat(b), t);
     return { q.x, q.y, q.z, q.w };
 }
 
@@ -75,7 +102,7 @@ void blend_pose(LocalPose& pose, LocalPose const& other, float weight, std::vect
         if (!only.empty() && !only[i])
             continue;
         pose[i].translation = glm::mix(pose[i].translation, other[i].translation, weight);
-        pose[i].rotation = glm::normalize(glm::slerp(pose[i].rotation, other[i].rotation, weight));
+        pose[i].rotation = turn_between(pose[i].rotation, other[i].rotation, weight);
         pose[i].scale = glm::mix(pose[i].scale, other[i].scale, weight);
     }
 }
@@ -95,10 +122,9 @@ void place_bones(Model const& model, LocalPose const& pose, std::vector<glm::mat
     bones.resize(model.bones.size());
     for (int const index : model.parents_first) {
         auto const i = static_cast<std::size_t>(index);
-        glm::mat4 const local = glm::scale(
-            glm::translate(glm::mat4(1.0f), pose[i].translation) * glm::mat4_cast(pose[i].rotation), pose[i].scale);
+        glm::mat4 const local = matrix_of(pose[i]);
         int const parent = model.bones[i].parent;
-        bones[i] = parent < 0 ? local : bones[static_cast<std::size_t>(parent)] * local;
+        bones[i] = parent < 0 ? local : placed_in(bones[static_cast<std::size_t>(parent)], local);
     }
 }
 

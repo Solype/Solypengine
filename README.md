@@ -115,7 +115,7 @@ ASCII renderer also needs the wide ncurses headers (Fedora:
 skipped with a message.
 
 ```bash
-./build.sh            # Debug  -> build/          (-O0, AddressSanitizer)
+./build.sh            # Debug  -> build/          (-O1, AddressSanitizer)
 ./build.sh release    # Release -> build-release/  (-O3, no ASan, no editor): to ship
 ./build.sh editor     # editor  -> build-editor/   (-O2): opens in the editor, see "The editor"
 ./build.sh package    # one executable -> dist/bullethell: to hand out (below)
@@ -162,15 +162,19 @@ skipped with a message.
     `ctest --test-dir build-package -R package`, check that nothing is
     missing.
 
-- The scripts compile 4 files at once; `JOBS=8 ./build.sh` for another number.
+- `./build.sh debug tactical` builds one game only, with the engine and the
+  renderer: no other game, nor the tests.
+- `build.sh` compiles as many files at once as the free RAM allows (2 to 8),
+  `build.bat` 4; `JOBS=8 ./build.sh` for another number.
   Never `cmake --build <dir> -j` without one: make then starts every file
   together and fills the RAM.
 
 - Each build has its own directory, so switching between them never needs
   a clean rebuild: what lands in the source tree (below) is only linked
   again. `.built-by/` remembers which build each output comes from.
-- **Never judge performance on a Debug build.** ASan combined with `-O0` is
-  about 20× slower on the ECS and physics hot paths.
+- **Never judge performance on a Debug build.** With ASan, even at
+  `-O1`, the ECS and the systems stay several times slower.
+  `-DSOLYPENGINE_FAST_DEBUG=OFF` gives `-O0` back, to step line by line.
 - Outputs land in the source tree: `./solypengine` (engine),
   `./renderers/libgraphics.so` (and `shaders/`), `./renderers/libascii.so`,
   `./games/libbullethell.so` (with `Robot.glb` and `shaders/`). All of them
@@ -258,7 +262,7 @@ parallel saves. `SOLYPENGINE_PROFILE=0` turns it off and
 `SOLYPENGINE_PROFILE=<seconds>` changes the interval. Release builds
 compile it out (`NDEBUG`).
 
-Debug timings are inflated by ASan and `-O0`, and not evenly across
+Debug timings are inflated by ASan and `-O1`, and not evenly across
 systems: read them as relative weights and spikes, then confirm in Release.
 
 ## Playing tactical
@@ -280,7 +284,7 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | A (Q) | Slow and silent walk, on or off |
 | E | Climb through a window or over low furniture, or jump |
 | Fn, Ctrl or C | Crouch: slower, silent, hidden behind a counter. Few keyboards send Fn: ThinkPads do, on Linux, but keep some keys pressed with it to themselves (Fn Space, Fn S) |
-| Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower. A press leans, another stands back up |
+| Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower. Held: let go, one stands back up |
 | R | Reload |
 | V | Strike: a hole in a light wall or floor, or half a robot's health; from behind one that knows nothing, take it down without a noise |
 | F | Stick a charge on a light or reinforced wall, a wood or carpet floor, a trapdoor (from under too). 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
@@ -979,6 +983,11 @@ SYSTEM(GunSystem, ecs::Components<Gun>, ecs::Resources<Stats>) {
   `static void describe(ecs::ComponentDescription<Gun>&)`.
 - A system whose constructor takes arguments is still a class added in
   `on_init`.
+- In the two games, only `src/Components.cpp` registers the components, for the
+  other files to compile 2 to 5 times faster: a new header with a `COMPONENT`
+  must be included there. Forgotten, the game stops with "Cannot retrieve
+  unregistered component". Another game does without unless its
+  `CMakeLists.txt` calls `solypengine_components_in`.
 - One `SYSTEM` per file of its own, `src/systems/<its name>.cpp`, lets the
   editor's build replace it while the game runs (below).
 

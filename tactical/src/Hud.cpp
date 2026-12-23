@@ -261,7 +261,7 @@ void add_menus(ecs::registry& reg, renderer::AssetId font)
         if (help)
             hud.text(&all, { { 0.5f, 1.0f }, { 0.5f, 1.0f }, { 0.0f, -18.0f } }, 14.0f, kGrey,
                 "ZQSD : bouger   Maj : sprinter   A : marche lente, oui / non   Fn ou Ctrl : s'accroupir\n"
-                "Alt / Espace : se pencher (appuyer encore : se redresser)   F3 : hitbox\n"
+                "Alt / Espace : se pencher (maintenir)   F3 : hitbox\n"
                 "E : sauter, passer une fenêtre   R : recharger   Clic droit : viser\n"
                 "V : frapper, neutraliser par derrière   F : charge sur un mur de brique ou renforcé\n"
                 "B : recommencer   N : autre bâtiment", kCenter);

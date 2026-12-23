@@ -81,6 +81,16 @@ private:
     // (color and specular packed), kept for their storage.
     using BatchMap = std::unordered_map<std::uint64_t, std::vector<Matrix>>;
     BatchMap _cube_batches;
+    // The boxes of each CuboidChunk, by entity, ready for those batches: only
+    // made again when the chunk moves or its boxes change.
+    struct ChunkBoxes {
+        glm::mat4 placement{ 0.0f };
+        std::uint64_t revision = 0;
+        std::uint32_t last_drawn = 0;
+        std::vector<std::pair<std::uint64_t, std::vector<Matrix>>> looks;
+    };
+    std::unordered_map<std::size_t, ChunkBoxes> _chunk_boxes;
+    std::uint32_t _frames_drawn = 0;
     BatchMap _sphere_batches;
     // Models waiting for their instanced draw, by model and specular
     // (its bits).
