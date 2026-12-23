@@ -123,8 +123,7 @@ struct Level {
     // there was made with.
     bool with_enemies = true;
     bool built_with_enemies = true;
-    // F3, or the menus: the hitboxes, as wires. Slow with
-    // all the robots of a building.
+    // F3, or the menus: the hitboxes, as wires.
     bool show_hitboxes = false;
     // Not on a client: it only predicts its own player.
     bool simulates() const { return mode != net::Mode::Client; }

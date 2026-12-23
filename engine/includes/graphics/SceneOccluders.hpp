@@ -72,7 +72,11 @@ inline glm::mat4 cuboid_render_matrix(ecs::GlobalTransform const& global, compon
 // computed once for all its boxes.
 inline glm::mat4 chunk_box_render_matrix(glm::mat4 const& chunk, components3d::CuboidChunk::Box const& box)
 {
-    glm::mat4 const placed = glm::translate(chunk, swap_yz(box.position));
+    glm::mat4 placed = glm::translate(chunk, swap_yz(box.position));
+    if (box.rotation != glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) {
+        glm::mat3 const turned = glm::mat3_cast(box.rotation);
+        placed *= glm::mat4(glm::mat3(swap_yz(turned[0]), swap_yz(turned[2]), swap_yz(turned[1])));
+    }
     return glm::translate(glm::scale(placed, box.size), glm::vec3(0.0f, 0.5f, 0.0f));
 }
 

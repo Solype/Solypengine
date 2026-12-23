@@ -10,7 +10,7 @@
 // server.
 SYSTEM(HitboxSystem,
     ecs::Components<tactical::HitboxWire, tactical::Soldier, tactical::Hitbox, physics::Collider3D, ecs::Transform, ecs::GlobalTransform,
-        components3d::Cuboid, components3d::NotOccluding>,
+        components3d::CuboidChunk, components3d::NotOccluding>,
     ecs::Resources<tactical::Level, input::ButtonInput<input::KeyCode>>)
 {
     void execute(float dt, Accessor sys, ecs::Command& command) override;

@@ -503,10 +503,21 @@ void test_friends(Game& g)
     g.tap(KeyCode::F3);
     state.round = g.level().round;
     g.frame(2);
-    std::size_t const wires = g.count<HitboxWire>();
+    std::size_t wires = 0;
+    for (std::size_t const id : g.reg.get_components<HitboxWire>().used_indices())
+        wires += g.reg.get_components<components3d::CuboidChunk>()[id]->boxes().size();
+    CHECK(g.count<HitboxWire>() == 1, "%zu entities for them", g.count<HitboxWire>());
+    // The robots' follow their bones.
+    auto const on_robots = [&g] {
+        std::size_t count = 0;
+        for (std::size_t const id : g.reg.get_components<Hitbox>().used_indices())
+            count += g.reg.get_components<components3d::CuboidChunk>().contains(id) && g.reg.get_components<components3d::CuboidChunk>()[id]->boxes().size() == 12;
+        return count;
+    };
+    CHECK(on_robots() == g.count<Hitbox>() && on_robots() > 0, "%zu of %zu hitboxes shown", on_robots(), g.count<Hitbox>());
     g.tap(KeyCode::F3);
     g.frame(2);
-    CHECK(wires > 50 && g.count<HitboxWire>() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
+    CHECK(wires > 50 && g.count<HitboxWire>() == 0 && on_robots() == 0, "%zu wires, then %zu", wires, g.count<HitboxWire>());
     CHECK(shoot({ 0.0f, 0.0f, 120.0f }) == 40.0f && health.hurt > 0.0f, "at %.0f, hit in the chest", static_cast<double>(health.left));
     CHECK(g.player<Soldier>().notice == Notice::Friend, "nobody is told");
     CHECK(shoot((joints[joint::UpperLegL] + joints[joint::LowerLegL]) * 0.5f) == 25.0f, "at %.0f, hit in the legs", static_cast<double>(health.left));

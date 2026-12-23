@@ -22,7 +22,8 @@ inline constexpr std::uint32_t kHitbox = 1u << 3; // a part of somebody, for bul
 COMPONENT(LevelPiece) {
 };
 
-// A line of the hitboxes shown (HitboxSystem): drawn for one tick.
+// All the lines of the players' hitboxes shown, in its CuboidChunk
+// (HitboxSystem).
 COMPONENT(HitboxWire) {
 };
 

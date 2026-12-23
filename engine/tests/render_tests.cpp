@@ -305,6 +305,13 @@ void test_cuboid_chunk()
     CHECK(cache.recomputed == 3, "moved chunk: %zu computed", cache.recomputed);
     CHECK(!fourth.raycast({ -50.0f, 0.0f, 10.0f }, { 1.0f, 0.0f, 0.0f }, 1000.0f), "hit where the chunk was");
 
+    // A box turned a quarter around y: it lies along x, from its position.
+    components3d::CuboidChunk::Box lying{ .position = { 300.0f, 0.0f, 50.0f }, .size = { 2.0f, 80.0f, 2.0f } };
+    lying.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::vec3 const tip(renderer::chunk_box_render_matrix(glm::mat4(1.0f), lying) * glm::vec4(0.0f, 0.5f, 0.0f, 1.0f));
+    CHECK(glm::distance(tip, glm::vec3(380.0f, 50.0f, 0.0f)) < 0.01f, "its end at %.1f %.1f %.1f", tip.x, tip.y, tip.z);
+    scene.get<components3d::CuboidChunk>(id)->add(lying);
+
     // The bounds hold the 8 corners of every box, moved and turned.
     ecs::GlobalTransform const& global = *scene.get<ecs::GlobalTransform>(id);
     components3d::CuboidChunk const& moved = *scene.get<components3d::CuboidChunk>(id);
