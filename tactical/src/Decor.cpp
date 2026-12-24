@@ -521,7 +521,7 @@ void frame(std::vector<Detail>& details, Opening const& opening)
         lining(from, to, low, low + 2, 0, -1);
     if (opening.barricaded)
         // Nailed across the boards, on both sides.
-        for (float const z : { 38.0f, 108.0f, 178.0f }) {
+        for (float const z : window ? std::initializer_list<float>{ 120.0f, 190.0f } : std::initializer_list<float>{ 38.0f, 108.0f, 178.0f }) {
             Detail detail{ .low = {}, .high = {}, .look = Batten };
             detail.low[along] = from + 3;
             detail.high[along] = to - 3;

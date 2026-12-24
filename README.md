@@ -306,7 +306,8 @@ windows on each floor, the inner walls and the rooms its own. On each, a main
 corridor, narrower ones that cross it up to the outside walls, and big rooms
 between them, each for something (`RoomKind`: offices, kitchen, meeting room,
 servers, long archives and locker rooms...) with its furniture, made of the same blocks as the walls. A
-piece that would close a passage isn't put there. Wood, fabric and ceramic
+piece that would leave less than 1.25 m to go through isn't put there, and those in
+the middle of a room keep to themselves (`Builder::put`). Wood, fabric and ceramic
 break; metal (dark) doesn't. `building_tests --plan <seed>` prints one, floor by floor.
 
 Two stairwells link the floors. No physics there: `Building::stairs_under`
@@ -325,10 +326,10 @@ hole (`Building::lay_floors`).
 Few openings: one cell of the outside walls in four or five has a window. Of the
 doors, those it takes to walk everywhere from the way in stay open, whatever
 the seed; the others are walled up, or two in three barricaded
-(`Builder::close_doors`), as are all the ways in but one. A barricade
+(`Builder::close_doors`), as are all the ways in but one, and one window in two. A barricade
 (`Material::Barricade`) is 8 cm of boards in the middle of a wall of 25
 (`solid_of`), to be known as a way through: four bullets a block, two blows, or
-a charge for all of it. Robots go around, until it is open.
+a charge for all of it; one good blow for a window. Robots go around, until it is open.
 
 Most walls are reinforced: only a charge opens them. One in five is brick. Some
 are hard up to the height of a window's sill, or in some cells. Each has

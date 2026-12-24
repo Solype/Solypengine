@@ -310,7 +310,7 @@ struct Builder {
         return -1;
     }
     // Keeps the doors it takes to go everywhere from the way in, and closes the
-    // others: with a barricade, or for good.
+    // others: with a barricade, or for good. One window in two has one too.
     void close_doors(int entrance)
     {
         for (std::size_t i = openings.size(); i > 1; --i)
@@ -320,8 +320,10 @@ struct Builder {
         for (std::size_t i = 0; i < rooms.size(); ++i)
             group[i] = rooms[i].kind == RoomKind::Corridor ? -1 : static_cast<int>(i);
         std::erase_if(openings, [&](Opening& one) {
-            if (one.bottom > 0)
+            if (one.bottom > 0) {
+                one.barricaded = below(2) == 0;
                 return false;
+            }
             glm::ivec2 const cell = one.along_x ? glm::ivec2{ one.cell, one.line } : glm::ivec2{ one.line, one.cell };
             int const a = room_of(cell);
             int const b = room_of(cell - (one.along_x ? glm::ivec2{ 0, 1 } : glm::ivec2{ 1, 0 }));
@@ -354,7 +356,7 @@ struct Builder {
     {
         for (Opening const& one : openings)
             for (int i = kDoorFrom; i <= kDoorTo && one.barricaded; ++i)
-                for (int z = 0; z < kDoorHeight; ++z)
+                for (int z = one.bottom; z < kDoorHeight; ++z)
                     building.set(up(block(one.along_x, one.line, one.cell * kCell + i, z)), Material::Barricade, barricade_finish(one.along_x));
     }
 
@@ -578,11 +580,11 @@ struct Builder {
         }
     }
 
-    // Where one stands in a room: 3 x 3 blocks free.
+    // Where one goes at ease in a room: 5 x 5 blocks free, twice as wide as a player.
     bool stands(glm::ivec2 at) const
     {
-        for (int y = -1; y <= 1; ++y)
-            for (int x = -1; x <= 1; ++x)
+        for (int y = -2; y <= 2; ++y)
+            for (int x = -2; x <= 2; ++x)
                 if (blocked[spot(at + glm::ivec2{ x, y })])
                     return false;
         return true;
@@ -621,8 +623,8 @@ struct Builder {
     }
 
     // Puts it there, turned by quarters, unless something is in the way or it
-    // would close a passage.
-    bool put(Building::Room const& room, Shape const& shape, glm::ivec2 corner, int turn, bool on_wall)
+    // would close a passage. `around`: how many blocks one keeps to go around it.
+    bool put(Building::Room const& room, Shape const& shape, glm::ivec2 corner, int turn, bool on_wall, int around = 0)
     {
         glm::ivec2 const size = turn % 2 == 0 ? shape.size : glm::ivec2{ shape.size.y, shape.size.x };
         glm::ivec2 const low = inner_low(room);
@@ -643,6 +645,10 @@ struct Builder {
         for (int y = 0; y < size.y; ++y)
             for (int x = 0; x < size.x; ++x)
                 if (blocked[spot(corner + glm::ivec2{ x, y })] || reserved[spot(corner + glm::ivec2{ x, y })])
+                    return false;
+        for (int y = -around; y < size.y + around; ++y)
+            for (int x = -around; x < size.x + around; ++x)
+                if (glm::ivec2 const at = corner + glm::ivec2{ x, y }; at.x < low.x || at.y < low.y || at.x >= high.x || at.y >= high.y || blocked[spot(at)])
                     return false;
         // Not in front of a window, when it hides it.
         if (on_wall && height > kWindowFrom)
@@ -699,7 +705,8 @@ struct Builder {
                 int const axis = turn % 2 == 0 ? 1 : 0;
                 corner[axis] = turn < 2 ? low[axis] : most[axis];
             }
-            count -= put(room, shape, corner, turn, on_wall);
+            // Closer to the rest only where there is no better place.
+            count -= put(room, shape, corner, turn, on_wall, on_wall ? 0 : tries < 10 + most_tries / 2 ? 5 : 3);
         }
     }
 
@@ -723,25 +730,25 @@ struct Builder {
                 add(room, reception(), 1, kFree);
                 add(room, sofa(), 1 + cells / 12, kOnWall);
                 add(room, bench(), 2, kOnWall);
-                add(room, low_table(), cells / 12, kFree);
-                add(room, screen(), cells / 10, kFree);
+                add(room, low_table(), cells / 16, kFree);
+                add(room, screen(), cells / 14, kFree);
                 break;
             case RoomKind::Corridor:
-                add(room, cabinet(), 1 + cells / 8, kOnWall);
-                add(room, bench(), 1 + cells / 8, kOnWall);
-                add(room, locker(), 1 + cells / 12, kOnWall);
+                add(room, cabinet(), 1 + cells / 14, kOnWall);
+                add(room, bench(), 1 + cells / 14, kOnWall);
+                add(room, locker(), cells / 12, kOnWall);
                 // To go along it from one to the next.
                 if (std::min(size.x, size.y) >= kCorridorWidth)
-                    add(room, screen(), cells / 7, kFree);
+                    add(room, screen(), cells / 12, kFree);
                 break;
             case RoomKind::Office:
-                add(room, desk(), std::max(1, cells / 5), kOnWall);
+                add(room, desk(), std::max(1, cells / 7), kOnWall);
                 add(room, bookcase(), 1 + cells / 10, kOnWall);
                 add(room, cabinet(), 1 + cells / 10, kOnWall);
-                add(room, screen(), cells / 8, kFree);
+                add(room, screen(), cells / 12, kFree);
                 break;
             case RoomKind::OpenSpace:
-                add(room, twin_desk(), cells / 4, kFree);
+                add(room, twin_desk(), cells / 6, kFree);
                 add(room, cabinet(), 1 + cells / 10, kOnWall);
                 add(room, bookcase(), 1 + cells / 12, kOnWall);
                 add(room, screen(), cells / 10, kFree);
@@ -757,22 +764,22 @@ struct Builder {
                 add(room, counter(), 1 + cells / 14, kOnWall);
                 add(room, fridge(), 1 + cells / 16, kOnWall);
                 add(room, island(), 1, kFree);
-                add(room, table(), cells / 5, kFree);
+                add(room, table(), cells / 8, kFree);
                 break;
             case RoomKind::Lounge:
-                add(room, sofa(), 1 + cells / 7, kOnWall);
+                add(room, sofa(), 1 + cells / 10, kOnWall);
                 add(room, low_table(), 1 + cells / 12, kFree);
-                add(room, sofa(), cells / 12, kFree);
+                add(room, sofa(), cells / 16, kFree);
                 add(room, bookcase(), 1 + cells / 10, kOnWall);
                 add(room, screen(), cells / 12, kFree);
                 break;
             case RoomKind::Storage:
-                add(room, rack(), 1 + cells / 6, kOnWall);
-                add(room, crate(), 1 + cells / 8, kFree);
-                add(room, rack(), 1 + cells / 6, kFree);
+                add(room, rack(), 1 + cells / 8, kOnWall);
+                add(room, crate(), 1 + cells / 12, kFree);
+                add(room, rack(), cells / 8, kFree);
                 break;
             case RoomKind::Servers:
-                add(room, servers(9), 1 + cells / 5, kFree);
+                add(room, servers(9), 1 + cells / 8, kFree);
                 add(room, servers(6), 1, kOnWall);
                 add(room, locker(), 1 + cells / 10, kOnWall);
                 break;
@@ -781,13 +788,13 @@ struct Builder {
                 add(room, basins(), 1 + cells / 10, kOnWall);
                 break;
             case RoomKind::Archive:
-                add(room, rack(), 1 + cells / 4, kOnWall);
-                add(room, rack(), cells / 4, kFree);
+                add(room, rack(), 1 + cells / 6, kOnWall);
+                add(room, rack(), cells / 8, kFree);
                 add(room, table(), 1, kFree);
                 break;
             case RoomKind::Lockers:
-                add(room, locker(), 2 + cells / 3, kOnWall);
-                add(room, bench(), cells / 4, kFree);
+                add(room, locker(), 2 + cells / 5, kOnWall);
+                add(room, bench(), cells / 8, kFree);
                 add(room, basins(), 1, kOnWall);
                 break;
             case RoomKind::Stairs:

@@ -173,7 +173,7 @@ bool read_charge(net::ByteReader& in, Charge& charge)
 // Of all that is written here and of what it counts in (kGuns, kSights...).
 // Change it with them: two versions read each other wrong, and a player no one
 // can read isn't there. Over any `round`, which came first before it.
-constexpr std::uint16_t kVersion = 0xA002;
+constexpr std::uint16_t kVersion = 0xA003;
 
 void write_mission(Mission const& mission, net::ByteWriter& out)
 {

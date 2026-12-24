@@ -20,6 +20,10 @@ int g_trapdoors = 0;
 int g_storeys = 0;
 int g_open = 0;
 int g_barricades = 0;
+int g_windows = 0;
+int g_boarded = 0;
+long g_floor = 0;
+long g_wide = 0;
 int g_rooms = 0;
 int g_posts = 0;
 
@@ -478,6 +482,53 @@ void check_doors(std::uint32_t seed)
                 CHECK(building.at(at) == (door.barricaded ? Material::Barricade : Material::None), seed);
             }
     }
+    // Windows: over a sill, open or boarded as a whole.
+    for (int storey = 0; storey < building.storeys(); ++storey)
+        for (int line = 0; line < kBlocks.x * kBlocks.y * 2; ++line) {
+            bool const along_x = line % 2 == 0;
+            glm::ivec3 const middle{ line / 2 % kBlocks.x, line / 2 / kBlocks.x, storey * kStorey };
+            if (middle[along_x ? 0 : 1] % kCell != kCell / 2 || middle[along_x ? 1 : 0] % kCell != 0)
+                continue;
+            auto const at = [&](int i, int z) { return building.at(middle + (along_x ? glm::ivec3{ i, 0, z } : glm::ivec3{ 0, i, z })); };
+            auto const wall = [](Material material) { return material == Material::Soft || material == Material::Hard || material == Material::Reinforced; };
+            Material const inside = at(0, kWindowFrom);
+            if (!wall(at(0, kWindowFrom - 1)) || (inside != Material::None && inside != Material::Barricade))
+                continue;
+            ++g_windows;
+            g_boarded += inside == Material::Barricade;
+            for (int i = -2; i <= 2; ++i)
+                for (int z = kWindowFrom; z < kDoorHeight; ++z)
+                    CHECK(at(i, z) == inside, seed);
+        }
+    // Ways 1.25 m wide between all the places of a room that have that much.
+    for (Building::Room const& room : building.rooms()) {
+        std::set<std::pair<int, int>> wide;
+        glm::ivec2 const low = room.low * kCell;
+        glm::ivec2 const high = room.high * kCell;
+        for (int y = low.y + 3; y < high.y - 2; ++y)
+            for (int x = low.x + 3; x < high.x - 2; ++x) {
+                bool free = building.empty(block_corner({ x - 2, y - 2, room.storey * kStorey }) + 1.0f, block_corner({ x + 3, y + 3, room.storey * kStorey + kWalkHeight }) - 1.0f);
+                for (glm::ivec3 const crate : building.crates())
+                    free = free && (crate.z != room.storey || crate.x > x + 2 || crate.y > y + 2 || crate.x + 3 < x - 2 || crate.y + 3 < y - 2);
+                if (free)
+                    wide.insert({ x, y });
+            }
+        g_floor += (high.x - low.x - 5) * (high.y - low.y - 5);
+        g_wide += static_cast<long>(wide.size());
+        CHECK(!wide.empty(), seed);
+        if (wide.empty() || room.kind == RoomKind::Stairs)
+            continue;
+        std::vector<std::pair<int, int>> to_visit{ *wide.begin() };
+        wide.erase(wide.begin());
+        while (!to_visit.empty()) {
+            auto const [x, y] = to_visit.back();
+            to_visit.pop_back();
+            for (std::pair<int, int> const next : { std::pair{ x + 1, y }, std::pair{ x - 1, y }, std::pair{ x, y + 1 }, std::pair{ x, y - 1 } })
+                if (wide.erase(next) > 0)
+                    to_visit.push_back(next);
+        }
+        CHECK(wide.empty(), seed);
+    }
     glm::vec3 const from = on_floor({ building.entrance() * kCell + kCell / 2, kBlocks.y - 1 });
     for (Building::Room const& room : building.rooms()) {
         if (room.kind == RoomKind::Stairs)
@@ -593,6 +644,8 @@ int main(int argc, char **argv)
         check_doors(seed);
     std::printf("a storey: %.1f doors open, %.1f barricaded; an angle in %d rooms of %d\n", static_cast<double>(g_open) / g_storeys, static_cast<double>(g_barricades) / g_storeys, g_posts, g_rooms);
     CHECK(g_barricades > g_storeys && g_open < g_storeys * 13 && g_posts * 10 >= g_rooms * 9, 0u);
+    std::printf("%d windows of %d boarded, %.0f%% of what they would be, unfurnished, is wide open\n", g_boarded, g_windows, 100.0 * static_cast<double>(g_wide) / static_cast<double>(g_floor));
+    CHECK(g_boarded * 3 > g_windows && g_boarded * 3 < g_windows * 2 && g_wide * 100 > g_floor * 65, 0u);
     check_barricade();
     check_way_through();
     check_shots();
