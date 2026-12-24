@@ -176,6 +176,13 @@ void MenuSystem::execute(float, Accessor sys, ecs::Command&)
         return;
     }
 
+    if (network.is_valid() && level.other_version) {
+        level.other_version = false;
+        network->set_status("Le serveur a une autre version du jeu : mettez les deux à jour");
+        restart_network(sys, net::Mode::Offline);
+        return;
+    }
+
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     // The editor's Play: straight into the building.
     if (state->start_level) {

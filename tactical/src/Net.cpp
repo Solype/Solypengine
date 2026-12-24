@@ -170,8 +170,14 @@ bool read_charge(net::ByteReader& in, Charge& charge)
     return done(in);
 }
 
+// Of all that is written here and of what it counts in (kGuns, kSights...).
+// Change it with them: two versions read each other wrong, and a player no one
+// can read isn't there. Over any `round`, which came first before it.
+constexpr std::uint16_t kVersion = 0xA001;
+
 void write_mission(Mission const& mission, net::ByteWriter& out)
 {
+    out.u16(kVersion);
     out.u32(mission.round);
     out.u32(mission.seed);
     out.f32(mission.time);
@@ -182,6 +188,11 @@ void write_mission(Mission const& mission, net::ByteWriter& out)
 bool read_mission(net::ByteReader& in, Mission& mission)
 {
     Mission read;
+    if (in.u16() != kVersion) {
+        mission = {};
+        mission.other_version = true;
+        return true;
+    }
     read.round = in.u32();
     read.seed = in.u32();
     read.time = in.f32();

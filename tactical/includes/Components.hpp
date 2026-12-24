@@ -232,6 +232,8 @@ COMPONENT(Crate) {
 
 // What everybody plays, sent to the clients: an entity of its own.
 COMPONENT(Mission) {
+    // Client: its server plays another version of the game.
+    bool other_version = false;
     // Another one at each building, the same one started again included.
     READ_ONLY_FIELD(std::uint32_t, round, 0u)
     READ_ONLY_FIELD(std::uint32_t, seed, 0u)

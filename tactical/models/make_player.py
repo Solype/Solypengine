@@ -276,11 +276,12 @@ def make_rifle(rifle, path):
 def make_sight(name, path):
     """In the axes of the rifle, the middle of the lens at the origin."""
     dark, light, mark = (0.075, 0.078, 0.085, 1), (0.2, 0.205, 0.22, 1), (0.6, 0.09, 0.05, 1)
-    corners, shades = [], []
+    corners, shades, normals = [], [], []
 
-    def quad(a, b, c, d, color):
+    def quad(a, b, c, d, color, smooth=None):
         corners.append((a, b, c, d))
         shades.append(color)
+        normals.append(smooth)
 
     def box(low, high, color):
         (x, y, z), (u, v, w) = low, high
@@ -299,6 +300,44 @@ def make_sight(name, path):
             quad((c * inside, s * inside, back), (c * outside, s * outside, back), (d * outside, t * outside, back), (d * inside, t * inside, back), color)
             quad((d * inside, t * inside, front), (d * outside, t * outside, front), (c * outside, s * outside, front), (c * inside, s * inside, front), color)
 
+    def lathe(profile, color, middle=(0.0, 0.0), axis="z", sides=48):
+        """A closed outline of (along, radius), clockwise, turned around an axis through `middle`: round, its edges sharp."""
+        def put(along, radius, c, s_):
+            p = (middle[0] + c * radius, middle[1] + s_ * radius)
+            return (p[0], p[1], along) if axis == "z" else (along, p[1], -p[0])
+        for (z, q), (w, t) in zip(profile, profile[1:] + profile[:1]):
+            out, back = unit(np.array([w - z, q - t]) if (w, t) != (z, q) else np.array([1.0, 0.0]))
+            for k in range(sides):
+                (c, s_), (d, e) = ((np.cos(a), np.sin(a)) for a in 2 * np.pi * np.array([k, k + 1]) / sides)
+                n, m = ((c * out, s_ * out, back) if axis == "z" else (back, s_ * out, -c * out) for c, s_ in ((c, s_), (d, e)))
+                quad(put(z, q, c, s_), put(z, q, d, e), put(w, t, d, e), put(w, t, c, s_), color, (n, m, m, n))
+
+    def rounded(width, height, corner, y=0.0, n=6):
+        """Half sizes, from the right, up."""
+        return [(sx * (width - corner) + corner * np.cos(a), y + sy * (height - corner) + corner * np.sin(a))
+                for sx, sy, start in ((1, 1, 0.0), (-1, 1, 0.5), (-1, -1, 1.0), (1, -1, 1.5)) for a in np.pi * (start + np.linspace(0, 0.5, n))]
+
+    def skin(loops, color):
+        """Between outlines of as many points, each at its z, the last the furthest from the front."""
+        for (low, z), (high, w) in zip(loops, loops[1:]):
+            for k in range(len(low)):
+                j = (k + 1) % len(low)
+                quad((*low[k], z), (*low[j], z), (*high[j], w), (*high[k], w), color)
+
+    def shrunk(outline, by):
+        middle = np.mean(outline, 0)
+        return [tuple(p - np.sign(p - middle) * np.minimum(by, abs(p - middle))) for p in np.array(outline)]
+
+    def solid(outline, front, back, color, bevel=0.0015):
+        """An outline turning left, its edges broken."""
+        small = shrunk(outline, bevel)
+        skin([(small, front), (outline, front + bevel), (outline, back - bevel), (small, back)], color)
+        x, y = np.mean(outline, 0)
+        for k in range(len(small)):
+            a, b = small[k], small[(k + 1) % len(small)]
+            quad((x, y, back), (*a, back), (*b, back), (x, y, back), color)
+            quad((x, y, front), (*b, front), (*a, front), (x, y, front), color)
+
     rail = -LENS_OVER_RAIL
     if name == "dot":
         tube(0.0155, 0.0175, -0.016, 0.012, dark)
@@ -306,18 +345,33 @@ def make_sight(name, path):
         box((-0.012, rail, -0.018), (0.012, rail + 0.005, 0.014), light)
         box((0.017, -0.004, -0.006), (0.0215, 0.004, 0.002), mark)
     elif name == "holo":
-        for x in -1, 1:
-            box((min(x * 0.0215, x * 0.0235), -0.017, -0.012), (max(x * 0.0215, x * 0.0235), 0.0165, 0.008), dark)
-        box((-0.0235, 0.0145, -0.012), (0.0235, 0.0165, 0.008), dark)
-        box((-0.0235, rail, -0.030), (0.0235, -0.0165, 0.022), dark)
-        box((-0.0145, rail, 0.022), (0.0145, -0.0185, 0.025), light)
+        # A thin window with round corners, in a hood longer at the top, on a low body.
+        def hood(width, height, thick, front, back, color):
+            inside, outside = rounded(width, height, 0.005), rounded(width + thick, height + thick, 0.006)
+            edge = 0.0006
+            skin([(shrunk(outside, edge), front), (outside, front + edge), (outside, back - edge), (shrunk(outside, edge), back), (inside, back)], color)
+            skin([(inside, back), (inside, front), (shrunk(outside, edge), front)], color)
+        hood(0.0190, 0.0150, 0.0016, -0.012, 0.010, dark)
+        hood(0.0200, 0.0160, 0.0012, -0.004, 0.002, light)
+        body = [(0.0125, rail + 0.004), (0.0185, -0.0285), (0.0185, -0.0200), (0.0165, -0.0151), (-0.0165, -0.0151), (-0.0185, -0.0200), (-0.0185, -0.0285), (-0.0125, rail + 0.004)]
+        solid(body, -0.036, 0.0098, dark, 0.0015)
+        solid([(0.0105, rail), (0.0105, rail + 0.005), (-0.0105, rail + 0.005), (-0.0105, rail)], -0.032, 0.008, light)
+        for x in -0.0075, 0.0075:
+            lathe([(0.009, 0.0), (0.009, 0.0034), (0.0110, 0.0034), (0.0116, 0.0028), (0.0116, 0.0)], light, (x, -0.0238), sides=20)
+        lathe([(0.012, 0.0), (0.012, 0.0045), (0.0205, 0.0045), (0.0215, 0.0035), (0.0215, 0.0)], light, (0.018, rail + 0.0065), "x", 20)
     elif name == "combat":
-        tube(0.0175, 0.0190, -0.028, 0.012, dark)
-        tube(0.0185, 0.0205, 0.006, 0.013, light)
-        tube(0.0185, 0.0215, -0.034, -0.022, dark)
-        box((-0.008, rail, -0.024), (0.008, -0.0185, 0.006), dark)
-        box((-0.013, rail, -0.028), (0.013, rail + 0.005, 0.010), light)
-        box((-0.004, 0.0185, -0.014), (0.004, 0.0245, -0.004), mark)
+        # Wider ahead: from behind, one sees through it and not its inside.
+        lathe([(-0.052, 0.0250), (-0.052, 0.0262), (-0.0505, 0.0272), (-0.036, 0.0272), (-0.030, 0.0243), (-0.012, 0.0222), (0.002, 0.0207), (0.004, 0.0207), (0.0145, 0.0207),
+               (0.0160, 0.0198), (0.0160, 0.0186), (0.0140, 0.0180)], dark)
+        for z in -0.0465, -0.0425:
+            lathe([(z, 0.0270), (z, 0.0277), (z + 0.002, 0.0277), (z + 0.002, 0.0270)], light)
+        lathe([(0.0085, 0.0205), (0.0085, 0.0212), (0.0115, 0.0212), (0.0115, 0.0205)], light)
+        # What lights the reticle, on top; the settings, above and aside.
+        solid([(0.0030, 0.0218), (0.0022, 0.0248), (-0.0022, 0.0248), (-0.0030, 0.0218)], -0.024, -0.004, light, 0.0008)
+        solid([(0.0011, 0.0243), (0.0011, 0.0256), (-0.0011, 0.0256), (-0.0011, 0.0243)], -0.022, -0.006, mark, 0.0004)
+        lathe([(0.0212, 0.0), (0.0212, 0.0058), (0.0250, 0.0058), (0.0262, 0.0046), (0.0262, 0.0)], light, (0.012, 0.0), "x", 24)
+        solid([(0.0075, rail + 0.003), (0.0055, -0.0225), (-0.0055, -0.0225), (-0.0075, rail + 0.003)], -0.034, 0.004, dark)
+        solid([(0.0125, rail), (0.0125, rail + 0.0045), (-0.0125, rail + 0.0045), (-0.0125, rail)], -0.038, 0.002, dark)
     elif name == "scope":
         tube(0.0100, 0.0120, -0.120, 0.050, dark)
         tube(0.0150, 0.0185, 0.040, 0.085, dark)
@@ -329,9 +383,11 @@ def make_sight(name, path):
     elif name == "scope_view":
         tube(0.0160, 0.2, -0.001, 0.001, (0.0, 0.0, 0.0, 1), 64)
     parts = []
-    for q, color in zip(np.array(corners, float), shades):
-        n = unit(np.cross(q[1] - q[0], q[2] - q[0]))
-        parts.append((q, np.repeat(n[None], 4, 0), np.array([[0, 1, 2], [0, 2, 3]]), str(color[0]), color))
+    for q, color, smooth in zip(np.array(corners, float), shades, normals):
+        n = np.cross(q[2] - q[0], q[3] - q[1])
+        if not n.any():
+            continue
+        parts.append((q, np.array(smooth, float) if smooth else np.repeat(unit(n)[None], 4, 0), np.array([[0, 1, 2], [0, 2, 3]]), str(color[0]), color))
     save_still(path, parts)
 
 

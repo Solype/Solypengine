@@ -128,6 +128,8 @@ struct Level {
     bool built_with_enemies = true;
     // F3, or the menus: the hitboxes, as wires.
     bool show_hitboxes = false;
+    // Client: see Mission.
+    bool other_version = false;
     // Not on a client: it only predicts its own player.
     bool simulates() const { return mode != net::Mode::Client; }
     // Counts the buildings: see Mission. 0: none yet.
