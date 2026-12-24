@@ -1134,9 +1134,21 @@ void test_moves(Game& g)
         gone += went[k] > 200.0f;
         CHECK(!g.target(targets[k]).stays || went[k] == 0.0f, "one that stays went %.0f", static_cast<double>(went[k]));
     }
-    CHECK(gone * 2 > static_cast<int>(targets.size()), "%d of %zu went somewhere", gone, targets.size());
+    CHECK(gone >= 3, "%d of %zu went somewhere", gone, targets.size());
     CHECK(fastest < 250.0f, "they run, at %.0f", static_cast<double>(fastest));
     CHECK(walled == 0, "%d times in a wall", walled);
+
+    // Not two of them in the same place, and most watch a door from its side.
+    int together = 0;
+    int holding = 0;
+    for (std::size_t k = 0; k < targets.size(); ++k) {
+        Target const& robot = g.target(targets[k]);
+        holding += robot.holds && robot.path.empty();
+        for (std::size_t other = 0; other < k; ++other)
+            together += robot.path.empty() && g.target(targets[other]).path.empty()
+                && glm::distance(g.reg.get_components<ecs::Transform>()[targets[k]]->get_local_position(), g.reg.get_components<ecs::Transform>()[targets[other]]->get_local_position()) < 200.0f;
+    }
+    CHECK(together == 0 && holding * 2 > static_cast<int>(targets.size()), "%d side by side, %d of %zu hold an angle", together, holding, targets.size());
 
     // A noise in another room: some come, by the doors, at a run, then calm down.
     std::size_t caller = 0;
@@ -1154,6 +1166,8 @@ void test_moves(Game& g)
     g.level().noises.push_back({ glm::vec3(noise, 100.0f), std::max(1500.0f, closest + 400.0f) });
     float nearest = 1e6f;
     int hunting = 0;
+    int leading = 0;
+    int crowd = 0;
     for (int i = 0; i < 25 && nearest > 100.0f; ++i) {
         follow(60);
         int now = 0;
@@ -1163,8 +1177,17 @@ void test_moves(Game& g)
                 ++now;
             }
         hunting = std::max(hunting, now);
+        int leads = 0;
+        int close = 0;
+        for (std::size_t k = 0; k < targets.size(); ++k) {
+            leads += g.target(targets[k]).leads;
+            close += g.target(targets[k]).path.empty() && glm::distance(last[k], noise) < 190.0f && g.reg.get_components<ecs::Transform>()[targets[k]]->get_local_position().z < 100.0f;
+        }
+        leading = std::max(leading, leads);
+        crowd = std::max(crowd, close);
     }
     CHECK(hunting >= 1 && hunting <= 3 && nearest < 150.0f, "%d came, to %.0f", hunting, static_cast<double>(nearest));
+    CHECK(leading == 1 && crowd <= 1, "%d lead, %d around it", leading, crowd);
     CHECK(fastest > 250.0f && fastest < 420.0f, "at %.0f", static_cast<double>(fastest));
     CHECK(walled == 0, "%d times in a wall", walled);
     // Those of another storey have a long way.
@@ -1392,6 +1415,16 @@ struct Libraries {
     std::vector<std::string> plugins;
 };
 // One tick at a time, at the real pace.
+// The front in brick, around the way in: on both sides, for something that
+// breaks to be in sight.
+void lay_bricks(Building& building)
+{
+    for (int x = building.entrance() * kCell - kCell; x < (building.entrance() + 2) * kCell; ++x)
+        for (int z = 0; z < kStorey - 1; ++z)
+            if (glm::ivec3 const block{ x, kBlocks.y - 1, z }; building.at(block) != Material::None)
+                building.set(block, Material::Soft);
+}
+
 template<typename Each>
 void play(Game& g, double seconds, Each each)
 {
@@ -1424,6 +1457,7 @@ int serve(Libraries const& libraries, std::string const& port)
 {
     Game g(libraries.game, libraries.systems, libraries.plugins, { "--seed=7", "--server=" + port }, true);
     CHECK(g.count<Soldier>() == 0 && g.count<Target>() >= 5, "the server plays");
+    lay_bricks(g.level().building);
     g.disarm();
     play(g, 11.0, [&](int i) {
         // It goes somewhere, for those who joined to see.
@@ -1512,12 +1546,13 @@ void test_net(Libraries const& libraries)
         // What it shoots breaks, once the server says so.
         glm::vec3 const eye = g.eye();
         std::optional<Building::Hit> hit;
+        lay_bricks(g.level().building);
         for (float angle = -1.0f; angle < 1.0f && !hit; angle += 0.02f) {
             auto const found = g.level().building.trace(eye, { std::sin(angle), -std::cos(angle), 0.05f }, 3000.0f);
-            if (found && found->material == Material::Soft)
+            if (found && found->material == Material::Soft && found->block.y == kBlocks.y - 1)
                 hit = found;
         }
-        CHECK(hit, "nothing to shoot at");
+        CHECK(hit, "no brick to shoot at");
         if (hit) {
             g.look_at(hit->point - hit->normal * 5.0f);
             g.input().buttons = controls::kAim;
@@ -1933,7 +1968,7 @@ int main(int argc, char **argv)
             continue;
         int const before = g_failures;
         // One with light walls to try on the ground floor.
-        Game game(argv[2], argv[3], { argv + 4, argv + argc }, { test.run == test_walls || test.run == test_loadout ? "--seed=8" : "--seed=7" });
+        Game game(argv[2], argv[3], { argv + 4, argv + argc }, { test.run == test_walls || test.run == test_loadout ? "--seed=54" : "--seed=7" });
         if (test.run != test_enemies && test.run != test_stealth && test.run != test_moves)
             game.disarm();
         game.frame(60);

@@ -28,8 +28,9 @@ void BuildingSystem::execute(float, Accessor sys, ecs::Command& command)
         shown.clear();
         components3d::CuboidChunk walls;
         for (Building::Box const& box : level->building.boxes(chunk)) {
-            glm::vec3 const size = glm::vec3(box.size) * kBlock;
-            ecs::Transform transform = at(block_corner(box.low) + glm::vec3(size.x, size.y, 0.0f) * 0.5f);
+            Solid const solid = solid_of(box.low, box.size, box.material, box.finish);
+            glm::vec3 const size = solid.high - solid.low;
+            ecs::Transform transform = at(solid.low + glm::vec3(size.x, size.y, 0.0f) * 0.5f);
             physics::Collider3D collider = physics::Collider3D::box(size * 0.5f);
             collider.offset = { 0.0f, 0.0f, size.z * 0.5f };
             // Players and robots climb by Building::stairs_under.

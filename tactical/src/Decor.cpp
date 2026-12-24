@@ -519,6 +519,18 @@ void frame(std::vector<Detail>& details, Opening const& opening)
     lining(from, to, high - 3, high, 0, 1);
     if (window)
         lining(from, to, low, low + 2, 0, -1);
+    if (opening.barricaded)
+        // Nailed across the boards, on both sides.
+        for (float const z : { 38.0f, 108.0f, 178.0f }) {
+            Detail detail{ .low = {}, .high = {}, .look = Batten };
+            detail.low[along] = from + 3;
+            detail.high[along] = to - 3;
+            detail.low[1 - along] = wall + (kBlock - kBarricade) * 0.5f - 2.5f;
+            detail.high[1 - along] = wall + (kBlock + kBarricade) * 0.5f + 2.5f;
+            detail.low.z = z;
+            detail.high.z = z + 13;
+            details.push_back(detail);
+        }
 }
 
 struct Hanger {

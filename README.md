@@ -287,8 +287,8 @@ them. They shoot back, and 100 points of health have to last the whole building.
 | Left Alt / Space | Lean to the left, to the right, from the hips: only the head shows, a bit lower. Held: let go, one stands back up |
 | R | Reload |
 | 1 / 2 | Take the primary, the secondary weapon |
-| V | Strike: a hole in a light wall or floor, or half a robot's health; from behind one that knows nothing, take it down without a noise |
-| F | Stick a charge on a light or reinforced wall, a wood or carpet floor, a trapdoor (from under too). 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
+| V | Strike: a hole in a brick wall or a light floor, a barricade in two blows, or half a robot's health; from behind one that knows nothing, take it down without a noise |
+| F | Stick a charge on a wall that isn't concrete, a barricade, a wood or carpet floor, a trapdoor (from under too). 1.5 s later, a window if it is high, a way through for somebody crouched if it is low |
 | B / N | The same building again / another one |
 | Escape | Pause: the settings, the main menu, quit |
 
@@ -322,8 +322,16 @@ beams hold them: one sees and shoots between two, and doesn't fall
 of it, and who is on it falls to the floor below, unhurt; robots go around the
 hole (`Building::lay_floors`).
 
-A wall is light, hard, hard up to the height of a window's sill, or light in
-some cells and hard in the others. One light wall in four is reinforced. Each has
+Few openings: one cell of the outside walls in four or five has a window. Of the
+doors, those it takes to walk everywhere from the way in stay open, whatever
+the seed; the others are walled up, or two in three barricaded
+(`Builder::close_doors`), as are all the ways in but one. A barricade
+(`Material::Barricade`) is 8 cm of boards in the middle of a wall of 25
+(`solid_of`), to be known as a way through: four bullets a block, two blows, or
+a charge for all of it. Robots go around, until it is open.
+
+Most walls are reinforced: only a charge opens them. One in five is brick. Some
+are hard up to the height of a window's sill, or in some cells. Each has
 one of four finishes, painted or not (`color_of`), and tiles or wood at the
 bottom in some rooms: what tells whether it breaks is its surface, brick,
 concrete or metal plates, never its color.
@@ -331,7 +339,7 @@ concrete or metal plates, never its color.
 1 unit is 1 cm. A bullet leaves a hole on both sides of a light wall
 (`Material::Soft`, brick) and goes on weaker, through two of them at most; a
 block breaks at the fourth (`kWallStrength`; `Gun::punch` says what a bullet does, to one block or
-several). Reinforced walls (metal plates)
+several). Reinforced walls (`Material::Reinforced`, metal plates)
 stop bullets and blows: only a charge opens them. Nothing breaks the hard
 ones (concrete). `Building` (`tactical/includes/Building.hpp`) holds the blocks, knows
 nothing of entities, and answers bullets itself (`trace`): no physics body
@@ -344,11 +352,15 @@ building over: everything in it has a `LevelPiece`.
 `EnemySystem` is the robots' side: each sees in front of it as far as the
 walls and crates let it, hears shots, charges, steps and sprinting (not the
 slow walk: `Level::noises`), turns there and, after half a second or so, shoots. Its
-bullets break light walls too. One that nothing alerted looks around, and
+bullets break brick and barricades too. One that nothing alerted looks around, and
 takes a while to notice somebody: longer from far away, twice as long if
-they are crouched. Calm, they stroll from room to room, but for one in four
-that keeps its own. After a noise, or once they lose somebody, three at most
-run there and look around; the others wait, turned that way. They go by the
+they are crouched. Calm, each holds an angle on a door of its room
+(`Building::post_in`): in sight of it but not facing it, from afar, behind
+something or back to a wall, 3 m or more from any other robot (`angle_on`). One in
+four at most is on its way to another room, where nobody is. After a noise, or
+once they lose somebody, one runs there and looks around (`Target::leads`), two
+more go and cover the place from elsewhere, and the others watch the door of
+their room one would come by. They go by the
 doors and by what was blown up high enough to stand in (`Building::path`),
 not through hatches. Hit in the legs, one doesn't walk any more. They look
 like three of `tactical/models/`, the other players like `player.glb`: both

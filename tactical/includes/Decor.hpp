@@ -15,6 +15,7 @@ enum class Piece {
 struct Opening {
     bool along_x;
     int line, cell, bottom;
+    bool barricaded = false;
 };
 
 // A piece of `size` blocks, put at `corner`, turned by quarters.

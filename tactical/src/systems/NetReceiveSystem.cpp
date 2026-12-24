@@ -188,7 +188,7 @@ void NetReceiveSystem::show(Accessor& sys, ecs::Command& command, Level& level, 
             // Its own player's went in at once.
             if (!mine)
                 leave_mark(command, level, effect.from, effect.normal);
-            leave_exit(command, level, block, Building::through(block, effect.from, glm::normalize(way)));
+            leave_exit(command, level, block, level.building.through(block, effect.from, glm::normalize(way)));
             return;
         }
     }

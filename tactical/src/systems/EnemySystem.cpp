@@ -36,13 +36,17 @@ constexpr float kWalkSpeed = 110.0f;
 constexpr float kRunSpeed = 320.0f;
 // It stops running there, not to come upon somebody too fast.
 constexpr float kCareful = 450.0f;
-// How many come at once; the others wait where they are, turned that way.
+// How many leave their room at once: one to look, the others to cover it.
 constexpr int kHunters = 3;
 // How far a stroll takes it.
 constexpr float kStroll = 2500.0f;
 // Between two of them, and from a player.
 constexpr float kApart = 80.0f;
+// How far around a place one looks for an angle on it, in blocks.
+constexpr int kAround = 44;
 constexpr float kFromPlayer = 70.0f;
+// How far to each side of a door it holds, radians.
+constexpr float kHeldScan = 0.3f;
 constexpr float kEyes = 160.0f;
 constexpr float kEyesCrippled = 120.0f;
 
@@ -73,7 +77,12 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
     for (auto [entity, target, transform] : sys.query<Target, ecs::Transform>())
         if (!target.down) {
             around.robots.emplace_back(transform.get_local_position());
+            around.taken.emplace_back(entity, transform.get_local_position());
+            if (!target.path.empty())
+                around.taken.emplace_back(entity, target.goal);
             around.hunting += target.hunts;
+            around.strolling += !target.hunts && !target.path.empty();
+            around.led = around.led || target.leads;
         }
 
     for (auto [entity, target, transform, animation] : sys.query<Target, ecs::Transform, components3d::SkeletalAnimation>()) {
@@ -146,7 +155,7 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
             }
 
             alarmed = alarmed || target.alarm > 0.0f;
-            decide(level, target, own, seen, around, dt);
+            decide(level, entity, target, own, seen, around, dt);
             float const speed = walk(sys, level, target, transform, around, dt);
             // WeaponSystem's, once it is crippled.
             int const clip = speed > 200.0f ? enemy::kRun : speed > 0.0f ? enemy::kWalk : target.alarm > 0.0f ? enemy::kGuard : enemy::kIdle;
@@ -162,17 +171,19 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
                     transform.set_local_rotation(glm::angleAxis(std::clamp(angle, -speed * dt, speed * dt), glm::vec3(0.0f, 0.0f, 1.0f))
                         * transform.get_local_rotation());
             };
-            glm::vec2 look(target.watched - own);
+            // What it can't see from there comes by the door it holds.
+            bool const holding = target.holds && !target.leads && target.path.empty();
+            glm::vec2 look((holding && !seen && !level.building.sees(own, target.watched) ? target.held : target.watched) - own);
             if (!seen && !target.path.empty())
                 look = glm::vec2(target.path.back() - own);
             // Where it came to look, it looks around.
-            bool const there = target.hunts && target.path.empty() && !seen && glm::length(look) < 150.0f;
+            bool const there = target.leads && target.path.empty() && !seen && glm::length(look) < 150.0f;
             if ((target.alarm > 0.0f || !target.path.empty()) && !there) {
                 if (glm::length(look) > 1.0f) {
                     off = std::remainder(std::atan2(look.y, look.x) - std::atan2(forward.y, forward.x), 2.0f * std::numbers::pi_v<float>);
                     turn_by(off, kTurnSpeed);
                     // Where it will look around from, once there.
-                    if (!target.stays)
+                    if (!holding)
                         target.home = std::atan2(look.y, look.x) + std::numbers::pi_v<float> / 2.0f;
                 }
             } else if (target.scan > 0.0f) {
@@ -180,11 +191,13 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
                 target.until_turn -= dt;
                 if (target.until_turn <= 0.0f) {
                     target.until_turn = there ? random_between(0.7f, 1.4f) : random_between(2.5f, 5.0f);
-                    float const most = there ? 2.4f : target.scan;
+                    float const most = there ? 2.4f : holding ? kHeldScan : target.scan;
                     target.heading = random_between(-most, most);
                 }
                 // Its forward at no turn: -y.
                 float const now = std::atan2(forward.y, forward.x) + std::numbers::pi_v<float> / 2.0f;
+                if (holding)
+                    target.home = std::atan2(target.held.y - own.y, target.held.x - own.x) + std::numbers::pi_v<float> / 2.0f;
                 turn_by(std::remainder(target.home + target.heading - now, 2.0f * std::numbers::pi_v<float>), there ? 3.0f : 1.2f);
             }
             target.raised = std::clamp(target.raised + (target.alarm > 0.0f ? dt : -dt) / kRaiseTime, 0.0f, 1.0f);
@@ -204,7 +217,7 @@ void EnemySystem::execute(float dt, Accessor sys, ecs::Command& command)
                 prey.soldier.stealth = Soldier::Stealth::Searched;
 }
 
-void EnemySystem::decide(Level const& level, Target& target, glm::vec3 own, bool seen, Around& around, float dt)
+void EnemySystem::decide(Level const& level, ecs::entity self, Target& target, glm::vec3 own, bool seen, Around& around, float dt)
 {
     target.rest = std::max(target.rest - dt, 0.0f);
     auto const go = [&](glm::vec3 to) {
@@ -218,47 +231,106 @@ void EnemySystem::decide(Level const& level, Target& target, glm::vec3 own, bool
             length += glm::distance(from, *point);
         target.trip = 4.0f + 2.0f * length / kWalkSpeed;
     };
+    Building const& building = level.building;
+    std::vector<glm::vec3> taken;
+    for (auto const& [other, place] : around.taken)
+        if (other != self)
+            taken.push_back(place);
+    auto const hold = [&](glm::vec3 feet, glm::vec3 watched) {
+        target.holds = true;
+        target.held = watched;
+        go(feet);
+    };
     if (target.stays || target.crippled || seen) {
         target.path.clear();
         target.hunts = target.hunts && seen;
+        target.leads = target.leads && seen;
         // Lost, it waits a moment before it comes.
         target.rest = std::max(target.rest, 0.8f);
+        if (target.alarm <= 0.0f)
+            target.guards = false;
+        else if (target.holds && !target.guards && !seen)
+            watch_door(building, target, own);
         return;
     }
     if (target.alarm > 0.0f) {
         // Startled: it stops, then goes and sees.
-        if (!target.hunts && !target.path.empty()) {
+        if (!target.hunts && !target.guards && !target.path.empty()) {
             target.path.clear();
             target.rest = random_between(0.4f, 1.0f);
         }
+        if (!target.hunts)
+            target.rest = std::min(target.rest, 1.0f);
         glm::vec3 const watched = target.watched;
-        bool const moved = glm::distance(glm::vec2(watched), glm::vec2(target.goal)) > 150.0f || std::abs(watched.z - target.goal.z) > 200.0f;
-        if (target.rest <= 0.0f && !around.searched && (target.hunts ? moved : around.hunting < kHunters)) {
-            around.hunting += !target.hunts;
-            target.hunts = true;
+        glm::vec3 const known = target.leads ? target.goal : target.held;
+        bool const moved = (glm::distance(glm::vec2(watched), glm::vec2(known)) > 150.0f || std::abs(watched.z - known.z) > 200.0f)
+            && (target.leads || !building.sees(own, watched));
+        if (target.rest <= 0.0f && !around.searched && (target.hunts ? moved : around.hunting < kHunters || !target.guards)) {
             target.rest = 1.0f;
-            go(watched);
+            if (target.leads || (!around.led && !target.hunts)) {
+                around.hunting += !target.hunts;
+                around.led = target.hunts = target.leads = true;
+                target.holds = false;
+                go(watched);
+            } else {
+                around.searched = true;
+                glm::ivec3 const spot = building.spot_of(watched);
+                auto const angle = target.hunts || around.hunting < kHunters
+                    ? building.angle_on({ watched, {} }, glm::max(glm::ivec2(spot) - kAround, 0), glm::min(glm::ivec2(spot) + kAround, glm::ivec2(kBlocks)), spot.z, taken)
+                    : std::nullopt;
+                if (angle) {
+                    around.hunting += !target.hunts;
+                    target.hunts = true;
+                    hold(*angle, watched);
+                } else if (Building::Room const *room = target.guards ? nullptr : building.room_at(own)) {
+                    // Its own room: from the side of the door it would come by.
+                    watch_door(building, target, own);
+                    if (auto const post = building.post_in(*room, watched, taken); post && glm::distance(post->feet, own) > 100.0f)
+                        hold(post->feet, post->watched);
+                }
+                target.guards = true;
+            }
         }
         // It doesn't forget on the way.
         if (!target.path.empty())
             target.alarm = std::max(target.alarm, kAlarm * 0.6f);
     } else {
+        target.leads = target.guards = false;
         if (std::exchange(target.hunts, false))
             target.rest = random_between(1.0f, 3.0f);
-        if (!target.path.empty() || target.rest > 0.0f || around.searched || level.building.rooms().empty())
+        // Three in four hold their place.
+        if (!target.path.empty() || target.rest > 0.0f || around.searched || building.rooms().empty()
+            || around.strolling * 4 >= static_cast<int>(around.robots.size()))
             return;
-        // Anywhere in a room not too far.
+        // An angle in a room not too far, where nobody is nor goes.
         target.rest = 0.5f;
-        auto const& rooms = level.building.rooms();
+        auto const& rooms = building.rooms();
         Building::Room const& room = rooms[static_cast<std::size_t>(random_between(0.0f, static_cast<float>(rooms.size()) - 0.01f))];
-        glm::vec2 const low(room.low * kCell);
-        glm::vec2 const high(room.high * kCell);
-        glm::ivec2 const block(random_between(low.x, high.x), random_between(low.y, high.y));
-        glm::vec3 const there = on_floor(block, room.storey);
-        if (room.kind == RoomKind::Stairs || !level.building.walkable({ block, room.storey }) || glm::distance(there, own) > kStroll)
+        glm::vec3 const middle = on_floor((room.low + room.high) * kCell / 2, room.storey);
+        if (room.kind == RoomKind::Stairs || glm::distance(middle, own) > kStroll
+            || std::ranges::any_of(taken, [&](glm::vec3 other) { return building.room_at(other) == &room; }))
             return;
-        target.scan = 1.2f;
-        go(there);
+        around.searched = true;
+        // Any of its doors.
+        glm::vec3 const from = middle + glm::vec3(random_between(-900.0f, 900.0f), random_between(-900.0f, 900.0f), 0.0f);
+        if (auto const post = building.post_in(room, from, taken)) {
+            target.scan = 1.2f;
+            hold(post->feet, post->watched);
+            // Half of that is the time it takes, more or less.
+            target.rest = target.trip * 0.5f + random_between(10.0f, 25.0f);
+        }
+    }
+}
+
+void EnemySystem::watch_door(Building const& building, Target& target, glm::vec3 own)
+{
+    target.guards = true;
+    Building::Room const *room = building.room_at(own);
+    if (!room)
+        return;
+    if (auto const doors = building.doors_of(*room, target.watched); !doors.empty()) {
+        target.holds = true;
+        target.held = doors.front().at;
     }
 }
 

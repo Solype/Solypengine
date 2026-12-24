@@ -106,7 +106,8 @@ Shape crate() { return { Piece::None, { 4, 4 }, {}, true }; }
 struct Builder {
     Building& building;
     std::mt19937& random;
-    // Counts the walls with something light: one in four is reinforced.
+    // Counts the walls with something light: one in five is brick, which bullets
+    // break; a charge opens the others.
     std::uint32_t light_walls;
     // Apart: the looks change nothing else of a seed.
     std::mt19937 paint;
@@ -168,7 +169,7 @@ struct Builder {
             }
         }
         // All of what is light in it, one wall in four.
-        Material const light = kind != WallKind::Hard && light_walls++ % 4u == 0 ? Material::Reinforced : Material::Soft;
+        Material const light = kind != WallKind::Hard && light_walls++ % 5u == 0 ? Material::Soft : Material::Reinforced;
         build(along_x, line, from, hard, kind == WallKind::Base, light, paint() % 3u != 0 ? finish : static_cast<std::uint8_t>(paint() % 4u));
     }
     // Its ends hard: that is where walls meet.
@@ -188,7 +189,7 @@ struct Builder {
     // building, its windows one over the other.
     struct Facade {
         bool brick = false; // over a hard base; or hard, with light bays
-        int every = 2;      // a cell in that many has no window
+        int every = 4;      // a cell in that many has a window
         std::uint8_t look = 0;
         std::vector<Opening> ways;          // on the ground floor; windows above
         std::vector<glm::ivec4> blind;      // cells [x, z) by [y, w), no window: stairs
@@ -215,16 +216,18 @@ struct Builder {
                             for (glm::ivec2 const at : { sides(line, cell).first, sides(line, cell).second })
                                 if (building.covers(at) && at.x >= blind.x && at.y >= blind.y && at.x < blind.z && at.y < blind.w)
                                     return false;
-                        return (cell + line) % facade.every != 0;
+                        return (cell + line) % facade.every == 0;
                     };
                     std::vector<bool> hard;
                     for (int cell = from; cell < to; ++cell)
                         hard.push_back(!facade.brick && window(cell));
-                    build(along_x, line, from, hard, facade.brick, Material::Soft, facade.look);
+                    build(along_x, line, from, hard, facade.brick, Material::Reinforced, facade.look);
                     for (int cell = from; cell < to; ++cell) {
                         bool const way = std::ranges::any_of(facade.ways, [&](Opening const& one) { return one.along_x == along_x && one.line == line && one.cell == cell; });
-                        if (way || window(cell))
-                            open(along_x, line, cell, way && storey == 0 ? 0 : kWindowFrom);
+                        if (way && storey == 0)
+                            open(along_x, line, cell, 0);
+                        else if (window(cell))
+                            open(along_x, line, cell, kWindowFrom);
                     }
                     from = to;
                 }
@@ -287,17 +290,72 @@ struct Builder {
             for (int z = bottom; z < kDoorHeight; ++z)
                 building.set(up(block(along_x, line, cell * kCell + i, z)), Material::None);
         openings.push_back({ along_x, line, cell, bottom });
-        if (bottom == 0)
-            doors.push_back({ glm::ivec2(block(along_x, line, cell * kCell + kCell / 2, 0)), along_x });
     }
     WallKind inner_wall()
     {
-        switch (below(6)) {
+        switch (below(8)) {
             case 0: return WallKind::Hard;
-            case 1: return WallKind::Soft;
-            case 2: return WallKind::Base;
-            default: return WallKind::Panels;
+            case 1: return WallKind::Base;
+            case 2:
+            case 3: return WallKind::Panels;
+            default: return WallKind::Soft;
         }
+    }
+    // Of this storey, or none.
+    int room_of(glm::ivec2 cell) const
+    {
+        for (std::size_t i = 0; i < rooms.size(); ++i)
+            if (rooms[i].storey == storey && glm::all(glm::greaterThanEqual(cell, rooms[i].low)) && glm::all(glm::lessThan(cell, rooms[i].high)))
+                return static_cast<int>(i);
+        return -1;
+    }
+    // Keeps the doors it takes to go everywhere from the way in, and closes the
+    // others: with a barricade, or for good.
+    void close_doors(int entrance)
+    {
+        for (std::size_t i = openings.size(); i > 1; --i)
+            std::swap(openings[i - 1], openings[static_cast<std::size_t>(below(static_cast<int>(i)))]);
+        // The rooms one goes between have the same number; no wall between corridors.
+        std::vector<int> group(rooms.size());
+        for (std::size_t i = 0; i < rooms.size(); ++i)
+            group[i] = rooms[i].kind == RoomKind::Corridor ? -1 : static_cast<int>(i);
+        std::erase_if(openings, [&](Opening& one) {
+            if (one.bottom > 0)
+                return false;
+            glm::ivec2 const cell = one.along_x ? glm::ivec2{ one.cell, one.line } : glm::ivec2{ one.line, one.cell };
+            int const a = room_of(cell);
+            int const b = room_of(cell - (one.along_x ? glm::ivec2{ 0, 1 } : glm::ivec2{ 1, 0 }));
+            if (a < 0 || b < 0) {
+                one.barricaded = !(one.along_x && one.line == kCellsY && one.cell == entrance);
+                return false;
+            }
+            int const from = group[static_cast<std::size_t>(a)];
+            int const to = group[static_cast<std::size_t>(b)];
+            if (from != to) {
+                std::ranges::replace(group, from, to);
+                return false;
+            }
+            one.barricaded = below(3) != 0;
+            if (!one.barricaded)
+                // As the wall beside it.
+                for (int i = kDoorFrom; i <= kDoorTo; ++i)
+                    for (int z = 0; z < kDoorHeight; ++z) {
+                        glm::ivec3 const like = up(block(one.along_x, one.line, one.cell * kCell + kDoorFrom - 1, z));
+                        building.set(up(block(one.along_x, one.line, one.cell * kCell + i, z)), building.at(like), building.finish_at(like));
+                    }
+            return !one.barricaded;
+        });
+        for (Opening const& one : openings)
+            if (one.bottom == 0)
+                doors.push_back({ glm::ivec2(block(one.along_x, one.line, one.cell * kCell + kCell / 2, 0)), one.along_x });
+    }
+    // Once the rest is in place: nothing hangs on them.
+    void barricade()
+    {
+        for (Opening const& one : openings)
+            for (int i = kDoorFrom; i <= kDoorTo && one.barricaded; ++i)
+                for (int z = 0; z < kDoorHeight; ++z)
+                    building.set(up(block(one.along_x, one.line, one.cell * kCell + i, z)), Material::Barricade, barricade_finish(one.along_x));
     }
 
     void add_room(int axis, int from, int to, int a, int b, RoomKind kind)
@@ -364,7 +422,7 @@ struct Builder {
         int const door = slot.from + below(width);
         open(along_x, near, door, 0);
         for (int cell = slot.from; cell < slot.to; ++cell)
-            if (cell != door && below(4) == 0)
+            if (cell != door && below(12) == 0)
                 open(along_x, near, cell, kWindowFrom);
 
         bool const deep = slot.kind == Slot::Rooms && !hall && depth >= 5 && (depth >= 7 || below(3) == 0);
@@ -841,7 +899,7 @@ Building::Building(std::uint32_t seed) : Building()
 
     Builder::Facade facade;
     facade.brick = builder.paint() % 2u == 0;
-    facade.every = 2 + static_cast<int>(builder.paint() % 2u);
+    facade.every = 4 + static_cast<int>(builder.paint() % 2u);
     facade.look = static_cast<std::uint8_t>(builder.paint() % 4u);
     _covered.assign(static_cast<std::size_t>(kCellsX * kCellsY), true);
     for (Builder::Wing const& wing : wings) {
@@ -890,6 +948,7 @@ Building::Building(std::uint32_t seed) : Building()
             builder.side(wing);
         builder.add_room(axis, 0, length, line, line + kCorridorWidth, RoomKind::Corridor);
         builder.slab(last);
+        builder.close_doors(_entrance);
 
         builder.give_kinds();
         builder.keep_doors_clear();
@@ -911,6 +970,10 @@ Building::Building(std::uint32_t seed) : Building()
                     --left;
                 }
         dress_walls(_details, *this, builder.openings, storey, seed);
+        builder.barricade();
+        for (Opening const& one : builder.openings)
+            if (one.bottom == 0)
+                _doors.push_back({ glm::ivec2(Builder::block(one.along_x, one.line, one.cell * kCell + kCell / 2, 0)), one.along_x, storey, one.barricaded });
         // Made from the floor up.
         for (std::size_t i = seen; i < _details.size(); ++i) {
             Detail& detail = _details[i];

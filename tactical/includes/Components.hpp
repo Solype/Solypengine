@@ -312,6 +312,14 @@ COMPONENT(Target) {
     FIELD(bool, stays, false)
     // Gone to see what it heard, or where it last saw somebody.
     READ_ONLY_FIELD(bool, hunts, false)
+    // Of those, the one that goes all the way; the others keep an eye on the
+    // place from elsewhere.
+    READ_ONLY_FIELD(bool, leads, false)
+    // Has an angle to hold, on `held`: a door, or where somebody may be.
+    READ_ONLY_FIELD(bool, holds, false)
+    glm::vec3 held{ 0.0f };
+    // On its guard, it has picked the door to watch.
+    bool guards = false;
     // The way it follows (Building::path), where that leads, and the seconds
     // left to get there.
     // Through a trapdoor, in units a second: 0 when it stands.
