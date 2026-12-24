@@ -6,6 +6,7 @@
 // `ctest --test-dir build` or ./build/engine/render_tests.
 #include "graphics/DrawOrder.hpp"
 #include "graphics/Frustum.hpp"
+#include "graphics/HiddenBoxes.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/TextMetrics.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -354,6 +355,76 @@ void test_frustum()
     CHECK(none.sees_sphere({ -1e4f, 0.0f, 0.0f }, 1.0f), "an inactive view culls");
 }
 
+// What it says is hidden is, by rays to points all over it; and it does see that
+// what is behind a wall is hidden.
+void test_hidden_boxes()
+{
+    std::mt19937 rng(11);
+    auto between = [&rng](float low, float high) { return std::uniform_real_distribution<float>(low, high)(rng); };
+    auto box_at = [](glm::vec3 middle, glm::vec3 size) { return glm::scale(glm::translate(glm::mat4(1.0f), middle), size); };
+    int hidden = 0;
+    int seen = 0;
+    int wrong = 0;
+    for (int scene = 0; scene < 120; ++scene) {
+        bool const sun = scene % 3 == 0;
+        glm::vec3 const eye = sun ? glm::vec3(300.0f, 700.0f, 200.0f) : glm::vec3(0.0f, 50.0f, 0.0f);
+        glm::mat4 const look = glm::lookAt(eye, sun ? glm::vec3(0.0f) : glm::vec3(between(-60, 60), between(20, 80), -100.0f), glm::vec3(0, 1, 0));
+        glm::mat4 const clip = (sun ? glm::ortho(-500.0f, 500.0f, -500.0f, 500.0f, 1.0f, 1600.0f)
+            : glm::perspective(glm::radians(70.0f), 16.0f / 9.0f, 2.0f, 3000.0f)) * look;
+        renderer::HiddenBoxes boxes;
+        boxes.begin(clip, 256, sun ? 256 : 144);
+        renderer::SceneOccluders rays;
+        for (int i = 0; i < 12; ++i) {
+            // Walls, some of them beside the eye and past it; a third turned.
+            glm::vec3 const size = i % 2 ? glm::vec3(between(80, 500), between(80, 300), 12.0f) : glm::vec3(12.0f, between(80, 300), between(80, 500));
+            glm::vec3 middle(between(-300, 300), between(0, 120), between(-400, 100));
+            if (!sun && std::abs(middle.x) < size.x * 0.5f + 5.0f && std::abs(middle.z) < size.z * 0.5f + 5.0f)
+                middle.z = -size.z - 40.0f;
+            glm::mat4 box = box_at(middle, size);
+            if (i % 3 == 0 && (sun || glm::length(middle) > glm::length(size)))
+                box = glm::translate(glm::mat4(1.0f), middle) * glm::rotate(glm::mat4(1.0f), between(0, 3), glm::normalize(glm::vec3(0.3f, 1, 0.2f)))
+                    * glm::scale(glm::mat4(1.0f), size);
+            boxes.add(box);
+            rays.boxes.push_back({ static_cast<std::size_t>(i), glm::inverse(box) });
+        }
+        for (int i = 0; i < 60; ++i) {
+            glm::vec3 const middle(between(-450, 450), between(0, 200), between(-600, 0));
+            glm::vec3 const size(between(5, 60), between(5, 60), between(5, 60));
+            if (!boxes.hides(box_at(middle, size))) {
+                ++seen;
+                continue;
+            }
+            ++hidden;
+            for (int k = 0; k < 40; ++k) {
+                glm::vec3 const point = middle + size * glm::vec3(between(-0.5f, 0.5f), between(-0.5f, 0.5f), between(-0.5f, 0.5f));
+                glm::vec4 const at = clip * glm::vec4(point, 1.0f);
+                if (std::abs(at.x) > at.w || std::abs(at.y) > at.w || std::abs(at.z) > at.w)
+                    continue;
+                // The sun's rays leave from its near plane.
+                glm::vec3 const toward = sun ? glm::normalize(eye) : glm::normalize(eye - point);
+                float const far = sun ? glm::dot(eye - point, toward) - 1.0f : glm::length(eye - point) - 2.0f;
+                if (!rays.raycast(renderer::swap_yz(point), renderer::swap_yz(toward), far))
+                    ++wrong;
+            }
+        }
+    }
+    CHECK(wrong == 0, "%d points in sight of boxes said hidden", wrong);
+    CHECK(hidden > 1000 && seen > 1000, "%d hidden, %d seen", hidden, seen);
+
+    renderer::HiddenBoxes room;
+    room.begin(glm::perspective(glm::radians(70.0f), 16.0f / 9.0f, 2.0f, 3000.0f), 256, 144);
+    glm::mat4 const behind = box_at({ 0.0f, 0.0f, -400.0f }, glm::vec3(50.0f));
+    CHECK(!room.hides(behind), "hidden by nothing");
+    // A door in a wall.
+    room.add(box_at({ -260.0f, 0.0f, -200.0f }, { 500.0f, 600.0f, 10.0f }));
+    room.add(box_at({ 260.0f, 0.0f, -200.0f }, { 500.0f, 600.0f, 10.0f }));
+    CHECK(!room.hides(behind), "hidden by a wall with a door");
+    CHECK(room.hides(box_at({ 200.0f, 0.0f, -400.0f }, glm::vec3(50.0f))), "seen through the wall");
+    room.add(box_at({ 0.0f, 0.0f, -200.0f }, { 20.0f, 600.0f, 10.0f }));
+    CHECK(room.hides(behind), "seen through the closed door");
+    CHECK(!room.hides(box_at({ 0.0f, 0.0f, -100.0f }, glm::vec3(50.0f))), "in front of the wall, hidden");
+}
+
 }
 
 int main()
@@ -368,6 +439,7 @@ int main()
         { "collect with cache", test_collect_with_cache },
         { "cuboid chunk", test_cuboid_chunk },
         { "frustum", test_frustum },
+        { "hidden boxes", test_hidden_boxes },
         { "2D draw order", test_draw_order },
         { "text estimate", test_text_estimate },
     };

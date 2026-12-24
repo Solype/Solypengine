@@ -64,7 +64,8 @@ float solyShadow(vec3 position, vec3 normal, vec3 toLight)
     if (coords.z > 1.0 || coords.x < 0.0 || coords.x > 1.0 || coords.y < 0.0 || coords.y > 1.0)
         return 1.0;
 
-    float bias = 0.0008;
+    // A little more than one world unit, however far the light's camera goes.
+    float bias = 0.56*length(vec3(lightViewProj[0].z, lightViewProj[1].z, lightViewProj[2].z));
     // 3x3 texels, those at the sides counted for the part that is covered:
     // the edge slides from one to the next instead of jumping.
     vec2 at = coords.xy/shadowTexel - 0.5;
@@ -102,6 +103,8 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
         } else {
             vec3 offset = lightPosition[i] - position;
             float dist = length(offset);
+            if (dist >= lightRange[i])
+                continue;
             toLight = offset/max(dist, 0.0001);
             float fade = clamp(1.0 - dist/max(lightRange[i], 0.0001), 0.0, 1.0);
             strength = fade*fade;
@@ -110,15 +113,16 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
                 strength *= smoothstep(lightOuterCos[i], lightInnerCos[i], along);
             }
         }
+        // Neither light nor shine on a side it doesn't reach.
+        float facing = dot(n, toLight);
+        if (facing <= 0.0)
+            continue;
         if (i == shadowLight)
             strength *= solyShadow(position, n, toLight);
 
-        float facing = max(dot(n, toLight), 0.0);
         diffuse += lightColor[i]*facing*strength;
-        if (facing > 0.0) {
-            vec3 halfway = normalize(toLight + toView);
-            specular += lightColor[i]*pow(max(dot(n, halfway), 0.0), shininess)*specularStrength*specularScale*shine*strength;
-        }
+        vec3 halfway = normalize(toLight + toView);
+        specular += lightColor[i]*pow(max(dot(n, halfway), 0.0), shininess)*specularStrength*specularScale*shine*strength;
     }
     vec3 color = baseColor*diffuse + specular;
     if (!filmic)

@@ -10,6 +10,7 @@
 #include "graphics/CameraView.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
+#include "graphics/HiddenBoxes.hpp"
 #include "graphics/UiOverlay.hpp"
 #include "graphics/DrawOrder.hpp"
 #include "graphics/WindowInfo.hpp"
@@ -82,16 +83,39 @@ private:
     // (color and specular packed), kept for their storage.
     using BatchMap = std::unordered_map<std::uint64_t, std::vector<Matrix>>;
     BatchMap _cube_batches;
+    std::vector<Matrix> _solid_cubes;
     // The boxes of each CuboidChunk, by entity, ready for those batches: only
     // made again when the chunk moves or its boxes change.
     struct ChunkBoxes {
         glm::mat4 placement{ 0.0f };
         std::uint64_t revision = 0;
         std::uint32_t last_drawn = 0;
+        std::uint64_t made = 0; // another number each time it is
+        glm::mat4 around{ 1.0f }; // the box all of them are in
+        std::vector<glm::mat4> walls; // those one doesn't see through
         std::vector<std::pair<std::uint64_t, std::vector<Matrix>>> looks;
     };
     std::unordered_map<std::size_t, ChunkBoxes> _chunk_boxes;
     std::uint32_t _frames_drawn = 0;
+    std::uint64_t _chunks_made = 0;
+    // What the walls hide from a view, and the chunks they don't.
+    struct InView {
+        struct Chunk {
+            float away;
+            ChunkBoxes const* boxes;
+            bool hides;
+        };
+        HiddenBoxes hidden;
+        std::vector<Chunk> chunks;
+        // The view and the chunks it was made for.
+        glm::mat4 to_clip{ 0.0f };
+        std::uint64_t made_for = 0;
+    };
+    InView _in_view;
+    // The sun's: most often the same from one frame to the next, and longer to
+    // make, as it is of the whole level.
+    InView _in_sun;
+    std::vector<InView::Chunk> _chunks_around;
     BatchMap _sphere_batches;
     // Models waiting for their instanced draw, by model and specular
     // (its bits).

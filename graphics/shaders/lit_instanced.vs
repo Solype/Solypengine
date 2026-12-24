@@ -28,6 +28,8 @@ uniform mat4 mvp; // view * projection here: the model part is per instance
 uniform int instanceExtras;
 uniform int useSkinning;
 uniform sampler2D boneTexture;
+// To the bit, whatever the fragment stage: the depth is drawn first, on its own.
+invariant gl_Position;
 out vec3 fragPosition;
 out vec3 fragNormal;
 out vec2 fragTexCoord;

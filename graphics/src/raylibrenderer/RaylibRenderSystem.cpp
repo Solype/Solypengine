@@ -87,6 +87,21 @@ inline Matrix to_raylib_matrix(glm::mat4 const& g)
     return r;
 }
 
+inline glm::mat4 to_glm_matrix(Matrix const& m)
+{
+    return { m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7, m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15 };
+}
+
+// What places [-0.5, 0.5]^3 over [low, high], itself placed by `placement`.
+inline glm::mat4 box_between(glm::mat4 const& placement, glm::vec3 low, glm::vec3 high)
+{
+    return glm::scale(glm::translate(placement, (low + high) * 0.5f), high - low);
+}
+
+// How many cells wide the picture of what hides the rest is: on a full HD screen,
+// 7 pixels each.
+constexpr int kHiddenCells = 256;
+
 // A MeshRenderer and a Cuboid in render space, as raylib wants them (the
 // mapping itself is shared with the ASCII renderer and SceneOccluders, see
 // graphics/SceneOccluders.hpp).
@@ -517,6 +532,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         // The ground point looked at: where infinite floors are recentered
         // and the shadow map is focused.
         Vector3 const camera_look_at{ view.target.x, 0.0f, view.target.z };
+        // The shadow map's middle moves by steps: between two, still things keep
+        // the same shadow to the pixel, and what the sun sees isn't sorted again.
+        float const shadow_step = std::max(environment.shadow_area / 16.0f, 1.0f);
+        Vector3 const shadow_focus{ std::round(view.target.x / shadow_step) * shadow_step, 0.0f,
+            std::round(view.target.z / shadow_step) * shadow_step };
 
         SceneUniforms scene = base_scene;
         scene.view_position = to_vector3(view.eye);
@@ -590,8 +610,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             // one batch: a shadow has no look.
             float const shadow_reach = environment.shadow_area * 0.75f;
             auto outside_shadow_area = [&](Vec3 const& pos) {
-                float const dx = pos.x - camera_look_at.x;
-                float const dz = pos.y - camera_look_at.z;
+                float const dx = pos.x - shadow_focus.x;
+                float const dz = pos.y - shadow_focus.z;
                 return dx * dx + dz * dz > shadow_reach * shadow_reach;
             };
             auto defer = [&](ecs::entity entity, components3d::Material const* material, int kind) {
@@ -606,10 +626,82 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 return shadow_pass ? outside_shadow_area(gameplay_position) : !frustum.sees_sphere(center, radius);
             };
 
+            // First what hides the rest: the boxes of the static chunks,
+            // whose bounds are tested once, against the view or the shadow area.
+            // shortcut: neither Cuboids nor models hide anything, add them when a game's walls are made of those.
+            glm::mat4 const to_clip = to_glm_matrix(MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection()));
+            int const cells_high = shadow_pass ? kHiddenCells
+                : static_cast<int>(static_cast<float>(kHiddenCells) * view.height / std::max(view.width, 1.0f));
+            InView& in_view = shadow_pass ? _in_sun : _in_view;
+            HiddenBoxes& hidden = in_view.hidden;
+            _chunks_around.clear();
+            std::uint64_t made_for = 14695981039346656037ull;
+            for (auto [entity, chunk] : sys_con.query<components3d::CuboidChunk>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (chunk.boxes().empty() || !is_visible(entity) || !global)
+                    continue;
+                RenderSphere const bounds = chunk_render_bounds(*global, chunk);
+                if (shadow_pass) {
+                    float const dx = bounds.center.x - shadow_focus.x;
+                    float const dz = bounds.center.z - shadow_focus.z;
+                    float const reach = shadow_reach + bounds.radius;
+                    if (dx * dx + dz * dz > reach * reach)
+                        continue;
+                } else if (!frustum.sees_sphere(bounds.center, bounds.radius)) {
+                    continue;
+                }
+                ChunkBoxes& ready = _chunk_boxes[static_cast<std::size_t>(entity)];
+                ready.last_drawn = _frames_drawn;
+                if (ready.revision != chunk.revision() || ready.placement != global->matrix) {
+                    ready.revision = chunk.revision();
+                    ready.placement = global->matrix;
+                    ready.made = ++_chunks_made;
+                    ready.looks.clear();
+                    ready.walls.clear();
+                    glm::mat4 const placement = entity_render_matrix(*global);
+                    ready.around = box_between(placement, swap_yz(chunk.low()), swap_yz(chunk.high()));
+                    for (components3d::CuboidChunk::Box const& box : chunk.boxes()) {
+                        std::uint64_t const key = batch_key(to_raylib_color(box.color), box.specular, box.surface);
+                        auto look = std::ranges::find(ready.looks, key, &decltype(ready.looks)::value_type::first);
+                        if (look == ready.looks.end())
+                            look = ready.looks.insert(look, { key, {} });
+                        glm::mat4 const placed = chunk_box_render_matrix(placement, box);
+                        look->second.push_back(to_raylib_matrix(placed));
+                        if (box.color.a() >= 1.0f)
+                            ready.walls.push_back(placed);
+                    }
+                }
+                bool const hides = !sys_con.get<components3d::NotOccluding>(entity);
+                _chunks_around.push_back({ (to_clip * glm::vec4(bounds.center, 1.0f)).z, &ready, hides });
+                made_for = (made_for ^ (ready.made * 2 + (hides ? 1 : 0))) * 1099511628211ull;
+            }
+            if (in_view.to_clip != to_clip || in_view.made_for != made_for) {
+                in_view.to_clip = to_clip;
+                in_view.made_for = made_for;
+                in_view.chunks = _chunks_around;
+                hidden.begin(to_clip, kHiddenCells, cells_high);
+                // Nearest first: most of the others are hidden by then, and hide
+                // nothing more.
+                std::ranges::sort(in_view.chunks, {}, &InView::Chunk::away);
+                std::erase_if(in_view.chunks, [&](InView::Chunk const& chunk) {
+                    if (hidden.hides(chunk.boxes->around))
+                        return true;
+                    if (chunk.hides)
+                        for (glm::mat4 const& wall : chunk.boxes->walls)
+                            hidden.add(wall);
+                    return false;
+                });
+                std::erase_if(in_view.chunks, [&](InView::Chunk const& chunk) { return hidden.hides(chunk.boxes->around); });
+            }
+
             if (!shadow_pass) {
                 for (auto [entity, plane] : sys_con.query<components3d::Plane>()) {
                     auto &global = sys_con.get<ecs::GlobalTransform>(entity);
                     if (!is_visible(entity) || !global)
+                        continue;
+                    glm::vec3 const half{ plane.size.x * 0.5f, 0.1f, plane.size.y * 0.5f };
+                    glm::vec3 const middle = swap_yz(global->get_position());
+                    if (!plane.infinite && hidden.hides(box_between(glm::mat4(1.0f), middle - half, middle + half)))
                         continue;
                     components3d::Material const* material = material_of(entity);
                     if (!defer(entity, material, 0))
@@ -623,44 +715,15 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 glm::mat4 const box = cuboid_render_matrix(*global, cuboid);
                 float const radius = 0.5f * (glm::length(glm::vec3(box[0])) + glm::length(glm::vec3(box[1]))
                     + glm::length(glm::vec3(box[2])));
-                if (skipped(global->get_position(), glm::vec3(box[3]), radius))
+                if (skipped(global->get_position(), glm::vec3(box[3]), radius) || hidden.hides(box))
                     continue;
                 components3d::Material const* material = material_of(entity);
                 if (!defer(entity, material, 1))
                     _cube_batches[shadow_pass ? 0 : batch_key(to_raylib_color(cuboid.color), cuboid.specular, cuboid.surface)].push_back(to_raylib_matrix(box));
             }
-            // Static chunks: their bounds tested once, against the view (or
-            // the shadow area), then every box into the cube batches.
-            for (auto [entity, chunk] : sys_con.query<components3d::CuboidChunk>()) {
-                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-                if (chunk.boxes().empty() || !is_visible(entity) || !global)
-                    continue;
-                RenderSphere const bounds = chunk_render_bounds(*global, chunk);
-                if (shadow_pass) {
-                    float const dx = bounds.center.x - camera_look_at.x;
-                    float const dz = bounds.center.z - camera_look_at.z;
-                    float const reach = shadow_reach + bounds.radius;
-                    if (dx * dx + dz * dz > reach * reach)
-                        continue;
-                } else if (!frustum.sees_sphere(bounds.center, bounds.radius)) {
-                    continue;
-                }
-                ChunkBoxes& ready = _chunk_boxes[static_cast<std::size_t>(entity)];
-                ready.last_drawn = _frames_drawn;
-                if (ready.revision != chunk.revision() || ready.placement != global->matrix) {
-                    ready.revision = chunk.revision();
-                    ready.placement = global->matrix;
-                    ready.looks.clear();
-                    glm::mat4 const placement = entity_render_matrix(*global);
-                    for (components3d::CuboidChunk::Box const& box : chunk.boxes()) {
-                        std::uint64_t const key = batch_key(to_raylib_color(box.color), box.specular, box.surface);
-                        auto look = std::ranges::find(ready.looks, key, &decltype(ready.looks)::value_type::first);
-                        if (look == ready.looks.end())
-                            look = ready.looks.insert(look, { key, {} });
-                        look->second.push_back(to_raylib_matrix(chunk_box_render_matrix(placement, box)));
-                    }
-                }
-                for (auto const& [key, matrices] : ready.looks) {
+            // Static chunks: those in view, less what the others hide.
+            for (InView::Chunk const& chunk : in_view.chunks) {
+                for (auto const& [key, matrices] : chunk.boxes->looks) {
                     std::vector<Matrix>& batch = _cube_batches[shadow_pass ? 0 : key];
                     batch.insert(batch.end(), matrices.begin(), matrices.end());
                 }
@@ -671,7 +734,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     continue;
                 float const radius = sphere_render_radius(sphere, *global);
                 glm::vec3 const center = sphere_render_center(sphere, *global);
-                if (skipped(global->get_position(), center, radius))
+                if (skipped(global->get_position(), center, radius)
+                    || hidden.hides(box_between(glm::mat4(1.0f), center - radius, center + radius)))
                     continue;
                 components3d::Material const* material = material_of(entity);
                 if (!defer(entity, material, 2))
@@ -690,6 +754,23 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                         glm::length(glm::vec3(placement[1])), glm::length(glm::vec3(placement[2])) });
                     glm::vec3 const center(placement * glm::vec4((low + high) * 0.5f, 1.0f));
                     if (skipped(global->get_position(), center, 0.5f * glm::length(high - low) * scale))
+                        continue;
+                    // Bones may be out of the box of the model at rest: around
+                    // them, and the flesh. A clip that only the renderer
+                    // plays: no idea where they are.
+                    components3d::Pose const* pose = pose_of(entity);
+                    if (pose != nullptr && !pose->drawn.empty()) {
+                        glm::vec3 const flesh(0.2f * glm::length(high - low));
+                        low = high = glm::vec3(pose->drawn.front()[3]);
+                        for (glm::mat4 const& bone : pose->drawn) {
+                            low = glm::min(low, glm::vec3(bone[3]));
+                            high = glm::max(high, glm::vec3(bone[3]));
+                        }
+                        low -= flesh;
+                        high += flesh;
+                    }
+                    if ((pose != nullptr || !sys_con.get<components3d::SkeletalAnimation>(entity))
+                        && hidden.hides(box_between(placement, low, high)))
                         continue;
                 } else if (shadow_pass && outside_shadow_area(global->get_position())) {
                     continue;
@@ -745,6 +826,16 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 if (batches.size() > 256)
                     batches.clear();
             };
+            // Their depth first: no pixel of what is behind another is then
+            // lit for nothing, which is what costs the most. Not the ones
+            // drawn alone: that shader doesn't give the same depth to the bit.
+            if (!shadow_pass) {
+                _solid_cubes.clear();
+                for (auto const& [key, matrices] : _cube_batches)
+                    if (matrices.size() > 1 && ((key >> 32) & 255u) == 255u)
+                        _solid_cubes.insert(_solid_cubes.end(), matrices.begin(), matrices.end());
+                _renderer.draw_cubes_depth(_solid_cubes.data(), static_cast<int>(_solid_cubes.size()));
+            }
             flush(_cube_batches, true);
             flush(_sphere_batches, false);
 
@@ -779,8 +870,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 if (!billboard.cast_shadows || !is_visible(entity) || !global || billboard.tint.a() < 0.5f)
                     continue;
                 Vec3 const pos = global->get_position();
-                float const dx = pos.x - camera_look_at.x;
-                float const dz = pos.y - camera_look_at.z;
+                float const dx = pos.x - shadow_focus.x;
+                float const dz = pos.y - shadow_focus.z;
                 if (dx * dx + dz * dz > shadow_reach * shadow_reach)
                     continue;
                 unsigned int texture_id = rlGetTextureIdDefault();
@@ -806,7 +897,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         if (!shared_shadows.done) {
             shared_shadows.done = true;
             if (environment.shadows && shadow_light >= 0
-                && _renderer.begin_shadow_pass(camera_look_at,
+                && _renderer.begin_shadow_pass(shadow_focus,
                     all_lights[static_cast<std::size_t>(shadow_light)].direction, environment.shadow_area)) {
                 draw_world(true);
                 cast_billboard_shadows();

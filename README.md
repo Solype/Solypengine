@@ -219,8 +219,8 @@ The suites run with no window and no plugin loading:
   Built with the ECS core sources.
 - `engine/tests/render_tests.cpp` covers the renderers' shared parts: the
   occluders' grid raycast against a plain walk on random scenes, the
-  cache that skips boxes that didn't move, the camera frustum, and the order
-  the 2D is drawn in.
+  cache that skips boxes that didn't move, the camera frustum, what walls
+  hide, and the order the 2D is drawn in.
 
 - `engine/tests/audio_tests.cpp` covers what is heard, without a sound card:
   distance, left and right, loops, entities that go, too many sounds.
@@ -618,6 +618,11 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   collisions stay separate (`physics::Collider3D` entities). bullethell
   draws its dungeon walls this way, by squares of 8 cells
   (`dungeon_wall_chunks`).
+- What the opaque boxes of those chunks hide isn't drawn, nor put in the shadow
+  map when it is the sun they hide it from (`renderer::HiddenBoxes`, a small
+  depth picture made on the CPU). So chunks the size of a room, not of the level;
+  `NotOccluding` ones hide nothing. Through a hole a few pixels wide on screen,
+  what is behind may be missing.
 
 ### Screens (`plugins/ui`)
 

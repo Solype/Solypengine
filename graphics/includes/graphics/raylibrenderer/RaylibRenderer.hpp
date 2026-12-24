@@ -116,6 +116,8 @@ public:
     // pass.
     bool draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f,
         components3d::Surface surface = components3d::Surface::Flat) const;
+    // Cubes again, their depth only, before they are drawn for real.
+    void draw_cubes_depth(Matrix const* transforms, int count) const;
     bool draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f) const;
 
     // One entity's draw of a model, as draw_model takes it.

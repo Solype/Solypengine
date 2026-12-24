@@ -316,8 +316,9 @@ Font load_font(std::string const& path)
 constexpr int kShadowMapSize = 2048;
 // How far back along the light's direction the shadow camera sits from
 // the point it's centered on — must clear the tallest thing that should
-// cast a shadow (enemies drop in from 450 up).
-constexpr float kShadowCameraDistance = 700.0f;
+// cast a shadow (enemies drop in from 450 up), and what is at the edge of a
+// large area, on the light's side.
+float shadow_camera_distance(float area) { return std::max(700.0f, area * 0.75f); }
 
 }
 
@@ -905,7 +906,7 @@ bool RaylibRenderer::begin_shadow_pass(Vector3 focus, Vector3 light_direction, f
     Vector3 const direction = Vector3Normalize(light_direction);
     Camera3D light_camera{};
     light_camera.target = focus;
-    light_camera.position = Vector3Subtract(focus, Vector3Scale(direction, kShadowCameraDistance));
+    light_camera.position = Vector3Subtract(focus, Vector3Scale(direction, shadow_camera_distance(area)));
     // Any up vector not parallel to the light's direction.
     light_camera.up = std::abs(direction.y) > 0.99f ? Vector3{ 0.0f, 0.0f, 1.0f } : Vector3{ 0.0f, 1.0f, 0.0f };
     _shadow_area = area;
@@ -920,7 +921,7 @@ bool RaylibRenderer::begin_shadow_pass(Vector3 focus, Vector3 light_direction, f
 
     BeginTextureMode(_shadow_target);
     ClearBackground(::WHITE);
-    rlSetClipPlanes(1.0, kShadowCameraDistance * 2.0);
+    rlSetClipPlanes(1.0, shadow_camera_distance(area) * 2.0);
     BeginMode3D(light_camera);
     _light_view_projection = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
     _depth_pass = true;
@@ -991,6 +992,19 @@ bool RaylibRenderer::draw_instanced(Mesh const& mesh, Matrix const* transforms, 
     _library.prepare_instanced(program, false);
     DrawMeshInstanced(mesh, _mesh_material, transforms, count);
     return true;
+}
+
+void RaylibRenderer::draw_cubes_depth(Matrix const* transforms, int count) const
+{
+    // Drawn one by one then, by a shader whose depth isn't the same to the bit.
+    if (!_library.lit_instanced().ok)
+        return;
+    bool const depth_pass = std::exchange(_depth_pass, true);
+    rlDrawRenderBatchActive();
+    rlColorMask(false, false, false, false);
+    draw_instanced(_cube_mesh_instanced, transforms, count, ::WHITE, 0.0f);
+    rlColorMask(true, true, true, true);
+    _depth_pass = depth_pass;
 }
 
 bool RaylibRenderer::draw_cubes_instanced(Matrix const* transforms, int count, ::Color color, float specular,
