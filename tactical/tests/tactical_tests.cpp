@@ -1828,6 +1828,12 @@ void test_menu(Libraries const& libraries)
     click("host");
     CHECK(g.resource<net::Network>().is_server() && g.state->library_requests.size() == 1, "doesn't host: %s", g.resource<net::Network>().status().c_str());
     g.state->library_requests.clear();
+    // A server of another version: said, not played with players no one sees.
+    g.level().other_version = true;
+    g.frame(2);
+    CHECK(!g.resource<net::Network>().is_server() && g.state->library_requests.size() == 1 && g.resource<net::Network>().status().find("version") != std::string::npos,
+        "it goes on: %s", g.resource<net::Network>().status().c_str());
+    g.state->library_requests.clear();
     click("quit");
     CHECK(g.state->should_stop, "doesn't quit");
 }

@@ -385,7 +385,8 @@ bullets hurt the same everywhere.
 The others see what each does (`SoldierState`, `AppearanceSystem.cpp`): which way
 it goes, in eight, its feet as fast as the ground; the gun at the hip or at its
 eye, reloaded, changed, kicking at each shot; jumping. Its hitbox follows its
-arms when it aims (`SoldierShape.hpp`). Everybody must play the same version.
+arms when it aims (`SoldierShape.hpp`). Everybody must play the same version: a
+client of another one goes back to the menu, which says so (`kVersion`, `Net.cpp`).
 
 A client sends its `Style`, `Loadout` included; the server checks it, equips the
 player and puts it in the `SoldierState` everybody receives. Kept in

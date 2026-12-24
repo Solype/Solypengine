@@ -91,6 +91,7 @@ void NetReceiveSystem::follow(Accessor& sys, ecs::Command& command, Level& level
 {
     auto state = sys.resource<ecs::EngineState>();
     for (auto [entity, mission] : sys.query<Mission>()) {
+        level.other_version = level.other_version || mission.other_version;
         if (mission.round == 0 || !state.is_valid())
             continue;
         if (mission.round != level.round) {
