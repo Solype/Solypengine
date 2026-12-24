@@ -35,6 +35,7 @@ inline components3d::Surface surface_of(Material material)
     switch (material) {
         case Material::Soft: return components3d::Surface::Brick;
         case Material::Floor:
+        case Material::Barricade:
         case Material::Hatch: return components3d::Surface::Planks;
         case Material::Wood: return components3d::Surface::Wood;
         case Material::Fabric: return components3d::Surface::Fabric;
@@ -63,6 +64,7 @@ inline renderer::Color color_of(Material material, std::uint8_t finish = 0)
         case Material::Reinforced: return plates[finish % 4];
         case Material::Floor: return Color::from_rgba8(142, 104, 68);
         case Material::Hatch: return Color::from_rgba8(176, 122, 62);
+        case Material::Barricade: return Color::from_rgba8(206, 160, 98);
         case Material::Beam: return Color::from_rgba8(92, 96, 104);
         case Material::Wood: return renderer::Color::from_rgba8(166, 116, 70);
         case Material::Fabric: return renderer::Color::from_rgba8(66, 108, 142);
@@ -85,6 +87,7 @@ inline Paint paint_of(Look look)
     using components3d::Surface;
     auto const rgb = [](int r, int g, int b) { return renderer::Color::from_rgba8(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(b)); };
     switch (look) {
+        case Look::Batten: return { rgb(132, 88, 48), 0.1f, Surface::Wood };
         case Look::Oak: return { rgb(196, 152, 104), 0.3f, Surface::Wood };
         case Look::Walnut: return { rgb(116, 76, 50), 0.35f, Surface::Wood };
         case Look::White: return { rgb(226, 226, 222), 0.4f };

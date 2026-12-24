@@ -37,16 +37,17 @@ inline constexpr int kHatchHeight = 5;
 // What somebody standing needs above the floor, in blocks.
 inline constexpr int kWalkHeight = 8;
 
-// Walls, floors that break (boards, trapdoors, and the beams that hold them),
-// then furniture, then what stairs are made of.
-enum class Material : std::uint8_t { None, Soft, Hard, Reinforced, Floor, Hatch, Beam, Wood, Fabric, Ceramic, Metal, Stairs };
+// Walls (most are Reinforced: a charge opens them, bullets don't), floors that
+// break (boards, trapdoors, and the beams that hold them), what closes some
+// doors, then furniture, then what stairs are made of.
+enum class Material : std::uint8_t { None, Soft, Hard, Reinforced, Floor, Hatch, Beam, Barricade, Wood, Fabric, Ceramic, Metal, Stairs };
 // Under bullets or a blow.
 constexpr bool breaks(Material material)
 {
     return material != Material::None && material != Material::Hard && material != Material::Reinforced && material != Material::Beam && material != Material::Metal && material != Material::Stairs;
 }
 // Holds for a few bullets, see kWallStrength.
-constexpr bool wears(Material material) { return material == Material::Soft || material == Material::Floor || material == Material::Hatch; }
+constexpr bool wears(Material material) { return material == Material::Soft || material == Material::Floor || material == Material::Hatch || material == Material::Barricade; }
 // Under a charge.
 constexpr bool blows_up(Material material) { return breaks(material) || material == Material::Reinforced; }
 // What a block of a light wall takes before it breaks: four of the rifle's
@@ -68,6 +69,12 @@ constexpr bool furniture(Material material) { return material >= Material::Wood;
 inline constexpr int kTrapdoor = 5;
 inline constexpr int kBetweenBeams = 2;
 
+// How thick a barricade is, in the middle of its blocks: far less than a wall,
+// for one to see it is a way through.
+inline constexpr float kBarricade = 8.0f;
+// Its finish: the axis it is thin along.
+constexpr std::uint8_t barricade_finish(bool along_x) { return along_x ? 1 : 0; }
+
 enum class RoomKind : std::uint8_t { Hall, Corridor, Office, OpenSpace, Meeting, Kitchen, Lounge, Storage, Servers, Restroom, Archive, Lockers, Stairs };
 inline constexpr std::size_t kRoomKinds = 13;
 char const *name_of(RoomKind kind);
@@ -83,6 +90,20 @@ inline glm::vec3 block_corner(glm::ivec3 block)
 {
     return { (static_cast<float>(block.x) - static_cast<float>(kBlocks.x) * 0.5f) * kBlock,
         static_cast<float>(block.y - kBlocks.y) * kBlock, static_cast<float>(block.z) * kBlock };
+}
+// The corners of what is solid in `size` blocks from `low`.
+struct Solid {
+    glm::vec3 low, high;
+};
+inline Solid solid_of(glm::ivec3 low, glm::ivec3 size, Material material, std::uint8_t finish)
+{
+    Solid solid{ block_corner(low), block_corner(low + size) };
+    if (material == Material::Barricade) {
+        int const axis = finish % 2;
+        solid.low[axis] += (kBlock - kBarricade) * 0.5f;
+        solid.high[axis] = solid.low[axis] + kBarricade;
+    }
+    return solid;
 }
 inline glm::vec3 block_center(glm::ivec3 block) { return block_corner(block) + kBlock * 0.5f; }
 // The one with that point of its side, which looks along `normal`.
@@ -121,6 +142,7 @@ enum class Look : std::uint8_t {
     BookRed, BookBlue, BookGreen, BookYellow, BookCream, BookBrown,
     Cardboard, Leaf, Clay, Red, Trim, Skirting,
     Step, TilePanel, BlueTilePanel, WoodPanel,
+    Batten, // the only one a barricade holds
     WoodFloor, DarkFloor, CarpetFloor, KitchenFloor, RestroomFloor, HallFloor, CorridorFloor, ServerFloor, BareFloor, Ceiling, Trapdoor,
     kCount
 };
@@ -147,6 +169,22 @@ public:
         glm::ivec2 block;
         int turn = 0; // eighths of a turn
         int storey = 0;
+    };
+    struct Door {
+        glm::ivec2 middle; // the block
+        bool along_x;      // its wall
+        int storey = 0;
+        bool barricaded = false;
+    };
+    // A door as a room sees it: its middle, on the floor, and the way in.
+    struct Doorway {
+        glm::vec3 at;
+        glm::vec2 way;
+    };
+    // Where to stand, and what to keep an eye on from there.
+    struct Post {
+        glm::vec3 feet;
+        glm::vec3 watched;
     };
     // Two flights side by side with a wall between, and a landing half way: up
     // along `way`, back to right over the start. The same on every storey.
@@ -193,6 +231,9 @@ public:
 
     std::vector<Room> const& rooms() const { return _rooms; }
     std::vector<Place> const& targets() const { return _targets; }
+    std::vector<Door> const& doors() const { return _doors; }
+    // Of a room, the nearest to `from` first.
+    std::vector<Doorway> doors_of(Room const& room, glm::vec3 from) const;
     int storeys() const { return _storeys; }
     std::vector<Stairs> const& stairs() const { return _stairs; }
     // Whether that cell is inside, rather than a yard or the street.
@@ -220,7 +261,7 @@ public:
         glm::vec3 point;
         glm::vec3 normal;
     };
-    static Exit through(glm::ivec3 block, glm::vec3 point, glm::vec3 direction);
+    Exit through(glm::ivec3 block, glm::vec3 point, glm::vec3 direction) const;
 
     // A bullet, on the side `normal`: gives the blocks that broke. Furniture
     // doesn't hold, a wall does for a while (kWallStrength).
@@ -259,6 +300,15 @@ public:
     // one last (pop_back). From and to the nearest places one can stand at;
     // empty if there is no way. `crates`: where they are, to go around.
     std::vector<glm::vec3> path(glm::vec3 from, glm::vec3 to, std::vector<glm::vec3> const& crates = {}) const;
+    // Nothing between the eyes of somebody there and the chest of somebody else.
+    bool sees(glm::vec3 feet, glm::vec3 other) const;
+    // The best place, within the blocks [low, high) of that storey, to hold an
+    // angle on `watched`: in sight of it, from afar, behind something or back to a
+    // wall, and never close to one of `taken`. `way`, of a door: from its side, not
+    // facing it.
+    std::optional<glm::vec3> angle_on(Doorway const& watched, glm::ivec2 low, glm::ivec2 high, int storey, std::vector<glm::vec3> const& taken) const;
+    // On the door of that room nearest to `from`, or the next one.
+    std::optional<Post> post_in(Room const& room, glm::vec3 from, std::vector<glm::vec3> const& taken) const;
     // Takes out what the blocks that went since the last call were holding.
     // What is hard always holds, and beams.
     std::vector<Block> take_loose();
@@ -304,6 +354,7 @@ private:
     int _storeys = kMaxStoreys;
     std::vector<Room> _rooms;
     std::vector<Place> _targets;
+    std::vector<Door> _doors;
     std::vector<glm::ivec3> _crates;
     std::vector<glm::ivec3> _trapdoors;
     std::vector<Detail> _details;

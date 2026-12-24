@@ -93,19 +93,31 @@ components3d::Cuboid charge_look(glm::vec3 normal)
 
 namespace {
 
-void add_target(ecs::registry& reg, Level const& level, Building::Place const& place, std::size_t index)
+// Holding an angle on the door nearest to the way in, away from what is `taken`;
+// else where the plan puts it.
+void add_target(ecs::registry& reg, Level const& level, Building::Place const& place, std::size_t index, std::vector<glm::vec3>& taken)
 {
-    ecs::Transform transform = at(on_floor(place.block, place.storey),
-        glm::angleAxis(static_cast<float>(place.turn) * std::numbers::pi_v<float> / 4.0f, glm::vec3(0.0f, 0.0f, 1.0f)));
+    Building const& building = level.building;
+    glm::vec3 feet = on_floor(place.block, place.storey);
+    float home = static_cast<float>(place.turn) * std::numbers::pi_v<float> / 4.0f;
+    Building::Room const *room = building.room_at(feet);
+    auto const post = room ? building.post_in(*room, start_of(building, 0), taken) : std::nullopt;
+    if (post) {
+        feet = post->feet;
+        home = std::atan2(post->watched.y - feet.y, post->watched.x - feet.x) + std::numbers::pi_v<float> / 2.0f;
+    }
+    taken.push_back(feet);
+    ecs::Transform transform = at(feet, glm::angleAxis(home, glm::vec3(0.0f, 0.0f, 1.0f)));
     components3d::SkeletalAnimation animation;
     animation.clip = enemy::kIdle;
     animation.time = random_between(0.0f, 3.0f);
     animation.fade = 0.15f;
     ecs::GlobalTransform global = placed(transform);
-    float const home = static_cast<float>(place.turn) * std::numbers::pi_v<float> / 4.0f;
     auto const look = static_cast<std::uint8_t>(index % enemy::kModelPaths.size());
     // One in four keeps its room, the others go around.
-    Target target_state{ .home = home, .scan = 0.7f, .look = look, .stays = index % 4 == 3, .rest = random_between(2.0f, 8.0f) };
+    Target target_state{ .home = home, .scan = 0.7f, .look = look, .stays = index % 4 == 3, .rest = random_between(4.0f, 14.0f) };
+    target_state.holds = post.has_value();
+    target_state.held = post ? post->watched : feet;
     ecs::entity const target = reg.create_entity(std::move(global), std::move(transform), enemy_mesh(level, look), std::move(animation),
         components3d::Pose{}, enemy_layers(), bent_back(), enemy_collider(), net::Replicated{}, std::move(target_state), LevelPiece{});
 
@@ -214,8 +226,11 @@ void build_level(ecs::registry& reg, std::uint32_t seed, std::uint32_t round)
     level.gone.clear();
     level.predicted.fill({});
     if (level.simulates()) {
+        std::vector<glm::vec3> taken;
+        for (glm::ivec3 const block : level.building.crates())
+            taken.push_back(on_floor(glm::ivec2(block) + 2, block.z));
         for (std::size_t i = 0; level.with_enemies && i < level.building.targets().size(); ++i)
-            add_target(reg, level, level.building.targets()[i], i);
+            add_target(reg, level, level.building.targets()[i], i, taken);
         for (glm::ivec3 const block : level.building.crates())
             add_crate(reg, block);
     }

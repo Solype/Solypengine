@@ -17,6 +17,11 @@ int g_failures = 0;
 // Buildings with walls on a hard base.
 int g_above = 0;
 int g_trapdoors = 0;
+int g_storeys = 0;
+int g_open = 0;
+int g_barricades = 0;
+int g_rooms = 0;
+int g_posts = 0;
 
 #define CHECK(condition, seed)                                                                   \
     do {                                                                                         \
@@ -94,9 +99,9 @@ void print(Building const& building)
                     seen = at(z);
                 bool const wall = seen == Material::Hard || seen == Material::Soft || seen == Material::Reinforced;
                 bool const window = wall && at(5) == Material::None;
-                bool const base = seen == Material::Hard && at(6) == Material::Soft;
+                bool const base = seen == Material::Hard && (at(6) == Material::Soft || at(6) == Material::Reinforced);
                 bool const out = !building.covers({ x / kCell, y / kCell }) && seen == Material::None;
-                std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : out ? '.' : " +#%___wfcm/"[static_cast<int>(seen)]);
+                std::putchar(targets.contains({ x, y }) ? 'T' : crates.contains({ x, y }) ? 'x' : window ? 'o' : base ? '=' : out ? '.' : " +#%___Hwfcm/"[static_cast<int>(seen)]);
             }
             std::putchar('\n');
         }
@@ -186,7 +191,7 @@ void check_plan(std::uint32_t seed)
             }
         }
     CHECK(beside > 0, seed);
-    CHECK(reinforced > 0 && soft > reinforced, seed);
+    CHECK(soft > 0 && reinforced > soft, seed);
     g_above += above > 0;
 
     // Every block in one box, of its own material.
@@ -314,7 +319,7 @@ void check_shots()
 
     // In by one side, out by the other.
     glm::vec3 const in = block_corner({ 14, 12, 5 }) + glm::vec3(5.0f, kBlock, 5.0f);
-    Building::Exit const exit = Building::through({ 14, 12, 5 }, in, { 0.0f, -1.0f, 0.0f });
+    Building::Exit const exit = building.through({ 14, 12, 5 }, in, { 0.0f, -1.0f, 0.0f });
     CHECK(glm::distance(exit.point, in - glm::vec3(0.0f, kBlock, 0.0f)) < 0.01f && exit.normal == glm::vec3(0.0f, -1.0f, 0.0f), 0u);
     CHECK(block_behind(in, { 0.0f, 1.0f, 0.0f }) == glm::ivec3(14, 12, 5) && block_behind(exit.point, exit.normal) == glm::ivec3(14, 12, 5), 0u);
 }
@@ -460,6 +465,83 @@ void check_paths(std::uint32_t seed)
     CHECK(upstairs, seed);
 }
 
+// Doors open or closed by boards, and an angle to hold on them.
+void check_doors(std::uint32_t seed)
+{
+    Building const building(seed);
+    g_storeys += building.storeys();
+    for (Building::Door const& door : building.doors()) {
+        (door.barricaded ? g_barricades : g_open) += 1;
+        for (int i = -2; i <= 2; ++i)
+            for (int z = 0; z < kDoorHeight; ++z) {
+                glm::ivec3 const at{ door.middle.x + (door.along_x ? i : 0), door.middle.y + (door.along_x ? 0 : i), door.storey * kStorey + z };
+                CHECK(building.at(at) == (door.barricaded ? Material::Barricade : Material::None), seed);
+            }
+    }
+    glm::vec3 const from = on_floor({ building.entrance() * kCell + kCell / 2, kBlocks.y - 1 });
+    for (Building::Room const& room : building.rooms()) {
+        if (room.kind == RoomKind::Stairs)
+            continue;
+        ++g_rooms;
+        auto const first = building.post_in(room, from, {});
+        if (!first)
+            continue;
+        ++g_posts;
+        CHECK(building.room_at(first->feet) == &room && building.walkable(building.spot_of(first->feet)), seed);
+        // In sight of the door, not facing it.
+        auto const doors = building.doors_of(room, first->watched);
+        glm::vec3 const away = first->feet - first->watched;
+        glm::vec3 const way(doors.front().way, 0.0f);
+        CHECK(doors.front().at == first->watched && building.sees(first->feet, first->watched + way * 35.0f), seed);
+        CHECK(glm::length(away) >= 200.0f && glm::length(away - way * glm::dot(away, way)) > 0.29f * glm::length(away), seed);
+        if (auto const second = building.post_in(room, from, { first->feet }))
+            CHECK(glm::distance(first->feet, second->feet) >= 300.0f, seed);
+    }
+}
+
+// Boards in a doorway, in the middle of a wall far thicker than them.
+void check_barricade()
+{
+    glm::vec3 const north{ 0.0f, -1.0f, 0.0f };
+    auto const closed = [] {
+        Building building;
+        for (int x = 8; x <= 16; ++x)
+            for (int z = 0; z < kStorey; ++z) {
+                bool const door = x >= 8 + kDoorFrom && x <= 8 + kDoorTo && z < kDoorHeight;
+                building.set({ x, 16, z }, door ? Material::Barricade : Material::Reinforced, door ? barricade_finish(true) : std::uint8_t(0));
+            }
+        return building;
+    };
+    Building building = closed();
+    glm::ivec3 const block{ 12, 16, 5 };
+    glm::vec3 const from = block_center({ 12, 20, 5 });
+    float const face = 4.0f * kBlock - kBarricade * 0.5f;
+    auto const hit = building.trace(from, north, 1000.0f);
+    CHECK(hit && hit->block == block && hit->normal == -north && std::abs(hit->distance - face) < 0.01f, 0u);
+    CHECK(!building.trace(from, north, face - 1.0f) && building.trace(from, north, face + 1.0f), 0u);
+    // Along it, in the thickness of the wall: beside it, or on its edge.
+    building.set({ 9, 16, 5 }, Material::None);
+    building.set({ 8, 16, 5 }, Material::None);
+    glm::vec3 const beside = block_center({ 6, 16, 5 });
+    auto const edge = building.trace(beside, { 1.0f, 0.0f, 0.0f }, 1000.0f);
+    CHECK(edge && edge->block == glm::ivec3(10, 16, 5) && edge->normal == glm::vec3(-1.0f, 0.0f, 0.0f), 0u);
+    auto const past = building.trace(beside + glm::vec3(0.0f, 9.0f, 0.0f), { 1.0f, 0.0f, 0.0f }, 1000.0f);
+    CHECK(past && past->block == glm::ivec3(15, 16, 5), 0u);
+
+    Building::Exit const exit = building.through(block, hit->point, north);
+    CHECK(std::abs(glm::distance(exit.point, hit->point) - kBarricade) < 0.01f && exit.normal == north, 0u);
+    CHECK(block_behind(hit->point, hit->normal) == block && block_behind(exit.point, exit.normal) == block, 0u);
+    // Four bullets a block, two blows or one charge to walk through.
+    for (int i = 1; i < kWallStrength; ++i)
+        CHECK(building.shoot(block, -north, {}).empty(), 0u);
+    CHECK(building.shoot(block, -north, {}).size() == 1, 0u);
+    building = closed();
+    CHECK(building.smash({ 12, 16, 6 }, -north).size() == 25 && building.smash({ 12, 16, 2 }, -north).size() == 20, 0u);
+    CHECK(building.empty(block_corner({ 10, 16, 0 }) + 1.0f, block_corner({ 15, 17, kDoorHeight }) - 1.0f), 0u);
+    building = closed();
+    CHECK(building.breach({ 11, 16, 7 }, -north).size() == 45 && building.at({ 9, 16, 5 }) == Material::Reinforced, 0u);
+}
+
 // A wall across: no way, then one through a hole high enough, not a hatch.
 void check_way_through()
 {
@@ -487,7 +569,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h"))) {
         std::printf("usage: %s [--plan <seed>]\nTests the buildings of tactical, or prints the plan of one:\n"
-            "# hard wall, + soft wall, = soft above a hard base, o window, w wood, f fabric, c ceramic, m metal, / stairs, x crate, T target, . outside.\nExample: %s --plan 7\n", argv[0], argv[0]);
+            "# hard wall, + soft wall, % reinforced wall, H barricade, = soft above a hard base, o window, w wood, f fabric, c ceramic, m metal, / stairs, x crate, T target, . outside.\nExample: %s --plan 7\n", argv[0], argv[0]);
         return 0;
     }
     if (argc > 2 && !std::strcmp(argv[1], "--plan")) {
@@ -507,6 +589,11 @@ int main(int argc, char **argv)
         check_paths(seed);
     for (std::uint32_t seed = 1; seed <= 5; ++seed)
         check_pictures(seed);
+    for (std::uint32_t seed = 1; seed <= 40; ++seed)
+        check_doors(seed);
+    std::printf("a storey: %.1f doors open, %.1f barricaded; an angle in %d rooms of %d\n", static_cast<double>(g_open) / g_storeys, static_cast<double>(g_barricades) / g_storeys, g_posts, g_rooms);
+    CHECK(g_barricades > g_storeys && g_open < g_storeys * 13 && g_posts * 10 >= g_rooms * 9, 0u);
+    check_barricade();
     check_way_through();
     check_shots();
     check_falls();

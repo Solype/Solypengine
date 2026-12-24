@@ -175,7 +175,7 @@ void WeaponSystem::fly(Context& context, Gun const& gun, glm::vec3 muzzle, glm::
         from = wall->point;
         if (!break_block(context.command, level, *wall, direction, gun.punch)) {
             // It holds, and the bullet goes on behind.
-            Building::Exit const exit = Building::through(wall->block, wall->point, direction);
+            Building::Exit const exit = level.building.through(wall->block, wall->point, direction);
             leave_mark(context.command, level, wall->point, wall->normal);
             leave_exit(context.command, level, wall->block, exit);
             level.effects.push_back({ .kind = Effect::Kind::Pierce, .by = level.by, .from = wall->point, .to = wall->point + direction, .normal = wall->normal });

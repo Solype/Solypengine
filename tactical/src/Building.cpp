@@ -101,9 +101,31 @@ std::optional<Building::Hit> Building::trace(glm::vec3 origin, glm::vec3 directi
     float distance = 0.0f;
     glm::vec3 normal = -direction;
     while (distance <= max_distance) {
-        if (Material const material = at(block); material != Material::None)
-            return Hit{ block, material, distance, origin + direction * distance, normal };
         int const axis = next.x <= next.y && next.x <= next.z ? 0 : next.y <= next.z ? 1 : 2;
+        if (Material const material = at(block); material == Material::Barricade) {
+            // In the middle of its block: met later, or not at all.
+            int const across = finish_at(block) % 2;
+            Solid const solid = solid_of(block, glm::ivec3(1), material, finish_at(block));
+            float in = distance;
+            float out = next[axis];
+            if (direction[across] != 0.0f) {
+                bool const up = direction[across] > 0.0f;
+                in = ((up ? solid.low : solid.high)[across] - origin[across]) / direction[across];
+                out = std::min(out, ((up ? solid.high : solid.low)[across] - origin[across]) / direction[across]);
+            } else if (origin[across] < solid.low[across] || origin[across] > solid.high[across]) {
+                out = -1.0f;
+            }
+            if (std::max(in, distance) <= std::min(out, max_distance)) {
+                if (in > distance) {
+                    normal = glm::vec3(0.0f);
+                    normal[across] = direction[across] > 0.0f ? -1.0f : 1.0f;
+                }
+                in = std::max(in, distance);
+                return Hit{ block, material, in, origin + direction * in, normal };
+            }
+        } else if (material != Material::None) {
+            return Hit{ block, material, distance, origin + direction * distance, normal };
+        }
         distance = next[axis];
         next[axis] += each[axis];
         block[axis] += step[axis];
@@ -113,15 +135,15 @@ std::optional<Building::Hit> Building::trace(glm::vec3 origin, glm::vec3 directi
     return std::nullopt;
 }
 
-Building::Exit Building::through(glm::ivec3 block, glm::vec3 point, glm::vec3 direction)
+Building::Exit Building::through(glm::ivec3 block, glm::vec3 point, glm::vec3 direction) const
 {
-    glm::vec3 const low = block_corner(block);
+    Solid const solid = solid_of(block, glm::ivec3(1), at(block), finish_at(block));
     float least = std::numeric_limits<float>::infinity();
     glm::vec3 normal{ 0.0f };
     for (int i = 0; i < 3; ++i) {
         if (direction[i] == 0.0f)
             continue;
-        float const away = (low[i] + (direction[i] > 0.0f ? kBlock : 0.0f) - point[i]) / direction[i];
+        float const away = ((direction[i] > 0.0f ? solid.high : solid.low)[i] - point[i]) / direction[i];
         if (away < least) {
             least = away;
             normal = glm::vec3(0.0f);
@@ -179,6 +201,16 @@ std::vector<Building::Block> Building::breach(glm::ivec3 block, glm::vec3 normal
         return out;
     }
     int const floor = block.z / kStorey * kStorey;
+    if (at(block) == Material::Barricade) {
+        // All of it.
+        glm::ivec3 const first = block - along * ((along.x != 0 ? block.x : block.y) % kCell - kDoorFrom);
+        for (int i = 0; i <= kDoorTo - kDoorFrom; ++i)
+            for (int z = 0; z < kDoorHeight; ++z)
+                if (glm::ivec3 const there{ glm::ivec2(first + along * i), floor + z }; at(there) == Material::Barricade)
+                    if (auto const taken = shoot_out(there))
+                        out.push_back(*taken);
+        return out;
+    }
     bool const window = block.z - floor >= kHatchHeight;
     for (int i = -2; i <= 2; ++i)
         for (int z = window ? kWindowFrom : 0; z < (window ? kDoorHeight : kHatchHeight); ++z)
@@ -194,6 +226,15 @@ std::vector<Building::Block> Building::smash(glm::ivec3 block, glm::vec3 normal)
     glm::ivec3 const up = up_wall(normal);
     glm::ivec3 const along = along_wall(normal);
     std::vector<Block> out;
+    if (at(block) == Material::Barricade) {
+        // Two blows, one high and one low, and one walks through.
+        for (int z = -2; z <= 2; ++z)
+            for (int i = -2; i <= 2; ++i)
+                if (glm::ivec3 const there = block + along * i + up * z; at(there) == Material::Barricade)
+                    if (auto const taken = shoot_out(there))
+                        out.push_back(*taken);
+        return out;
+    }
     for (glm::ivec3 const at : { block, block + along, block - along, block + up, block - up })
         if (auto const taken = shoot_out(at))
             out.push_back(*taken);
@@ -475,6 +516,83 @@ std::vector<glm::vec3> Building::path(glm::vec3 from, glm::vec3 to, std::vector<
     return points;
 }
 
+std::vector<Building::Doorway> Building::doors_of(Room const& room, glm::vec3 from) const
+{
+    std::vector<Doorway> found;
+    glm::ivec2 const low = room.low * kCell;
+    glm::ivec2 const high = room.high * kCell;
+    for (Door const& door : _doors) {
+        int const across = door.along_x ? 1 : 0;
+        if (door.storey != room.storey || door.middle[1 - across] <= low[1 - across] || door.middle[1 - across] >= high[1 - across]
+            || (door.middle[across] != low[across] && door.middle[across] != high[across]))
+            continue;
+        glm::vec2 way(0.0f);
+        way[across] = door.middle[across] == low[across] ? 1.0f : -1.0f;
+        found.push_back({ on_floor(door.middle, door.storey), way });
+    }
+    std::ranges::stable_sort(found, {}, [from](Doorway const& one) { return glm::distance(one.at, from); });
+    return found;
+}
+
+bool Building::sees(glm::vec3 feet, glm::vec3 other) const
+{
+    glm::vec3 const eye = feet + glm::vec3(0.0f, 0.0f, 160.0f);
+    glm::vec3 const way = other + glm::vec3(0.0f, 0.0f, 120.0f) - eye;
+    return !trace(eye, way, glm::length(way));
+}
+
+std::optional<glm::vec3> Building::angle_on(Doorway const& watched, glm::ivec2 low, glm::ivec2 high, int storey, std::vector<glm::vec3> const& taken) const
+{
+    constexpr int kStep = 3;
+    constexpr float kNearest = 200.0f;
+    constexpr float kFar = 800.0f;
+    constexpr float kFarthest = 1300.0f;
+    constexpr float kApart = 300.0f;
+    constexpr float kFromDoors = 130.0f;
+    bool const door = watched.way != glm::vec2(0.0f);
+    // On this side of the door, which may be closed.
+    glm::vec3 const seen = watched.at + glm::vec3(watched.way * 35.0f, 0.0f);
+    std::optional<glm::vec3> best;
+    float most = 0.0f;
+    for (int y = low.y + 2; y < high.y; y += kStep)
+        for (int x = low.x + 2; x < high.x; x += kStep) {
+            glm::vec3 const feet = on_floor({ x, y }, storey);
+            glm::vec2 const away(feet - watched.at);
+            float const distance = glm::length(away);
+            if (distance < kNearest || distance > kFarthest || part_at({ x, y }) != Part::None || !walkable({ x, y, storey }))
+                continue;
+            float const depth = glm::dot(away, watched.way);
+            // How far from the middle of the door: a sine.
+            float const aside = door ? std::sqrt(std::max(distance * distance - depth * depth, 0.0f)) / distance : 0.0f;
+            if (door && (depth < 80.0f || aside < 0.3f))
+                continue;
+            glm::ivec3 const floor{ x, y, storey * kStorey };
+            glm::vec3 const ahead(-away / distance, 0.0f);
+            auto const stands = [&](float blocks, int height) {
+                return at(floor + glm::ivec3(glm::round(ahead * blocks)) + glm::ivec3{ 0, 0, height }) != Material::None;
+            };
+            float score = std::min(distance, kFar) / kFar + std::min(aside, 0.7f);
+            score += stands(2.0f, 2) || stands(3.0f, 2) ? 0.6f : 0.0f;
+            score += stands(-2.0f, 6) || stands(-3.0f, 6) ? 0.3f : 0.0f;
+            if (score <= most
+                || std::ranges::any_of(taken, [&](glm::vec3 other) { return glm::distance(other, feet) < kApart; })
+                || std::ranges::any_of(_doors, [&](Door const& one) { return one.storey == storey && glm::distance(on_floor(one.middle, storey), feet) < kFromDoors; })
+                || !sees(feet, seen))
+                continue;
+            most = score;
+            best = feet;
+        }
+    return best;
+}
+
+std::optional<Building::Post> Building::post_in(Room const& room, glm::vec3 from, std::vector<glm::vec3> const& taken) const
+{
+    for (Doorway const& door : doors_of(room, from))
+        if (auto const feet = angle_on(door, room.low * kCell, room.high * kCell, room.storey, taken))
+            return Post{ *feet, door.at };
+    return std::nullopt;
+}
+
 std::vector<Building::Block> Building::take_loose()
 {
     // Only what touched a block that went can be: from there, as far as it
@@ -621,7 +739,7 @@ std::vector<Detail> Building::details(int chunk) const
         // What covers a floor goes from a beam with the boards beside it.
         bool const covering = detail.look >= Look::WoodFloor && detail.look <= Look::Ceiling;
         auto const holds = [&](glm::ivec3 block) {
-            return at(block) != Material::None && !(covering && at(block) == Material::Beam
+            return at(block) != Material::None && (at(block) != Material::Barricade || detail.look == Look::Batten) && !(covering && at(block) == Material::Beam
                 && (at(block + glm::ivec3{ 1, 0, 0 }) == Material::None || at(block - glm::ivec3{ 1, 0, 0 }) == Material::None
                     || at(block + glm::ivec3{ 0, 1, 0 }) == Material::None || at(block - glm::ivec3{ 0, 1, 0 }) == Material::None));
         };
