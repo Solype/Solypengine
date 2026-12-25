@@ -20,7 +20,7 @@ Usage: $0 [debug|release|editor|package|test] [target...]
   test     builds and runs the headless tests, in build-tests/
 
 The first three give ./solypengine, to run from the repo root. The package
-runs from anywhere. With targets (bullethell, engine...), they build only
+runs from anywhere. With targets (bullethell...), they build only
 those with the engine and the renderer: no other game, nor the tests.
 Environment: JOBS, files compiled at once (default: what the free RAM allows,
 from 2 to 8).

@@ -89,6 +89,9 @@ Testing/
 # packs, unreferenced images), kept locally just in case
 /unused/
 
+# A game with a repository of its own, cloned here (see README, Adding a game)
+/tactical/
+
 # Claude Code settings and local state, never committed
 /.claude/
 

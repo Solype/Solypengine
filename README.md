@@ -161,6 +161,8 @@ skipped with a message.
     `ctest --test-dir build-package -R package`, check that nothing is
     missing.
 
+- `./build.sh debug bullethell` builds one game only, with the engine and the
+  renderer: no other game, nor the tests.
 - `build.sh` compiles as many files at once as the free RAM allows (2 to 8),
   `build.bat` 4; `JOBS=8 ./build.sh` for another number.
   Never `cmake --build <dir> -j` without one: make then starts every file
@@ -242,7 +244,6 @@ The suites run with no window and no plugin loading:
   2000 seeds: everything can be reached, the walls have no hole, and one
   seed's checksum is fixed, so that a compiler giving another dungeon is
   noticed.
-
 
 ### Profiling systems (Debug only)
 
@@ -779,7 +780,8 @@ links `game_headers` and outputs to `${CMAKE_SOURCE_DIR}/games`. Implement
 `GameInterface::on_init`, export
 `extern "C" std::unique_ptr<GameInterface> starter()`, and copy your
 assets to `./games` at build time. The engine then prompts for a choice
-when more than one game is present. To use a plugin's components (physics
+when more than one game is present. A game in a repository of its own is
+cloned here: `tactical/`, git-ignored, is built when it is there. To use a plugin's components (physics
 especially), link against it: see "Games" under "Plugins" below.
 
 ### Plugins (`plugins/`)

@@ -205,8 +205,10 @@ endfunction()
 # against plugins.
 add_subdirectory(plugins)
 add_subdirectory(bullethell)
-# A package holds one game, bullethell.
-if(NOT SOLYPENGINE_PACKAGE)
+# A game with a repository of its own, cloned here or not. A package holds
+# one game, bullethell.
+if(NOT SOLYPENGINE_PACKAGE AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tactical/CMakeLists.txt)
+    add_subdirectory(tactical)
 endif()
 add_subdirectory(engine)
 if(SOLYPENGINE_GRAPHICS)
