@@ -420,9 +420,12 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         };
         auto quad = push_quad;
 
-        // Visible from both sides (a Fixed panel seen from behind).
+        // Visible from both sides (a Fixed panel seen from behind). Hidden by the
+        // world but not by each other: the clear corners of one would cut a hole
+        // in those behind.
         rlDrawRenderBatchActive();
         rlDisableBackfaceCulling();
+        rlDisableDepthMask();
         for (Item const& item : items) {
             auto &global = sys_con.get<ecs::GlobalTransform>(item.entity);
             Vec3 const scale = global->get_scale();
@@ -515,6 +518,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             rlSetTexture(0);
         }
         rlDrawRenderBatchActive();
+        rlEnableDepthMask();
         rlEnableBackfaceCulling();
     };
 
