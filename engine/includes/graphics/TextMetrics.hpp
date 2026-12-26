@@ -2,6 +2,7 @@
 
 #include "components/components2d.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
 
@@ -28,6 +29,9 @@ inline glm::vec2 estimate_text(components2d::Text const& text)
 // replaces `measure` with its own fonts' before the first frame.
 struct TextMetrics {
     std::function<glm::vec2(components2d::Text const& text)> measure = estimate_text;
+    // Another one each time the same text may take another room (a font just
+    // loaded): what was measured before is to be measured again.
+    std::uint64_t version = 0;
 };
 
 }

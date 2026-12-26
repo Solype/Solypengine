@@ -17,12 +17,14 @@ struct Drawn2D {
     ecs::entity entity;
 };
 
-// Adds every entity with a `Component`, in creation order. `sys`: the
+// Adds every entity with a `Component` but the hidden ones, in creation order. `sys`: the
 // render system's accessor.
 template<typename Component, typename Accessor>
 void collect_2d(Accessor& sys, Drawn2D::Kind kind, std::vector<Drawn2D>& drawn)
 {
     for (auto [entity, component] : sys.template query<Component>()) {
+        if (auto& shown = sys.template get<components2d::Visibility>(entity); shown && !shown->visible)
+            continue;
         auto& layer = sys.template get<components2d::Layer>(entity);
         drawn.push_back({ layer ? layer->order : 0, kind, entity });
     }

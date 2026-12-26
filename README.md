@@ -68,7 +68,7 @@ rigid-body physics.
 - **2D physics** (legacy, for 2D games): `Collider2D`, `SpatialGrid`
   broadphase, `Velocity`, gravity.
 - **Input / audio / assets**: key and mouse `ButtonInput` resources, input
-  events, a locked cursor for mouse-look, sounds and music, and an
+  events (gamepads and the wheel too), a locked cursor for mouse-look, sounds and music, and an
   `AssetStore` that games can register into at any time.
 - **Networking** (`plugins/network`, first stage): UDP transport on
   standalone Asio, acks, an unreliable and a reliable ordered channel,
@@ -240,7 +240,7 @@ The suites run with no window and no plugin loading:
 - `plugins/scenes/tests` covers going from one scene to another: what is
   kept, what is deleted, errors, saving.
 - `plugins/ui/tests` covers the screens: where boxes go, the mouse, the
-  keyboard, typing, the values shown.
+  keyboard, a gamepad, typing, the values shown, scrolling, bigger windows.
 - `bullethell/tests/dungeon_tests.cpp` covers the dungeon generator on
   2000 seeds: everything can be reached, the walls have no hole, and one
   seed's checksum is fixed, so that a compiler giving another dungeon is
@@ -409,6 +409,8 @@ Input for the simulation:
   `PlayerInputSystem` (Input category, after the renderer's) does the rest
   once per frame. Without bindings, something else fills `PlayerInput` —
   the network on a server, or a bot.
+- `WindowInfo::fullscreen`: without borders, over the whole screen, whenever
+  the game changes it.
 - `WindowInfo::width` and `height` follow the window, which the player can
   resize (`resizable`, on by default).
 - When `WindowInfo::cursor_mode` changes, the renderer drops mouse motion
@@ -558,6 +560,7 @@ reg.emplace_component<audio::AudioListener>(player);
 - `Playback::occlusion` (0 to 1) muffles a sound behind a wall, quieter and
   duller: the game sets it, from a raycast for example. Far away, a sound
   is duller too.
+- `SoundQueue::master_volume`: all of it, for a game's options.
 - Stereo only: ahead and behind sound the same. Use mono files.
 - At most 96 sounds at once, the faintest gives way; a loop out of reach
   costs nothing. When many add up, all is turned down for an instant rather
@@ -637,10 +640,18 @@ added over a level with `scenes->add("ui_pause")`.
 |---|---|
 | `ui::Box` | A place: anchored in its parent's box or the window, sized in pixels, in % or as its content |
 | `ui::Stack` | Lines its children up, in a column or a row |
-| `ui::Button` | Clicked or chosen with the keyboard, sends its `action` |
-| `ui::Label` | Its `Text`, with values in it: `"Kills : {kills}"`, `{time:1}` for one decimal |
-| `ui::Bar` | As wide as a value says, from 0 to 1 |
+| `ui::Button` | Clicked or chosen with the keyboard or a gamepad, sends its `action` |
+| `ui::Highlight` | The colors of a button, or of anything in it, when it is selected, held down, disabled; fades from one to another |
+| `ui::Label` | Its `Text`, with values in it: `"Kills : {kills}"`, `{time:1}` for one decimal; on several lines with `wrap` |
+| `ui::Bar` | As wide as a value says, from `min` to `max` |
 | `ui::Field` | A line typed by the player, into a value |
+| `ui::Toggle` | On a button: a value, on or off |
+| `ui::Slider`, `ui::Track` | On a button: a value between two others, with Left and Right or the mouse; the box in it where the mouse takes it |
+| `ui::Choice` | On a button: Left and Right send two actions, the previous one and the next |
+| `ui::When` | Its box only shows while a value is there, or is this: a screen, a tab |
+| `ui::Scroll`, `ui::ScrollBar` | Shows a part of what is in it: the wheel, Page Up and Down, what is selected; or by itself, for credits |
+| `ui::Appear` | Slides and fades in each time its box shows |
+| `ui::Back` | What Escape sends, or East of a gamepad |
 
 What the game does, whatever the screens look like:
 
@@ -651,12 +662,22 @@ for (auto const& click : clicks->take())   // ui::Clicks
         scenes->open("arena");
 ```
 
-- What is drawn is the usual `Rect`, `Text` or `Circle` on the same entity:
-  one thing per box. A button with a title is two entities, the text in the
+- What is drawn is the usual `Rect`, `Text`, `Circle` or `Sprite` on the same
+  entity: one thing per box. `components2d::RectStyle` beside a `Rect` gives it
+  round corners, a border, a gradient, a shadow. A button with a title is two entities, the text in the
   rectangle. Their `Transform`, `Visibility`, `Layer` and size are the
   plugin's to write, every frame, so a resized window is followed.
 - Only the screen in front (the outermost box's `layer`) gets the mouse and
-  the keyboard: arrows, W / S by position (Z / S on AZERTY), Enter.
+  the keyboard: arrows (to the nearest that way, around at the end), Tab,
+  W / S by position (Z / S on AZERTY), Enter, Escape. A gamepad does the same:
+  its directions, South, East, the shoulders for Page Up and Down. Coming back
+  to a screen, what was selected there still is.
+- `ui::Scale` (a resource) says what size of window the screens are made for:
+  in a bigger one, all of it is bigger, texts drawn sharp at that size. Not
+  set, a pixel is a pixel. What a game places at a point of the window
+  (`Box::offset`) is then divided by `Scale::value`.
+- What is hidden costs next to nothing, and a text is only measured when it
+  changes.
 - The size of a text comes from `renderer::TextMetrics`, which each renderer
   fills in.
 

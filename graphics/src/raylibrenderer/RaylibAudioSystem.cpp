@@ -1,5 +1,6 @@
 #include "graphics/raylibrenderer/RaylibAudioSystem.hpp"
 #include "ecs/Command.hpp"
+#include <algorithm>
 
 namespace renderer {
 
@@ -11,8 +12,13 @@ RaylibAudioSystem::RaylibAudioSystem(RaylibRenderer const& renderer)
 void RaylibAudioSystem::execute(float, Accessor sys_con, ecs::Command&)
 {
     std::vector<audio::SoundQueue::Request> requests;
-    if (auto queue = sys_con.resource<audio::SoundQueue>(); queue.is_valid())
+    if (auto queue = sys_con.resource<audio::SoundQueue>(); queue.is_valid()) {
         requests = queue->take();
+        if (float const volume = std::clamp(queue->master_volume, 0.0f, 1.0f); volume != _master_volume) {
+            _master_volume = volume;
+            SetMasterVolume(volume);
+        }
+    }
     CameraView camera;
     if (auto view = sys_con.resource<CameraView>(); view.is_valid())
         camera = *view.operator->().operator->();

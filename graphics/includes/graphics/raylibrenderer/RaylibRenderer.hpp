@@ -14,6 +14,7 @@
 #include <raylib.h>
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 #include <memory>
 #include <vector>
 
@@ -43,6 +44,9 @@ public:
     // A RenderTargetAsset's render texture, nullptr for anything else.
     RenderTexture2D const* get_target(AssetId id) const;
     const Font* get_font(AssetId id) const;
+    // The same as get_texture, to be drawn at another size than its own: smooth
+    // from then on, wherever it is drawn.
+    const Texture2D* get_smooth_texture(AssetId id) const;
     RaylibSpeaker& speaker() const { return _speaker; }
     const Music* get_music(AssetId id) const;
 
@@ -54,6 +58,7 @@ public:
     // What components2d::Text takes on the screen, unscaled.
     glm::vec2 measure_text(components2d::Text const& text) const;
     void set_cursor_mode(WindowInfo::CursorMode mode) const;
+    void set_fullscreen(bool fullscreen) const;
     void set_close_on_escape(bool enabled) const;
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     // A tool's interface, over the finished frame (see UiOverlay). Between
@@ -263,6 +268,7 @@ private:
     std::unordered_map<AssetId, Texture2D> _textures;
     std::unordered_map<AssetId, RenderTexture2D> _targets;
     std::unordered_map<AssetId, Font> _fonts;
+    mutable std::unordered_set<AssetId> _smoothed;
     mutable RaylibSpeaker _speaker;
     std::unordered_map<AssetId, Music> _musics;
 };

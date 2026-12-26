@@ -11,6 +11,8 @@ struct Sprite {
     renderer::AssetId texture{0};
     glm::vec2 origin{0.0f, 0.0f};
     renderer::Color tint = renderer::Color::White;
+    // Drawn as big as that, smoothed. 0, 0: as many pixels as its picture.
+    glm::vec2 size{0.0f, 0.0f};
 };
 
 // The sub-rectangle of a Sprite's texture to actually draw, in source
@@ -44,6 +46,24 @@ struct Rect {
     renderer::Color color = renderer::Color::White;
 };
 
+// How its Rect looks, all lengths in pixels. Without one: sharp corners and
+// a single color.
+struct RectStyle {
+    enum class Gradient { None, Down, Across };
+    // Of its corners. Half of the size, or more: a pill, a disc.
+    float radius = 0.0f;
+    // From the Rect's color, at the top or on the left, to this one.
+    Gradient gradient = Gradient::None;
+    renderer::Color end_color = renderer::Color::Black;
+    // Inside its edge.
+    float border = 0.0f;
+    renderer::Color border_color = renderer::Color::White;
+    // Under it, fading out that far around.
+    float shadow = 0.0f;
+    renderer::Color shadow_color = renderer::Color(0.0f, 0.0f, 0.0f, 0.5f);
+    glm::vec2 shadow_offset{0.0f, 4.0f};
+};
+
 struct Circle {
     float radius = 16.f;
     renderer::Color color = renderer::Color::White;
@@ -53,7 +73,8 @@ struct Text {
     // Which point of the text block the entity's position is: its left
     // edge (default), its horizontal center, or its right edge — always
     // its top. Lets a game center a title or right-align a counter
-    // without knowing how wide the backend's font renders it.
+    // without knowing how wide the backend's font renders it. Each line
+    // on its own.
     enum class Align { Left, Center, Right };
 
     std::string content;
@@ -65,6 +86,19 @@ struct Text {
 
 struct Visibility {
     bool visible = true;
+};
+
+// Times the alpha of all its 2D components: to fade in or out what keeps its
+// colors.
+struct Opacity {
+    float value = 1.0f;
+};
+
+// Its 2D components are only drawn within this rectangle, in pixels from the
+// top left of the screen (or of its CanvasTarget).
+struct Clip {
+    glm::vec2 position{0.0f, 0.0f};
+    glm::vec2 size{0.0f, 0.0f};
 };
 
 // What is drawn over what on the same picture: higher ones over lower ones,

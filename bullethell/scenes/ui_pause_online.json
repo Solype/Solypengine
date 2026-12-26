@@ -20,7 +20,8 @@
           "offset": [0.0, 0.0],
           "padding": [0.0, 0.0],
           "visible": true,
-          "order": 0
+          "order": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "color": [0.0, 0.0, 0.0, 0.65],
@@ -48,7 +49,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "PAUSE",
@@ -79,7 +81,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Temps : {time:1} s    Kills : {kills}",
@@ -89,7 +92,8 @@
           "font": null
         },
         "ui::Label": {
-          "text": "Temps : {time:1} s    Kills : {kills}"
+          "text": "Temps : {time:1} s    Kills : {kills}",
+          "wrap": false
         }
       }
     },
@@ -113,7 +117,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "ui::Stack": {
           "direction": "Column",
@@ -142,7 +147,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "size": [32.0, 32.0],
@@ -152,7 +158,8 @@
           "action": "resume",
           "color": [0.1, 0.12, 0.18, 0.85],
           "selected_color": [0.85, 0.6, 0.1, 0.95],
-          "enabled": true
+          "enabled": true,
+          "keyboard": true
         }
       }
     },
@@ -176,7 +183,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Reprendre",
@@ -207,7 +215,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "size": [32.0, 32.0],
@@ -217,7 +226,8 @@
           "action": "leave",
           "color": [0.1, 0.12, 0.18, 0.85],
           "selected_color": [0.85, 0.6, 0.1, 0.95],
-          "enabled": true
+          "enabled": true,
+          "keyboard": true
         }
       }
     },
@@ -241,7 +251,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Quitter la partie",
@@ -272,7 +283,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "size": [32.0, 32.0],
@@ -282,7 +294,8 @@
           "action": "quit",
           "color": [0.1, 0.12, 0.18, 0.85],
           "selected_color": [0.85, 0.6, 0.1, 0.95],
-          "enabled": true
+          "enabled": true,
+          "keyboard": true
         }
       }
     },
@@ -306,7 +319,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Quitter le jeu",
@@ -337,7 +351,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Souris ou Z/S : choisir    Clic ou Entrée : valider    Échap : reprendre",

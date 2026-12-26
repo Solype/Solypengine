@@ -21,6 +21,8 @@ public:
 private:
     RaylibRenderer const& _renderer;
     audio::Mixer _mixer;
+    // Last SoundQueue::master_volume given to the sound card.
+    float _master_volume = 1.0f;
 };
 
 }

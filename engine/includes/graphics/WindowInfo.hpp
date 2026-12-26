@@ -50,6 +50,9 @@ struct WindowInfo {
     // window creation.
     bool resizable = true;
 
+    // Over the whole monitor, without borders, whenever it is set.
+    bool fullscreen = false;
+
     // What each frame is cleared to before anything is drawn — the sky,
     // in a 3D scene.
     Color clear_color = Color::Black;

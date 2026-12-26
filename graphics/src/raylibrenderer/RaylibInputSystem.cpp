@@ -3,6 +3,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <raylib.h>
+#include <array>
 #include <utility>
 
 namespace renderer {
@@ -139,6 +140,14 @@ void on_key(GLFWwindow *window, int key, int scancode, int action, int mods)
     if (g_raylib_keys)
         g_raylib_keys(window, key, scancode, action, mods);
 }
+
+// In the order of input::GamepadButton.
+constexpr std::array kGamepadButtons{
+    GAMEPAD_BUTTON_RIGHT_FACE_DOWN, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, GAMEPAD_BUTTON_RIGHT_FACE_LEFT, GAMEPAD_BUTTON_RIGHT_FACE_UP,
+    GAMEPAD_BUTTON_LEFT_FACE_UP, GAMEPAD_BUTTON_LEFT_FACE_DOWN, GAMEPAD_BUTTON_LEFT_FACE_LEFT, GAMEPAD_BUTTON_LEFT_FACE_RIGHT,
+    GAMEPAD_BUTTON_LEFT_TRIGGER_1, GAMEPAD_BUTTON_RIGHT_TRIGGER_1, GAMEPAD_BUTTON_LEFT_TRIGGER_2, GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
+    GAMEPAD_BUTTON_MIDDLE_LEFT, GAMEPAD_BUTTON_MIDDLE_RIGHT, GAMEPAD_BUTTON_MIDDLE, GAMEPAD_BUTTON_LEFT_THUMB, GAMEPAD_BUTTON_RIGHT_THUMB,
+};
 
 input::MouseButton map_mouse_button(int raylib_button)
 {
@@ -317,6 +326,22 @@ void RaylibInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             send_button(button, false);
         }
     }
+
+    if (auto wheel = sys_con.event<input::MouseWheelEvent>(); wheel.is_valid() && !mouse_captured)
+        if (Vector2 const turned = GetMouseWheelMoveV(); turned.x != 0.0f || turned.y != 0.0f)
+            wheel->send({ turned.x, turned.y });
+
+    if (auto gamepad = sys_con.event<input::GamepadButtonEvent>(); gamepad.is_valid() && !keyboard_captured)
+        for (int pad = 0; pad < 4; ++pad) {
+            if (!IsGamepadAvailable(pad))
+                continue;
+            for (std::size_t i = 0; i < kGamepadButtons.size(); ++i) {
+                if (IsGamepadButtonPressed(pad, kGamepadButtons[i]))
+                    gamepad->send({ static_cast<input::GamepadButton>(i), true });
+                else if (IsGamepadButtonReleased(pad, kGamepadButtons[i]))
+                    gamepad->send({ static_cast<input::GamepadButton>(i), false });
+            }
+        }
 
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     if (overlay.is_valid()) {

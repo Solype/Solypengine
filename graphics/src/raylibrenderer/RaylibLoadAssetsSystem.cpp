@@ -1,6 +1,8 @@
 #include "graphics/raylibrenderer/RaylibLoadAssetsSystem.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "ecs/Command.hpp"
+#include <algorithm>
+#include <variant>
 
 namespace renderer {
 
@@ -20,6 +22,9 @@ void RaylibLoadAssetsSystem::execute(float, Accessor sys_con, ecs::Command&)
         return;
 
     _renderer.load_assets(pending);
+    if (auto metrics = sys_con.resource<TextMetrics>(); metrics.is_valid()
+        && std::ranges::any_of(pending, [](auto const& asset) { return std::holds_alternative<assets::FontAsset>(asset.second); }))
+        ++metrics->version;
 }
 
 }

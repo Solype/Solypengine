@@ -20,7 +20,8 @@
           "offset": [0.0, 0.0],
           "padding": [0.0, 0.0],
           "visible": true,
-          "order": 0
+          "order": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "color": [0.0, 0.0, 0.0, 0.65],
@@ -48,7 +49,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "REJOINDRE",
@@ -79,7 +81,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Adresse du serveur",
@@ -110,7 +113,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "color": [0.1, 0.12, 0.18, 0.9],
@@ -138,7 +142,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "",
@@ -175,7 +180,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "ui::Stack": {
           "direction": "Column",
@@ -204,7 +210,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "size": [32.0, 32.0],
@@ -214,7 +221,8 @@
           "action": "connect",
           "color": [0.1, 0.12, 0.18, 0.85],
           "selected_color": [0.85, 0.6, 0.1, 0.95],
-          "enabled": true
+          "enabled": true,
+          "keyboard": true
         }
       }
     },
@@ -238,7 +246,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Se connecter",
@@ -269,7 +278,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "size": [32.0, 32.0],
@@ -279,7 +289,8 @@
           "action": "back",
           "color": [0.1, 0.12, 0.18, 0.85],
           "selected_color": [0.85, 0.6, 0.1, 0.95],
-          "enabled": true
+          "enabled": true,
+          "keyboard": true
         }
       }
     },
@@ -303,7 +314,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Retour",
@@ -334,7 +346,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Tapez l'adresse (ex. 192.168.1.20 ou 192.168.1.20:27015)    Entrée : valider    Échap : retour",

@@ -2,6 +2,7 @@
 
 #include "ecs/BaseSystem.hpp"
 #include "graphics/AssetStore.hpp"
+#include "graphics/TextMetrics.hpp"
 
 namespace renderer {
 
@@ -16,7 +17,7 @@ class RaylibRenderer;
 // since Game runs before Graphics). No-op when nothing is pending.
 class RaylibLoadAssetsSystem : public ecs::BaseSystem<
     ecs::Components<>,
-    ecs::Resources<assets::AssetStore>
+    ecs::Resources<assets::AssetStore, TextMetrics>
 > {
 public:
     explicit RaylibLoadAssetsSystem(RaylibRenderer& renderer);

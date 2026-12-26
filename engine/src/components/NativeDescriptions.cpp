@@ -79,7 +79,8 @@ void describe_2d(ecs::registry& reg)
     reg.describe_component<Sprite>()
         .field("texture", &Sprite::texture)
         .field("origin", &Sprite::origin)
-        .field("tint", &Sprite::tint);
+        .field("tint", &Sprite::tint)
+        .field("size", &Sprite::size).range(0.0f, kHuge).step(1.0f);
 
     reg.describe_component<SpriteFrame>()
         .field("offset", &SpriteFrame::offset)
@@ -97,6 +98,16 @@ void describe_2d(ecs::registry& reg)
         .field("size", &Rect::size)
         .field("color", &Rect::color);
 
+    reg.describe_component<RectStyle>()
+        .field("radius", &RectStyle::radius).range(0.0f, kHuge).step(0.5f)
+        .enumeration("gradient", &RectStyle::gradient, { "None", "Down", "Across" })
+        .field("end_color", &RectStyle::end_color)
+        .field("border", &RectStyle::border).range(0.0f, kHuge).step(0.1f)
+        .field("border_color", &RectStyle::border_color)
+        .field("shadow", &RectStyle::shadow).range(0.0f, kHuge).step(0.5f)
+        .field("shadow_color", &RectStyle::shadow_color)
+        .field("shadow_offset", &RectStyle::shadow_offset).step(0.5f);
+
     reg.describe_component<Circle>()
         .field("radius", &Circle::radius).range(0.0f, kHuge)
         .field("color", &Circle::color);
@@ -110,6 +121,13 @@ void describe_2d(ecs::registry& reg)
 
     reg.describe_component<Visibility>()
         .field("visible", &Visibility::visible);
+
+    reg.describe_component<Opacity>()
+        .field("value", &Opacity::value).range(0.0f, 1.0f).step(0.01f);
+
+    reg.describe_component<Clip>()
+        .field("position", &Clip::position)
+        .field("size", &Clip::size).range(0.0f, kHuge);
 
     reg.describe_component<Layer>()
         .field("order", &Layer::order);

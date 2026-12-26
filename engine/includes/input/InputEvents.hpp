@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/GamepadButton.hpp"
 #include "input/KeyCode.hpp"
 #include "input/MouseButton.hpp"
 
@@ -31,6 +32,19 @@ struct CursorMovedEvent {
 // ButtonInput<MouseButton> instead.
 struct MouseButtonEvent {
     MouseButton button;
+    bool pressed;
+};
+
+// How far the wheel turned since last frame, in notches: y up (away from the
+// player), x to the right on those that have it. Some send parts of one.
+struct MouseWheelEvent {
+    float x;
+    float y;
+};
+
+// Same idea as KeyEvent, for any gamepad plugged in.
+struct GamepadButtonEvent {
+    GamepadButton button;
     bool pressed;
 };
 

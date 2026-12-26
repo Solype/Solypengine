@@ -297,7 +297,9 @@ constexpr const char *kShaderDir = SOLYPENGINE_SHADER_DIR;
 // ~0.4 units per texel: crisp enough for characters, cheap enough to
 // render every frame.
 // An outline font (.ttf, .otf) with the accents of western languages, large
-// enough to be shown smaller; LoadFont has neither.
+// enough for the titles of a big screen; LoadFont has neither. Smaller, it is
+// drawn from pictures made each half as big as the one before, from the one
+// just above twice the size: the nearest alone would be blurred.
 Font load_font(std::string const& path)
 {
     if (!IsFileExtension(path.c_str(), ".ttf;.otf"))
@@ -305,11 +307,27 @@ Font load_font(std::string const& path)
     std::vector<int> characters;
     for (int c = 32; c < 384; ++c)
         characters.push_back(c);
-    for (int const c : { 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC })
+    for (int const c : { 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2039, 0x203A, 0x20AC })
         characters.push_back(c);
-    Font font = LoadFontEx(path.c_str(), 64, characters.data(), static_cast<int>(characters.size()));
+    constexpr int kSize = 128;
+    constexpr int kRoom = 12; // around each letter, or the small pictures mix them
+    Font font{};
+    font.baseSize = kSize;
+    font.glyphCount = static_cast<int>(characters.size());
+    font.glyphPadding = kRoom;
+    int size = 0;
+    unsigned char *const file = LoadFileData(path.c_str(), &size);
+    if (file)
+        font.glyphs = LoadFontData(file, size, kSize, characters.data(), font.glyphCount, FONT_DEFAULT);
+    UnloadFileData(file);
+    if (!font.glyphs)
+        return LoadFont(path.c_str());
+    Image const atlas = GenImageFontAtlas(font.glyphs, &font.recs, font.glyphCount, kSize, kRoom, 0);
+    font.texture = LoadTextureFromImage(atlas);
+    UnloadImage(atlas);
     GenTextureMipmaps(&font.texture);
     SetTextureFilter(font.texture, TEXTURE_FILTER_TRILINEAR);
+    rlTextureParameters(font.texture.id, RL_TEXTURE_MIPMAP_BIAS_RATIO, -100);
     return font;
 }
 
@@ -749,6 +767,20 @@ const Texture2D* RaylibRenderer::get_texture(AssetId id) const
     return nullptr;
 }
 
+const Texture2D* RaylibRenderer::get_smooth_texture(AssetId id) const
+{
+    auto const it = _textures.find(id);
+    if (it == _textures.end())
+        return get_texture(id);
+    if (_smoothed.insert(id).second && it->second.id != 0) {
+        Texture2D& texture = const_cast<Texture2D&>(it->second); // its count of mipmaps
+        GenTextureMipmaps(&texture);
+        SetTextureFilter(texture, TEXTURE_FILTER_TRILINEAR);
+        SetTextureWrap(texture, TEXTURE_WRAP_CLAMP);
+    }
+    return &it->second;
+}
+
 RenderTexture2D const* RaylibRenderer::get_target(AssetId id) const
 {
     auto it = _targets.find(id);
@@ -798,6 +830,7 @@ void RaylibRenderer::unload_all()
     }
 
     _textures.clear();
+    _smoothed.clear();
     _fonts.clear();
     _musics.clear();
     _models.clear();
@@ -1031,6 +1064,16 @@ void RaylibRenderer::set_cursor_mode(WindowInfo::CursorMode mode) const
         case WindowInfo::CursorMode::Hidden:  HideCursor(); break;
         case WindowInfo::CursorMode::Locked:  DisableCursor(); break;
     }
+}
+
+void RaylibRenderer::set_fullscreen(bool fullscreen) const
+{
+    if (fullscreen == IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
+        return;
+    ToggleBorderlessWindowed();
+    // raylib keeps it over all the others: Alt Tab would show nothing.
+    if (fullscreen)
+        ClearWindowState(FLAG_WINDOW_TOPMOST);
 }
 
 #ifdef SOLYPENGINE_EDITOR_TOOLS

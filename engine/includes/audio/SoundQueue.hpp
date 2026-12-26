@@ -32,6 +32,9 @@ public:
         _requests.push_back({ sound, glm::vec3(0.0f), playback });
     }
 
+    // Of all that is heard, music included: the player's setting, 0 to 1.
+    float master_volume = 1.0f;
+
     // The renderer's audio system, at every frame.
     std::vector<Request> take() { return std::exchange(_requests, {}); }
 

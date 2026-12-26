@@ -2,6 +2,8 @@
 # buttons, texts showing the game's values. The renderer only sees the usual
 # 2D components, this plugin links against none.
 solypengine_add_plugin(ui)
+# At every frame, over every box.
+solypengine_hot(src/Interface.cpp)
 
 # Headless tests: no window, no plugin loading.
 file(GLOB UI_TESTS_ENGINE_SOURCES CONFIGURE_DEPENDS

@@ -20,7 +20,8 @@
           "offset": [0.0, 0.0],
           "padding": [0.0, 0.0],
           "visible": true,
-          "order": 0
+          "order": 0,
+          "opacity": 1.0
         },
         "components2d::Rect": {
           "color": [0.0, 0.0, 0.0, 0.65],
@@ -48,7 +49,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "CONNEXION...",
@@ -79,7 +81,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "au serveur {server}",
@@ -89,7 +92,8 @@
           "font": null
         },
         "ui::Label": {
-          "text": "au serveur {server}"
+          "text": "au serveur {server}",
+          "wrap": false
         }
       }
     },
@@ -113,7 +117,8 @@
           "padding": [0.0, 0.0],
           "visible": true,
           "order": 0,
-          "layer": 0
+          "layer": 0,
+          "opacity": 1.0
         },
         "components2d::Text": {
           "content": "Échap : menu (Quitter la partie pour abandonner)",

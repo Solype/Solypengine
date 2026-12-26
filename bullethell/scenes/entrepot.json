@@ -28,7 +28,8 @@
           "checker_color": [0.28235295, 0.3019608, 0.36078432, 1.0],
           "tile_size": 40.0,
           "infinite": true,
-          "specular": 0.0
+          "specular": 0.0,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Plane",
@@ -85,7 +86,8 @@
         "components3d::Cuboid": {
           "size": [110.0, 44.0, 44.0],
           "color": [0.65, 0.22, 0.18, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -112,7 +114,8 @@
         "components3d::Cuboid": {
           "size": [110.0, 44.0, 44.0],
           "color": [0.18, 0.34, 0.6, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -139,7 +142,8 @@
         "components3d::Cuboid": {
           "size": [110.0, 44.0, 44.0],
           "color": [0.2, 0.46, 0.3, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -166,7 +170,8 @@
         "components3d::Cuboid": {
           "size": [44.0, 44.0, 110.0],
           "color": [0.5, 0.52, 0.55, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -193,7 +198,8 @@
         "components3d::Cuboid": {
           "size": [44.0, 44.0, 110.0],
           "color": [0.18, 0.34, 0.6, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -220,7 +226,8 @@
         "components3d::Cuboid": {
           "size": [44.0, 44.0, 110.0],
           "color": [0.65, 0.22, 0.18, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -247,7 +254,8 @@
         "components3d::Cuboid": {
           "size": [44.0, 44.0, 110.0],
           "color": [0.2, 0.46, 0.3, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -274,7 +282,8 @@
         "components3d::Cuboid": {
           "size": [44.0, 44.0, 110.0],
           "color": [0.5, 0.52, 0.55, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -301,7 +310,8 @@
         "components3d::Cuboid": {
           "size": [110.0, 44.0, 44.0],
           "color": [0.2, 0.46, 0.3, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -328,7 +338,8 @@
         "components3d::Cuboid": {
           "size": [110.0, 44.0, 44.0],
           "color": [0.5, 0.52, 0.55, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -355,7 +366,8 @@
         "components3d::Cuboid": {
           "size": [110.0, 44.0, 44.0],
           "color": [0.65, 0.22, 0.18, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -382,7 +394,8 @@
         "components3d::Cuboid": {
           "size": [110.0, 44.0, 44.0],
           "color": [0.18, 0.34, 0.6, 1.0],
-          "specular": 0.3
+          "specular": 0.3,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -409,7 +422,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -453,7 +467,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -497,7 +512,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -541,7 +557,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -585,7 +602,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -629,7 +647,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -673,7 +692,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -717,7 +737,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",
@@ -761,7 +782,8 @@
         "components3d::Cuboid": {
           "size": [24.0, 24.0, 24.0],
           "color": [0.5882353, 0.4117647, 0.24313726, 1.0],
-          "specular": 0.2
+          "specular": 0.2,
+          "surface": "Flat"
         },
         "physics::Collider3D": {
           "shape": "Box",

@@ -223,6 +223,9 @@ void Core::register_native_components()
     _reg.register_component<components2d::Visibility>();
     _reg.register_component<components2d::Layer>();
     _reg.register_component<components2d::Circle>();
+    _reg.register_component<components2d::RectStyle>();
+    _reg.register_component<components2d::Opacity>();
+    _reg.register_component<components2d::Clip>();
     _reg.register_component<components2d::Rect>();
     _reg.register_component<components2d::Camera2D>();
     _reg.register_component<components2d::WorldAnchor>();
@@ -285,6 +288,8 @@ void Core::register_native_events()
     _reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
     _reg.register_event<input::MouseButtonEvent>(ecs::EventScope::Frame);
     _reg.register_event<input::TextEvent>(ecs::EventScope::Frame);
+    _reg.register_event<input::MouseWheelEvent>(ecs::EventScope::Frame);
+    _reg.register_event<input::GamepadButtonEvent>(ecs::EventScope::Frame);
 }
 
 void Core::register_native_systems()

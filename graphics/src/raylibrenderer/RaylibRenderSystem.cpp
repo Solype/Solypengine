@@ -2,6 +2,7 @@
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
+#include "graphics/raylibrenderer/Shapes2D.hpp"
 #include "graphics/Frustum.hpp"
 #include "graphics/Picking.hpp"
 #include "graphics/SceneOccluders.hpp"
@@ -36,6 +37,9 @@ inline ::Color to_raylib_color(renderer::Color const& c)
         static_cast<unsigned char>(c.a() * 255.f)
     };
 }
+
+// raylib's own, between two lines of a text (SetTextLineSpacing).
+constexpr float kLineGap = 2.0f;
 
 // XY scale as raylib wants it; z is ignored, this is a 2D renderer.
 inline Vector2 to_raylib_scale2d(ecs::GlobalTransform const& global)
@@ -177,12 +181,22 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         return !vis || vis->visible;
     };
 
+    auto opacity_of = [&sys_con](ecs::entity entity) {
+        auto &opacity = sys_con.get<components2d::Opacity>(entity);
+        return opacity ? std::clamp(opacity->value, 0.0f, 1.0f) : 1.0f;
+    };
+
     auto window_info = sys_con.resource<WindowInfo>();
     ::Color const clear_color = window_info.is_valid() ? to_raylib_color(window_info->clear_color) : ::BLACK;
 
     if (window_info.is_valid() && _applied_cursor_mode != window_info->effective_cursor_mode()) {
         _applied_cursor_mode = window_info->effective_cursor_mode();
         _renderer.set_cursor_mode(*_applied_cursor_mode);
+    }
+
+    if (window_info.is_valid() && _fullscreen != window_info->fullscreen) {
+        _fullscreen = window_info->fullscreen;
+        _renderer.set_fullscreen(_fullscreen);
     }
 
     // --- 2D camera ---
@@ -1069,10 +1083,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             if (sprite.texture.value() == target_id)
                 return;
 
-            const Texture2D* tex = _renderer.get_texture(sprite.texture);
+            bool const sized = sprite.size.x > 0.0f && sprite.size.y > 0.0f;
+            const Texture2D* tex = sized ? _renderer.get_smooth_texture(sprite.texture) : _renderer.get_texture(sprite.texture);
             if (!tex) return;
 
-            ::Color tint = to_raylib_color(sprite.tint);
+            ::Color tint = Fade(to_raylib_color(sprite.tint), sprite.tint.a() * opacity_of(entity));
 
             // A SpriteFrame (set directly, or driven by SpriteAnimationSystem)
             // picks out a sub-rectangle of the texture instead of the whole
@@ -1085,7 +1100,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             // DrawTextureEx has no origin param (it always pivots on pos), so
             // go through DrawTexturePro to honor sprite.origin as the
             // rotation/position pivot, scaled the same as the sprite itself.
-            Rectangle dest = { at.position.x, at.position.y, source.width * at.scale.x, source.height * at.scale.y };
+            glm::vec2 const size = sized ? sprite.size : glm::vec2(source.width, source.height);
+            Rectangle dest = { at.position.x, at.position.y, size.x * at.scale.x, size.y * at.scale.y };
             Vector2 origin = { sprite.origin.x * at.scale.x, sprite.origin.y * at.scale.y };
 
             DrawTexturePro(*tex, source, dest, origin, at.rotation, tint);
@@ -1099,7 +1115,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Rectangle rec = { at.position.x, at.position.y, rect.size.x * at.scale.x, rect.size.y * at.scale.y };
             Vector2 origin = { rec.width / 2.0f, rec.height / 2.0f };
 
-            DrawRectanglePro(rec, origin, at.rotation, to_raylib_color(rect.color));
+            if (auto &style = sys_con.get<components2d::RectStyle>(entity)) {
+                draw_styled_rect(at.position, { rec.width, rec.height }, at.rotation, rect.color, *style, (at.scale.x + at.scale.y) * 0.5f, opacity_of(entity));
+                return;
+            }
+            DrawRectanglePro(rec, origin, at.rotation, Fade(to_raylib_color(rect.color), rect.color.a() * opacity_of(entity)));
         };
 
         // --- Circles ---
@@ -1108,7 +1128,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             // A circle stays a circle under non-uniform scale only by
             // averaging the two axes — no rotation either, it'd be invisible
             // on a plain fill.
-            DrawCircleV(at.position, circle.radius * (at.scale.x + at.scale.y) * 0.5f, to_raylib_color(circle.color));
+            DrawCircleV(at.position, circle.radius * (at.scale.x + at.scale.y) * 0.5f,
+                Fade(to_raylib_color(circle.color), circle.color.a() * opacity_of(entity)));
         };
 
         // --- Text --- (same placement rules as the Sprites/Rects/Circles
@@ -1120,17 +1141,63 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Font const font = custom_font ? *custom_font : GetFontDefault();
             float const font_size = text.size * at.scale.y;
 
-            // Alignment as DrawTextPro's origin (the point of the text that
-            // lands on pos), so rotation pivots around that same point.
-            Vector2 origin{ 0.0f, 0.0f };
-            if (text.align != components2d::Text::Align::Left) {
-                float const width = MeasureTextEx(font, text.content.c_str(), font_size, RaylibRenderer::kTextSpacing).x;
-                origin.x = text.align == components2d::Text::Align::Center ? width * 0.5f : width;
-            }
+            float const spacing = RaylibRenderer::kTextSpacing * at.scale.y;
+            ::Color const color = Fade(to_raylib_color(text.color), text.color.a() * opacity_of(entity));
 
-            // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation.
-            DrawTextPro(font, text.content.c_str(), at.position, origin, at.rotation, font_size, RaylibRenderer::kTextSpacing,
-                to_raylib_color(text.color));
+            // Line by line, as raylib would, but each aligned on its own.
+            float down = 0.0f;
+            for (std::size_t start = 0;;) {
+                std::size_t const end = text.content.find('\n', start);
+                std::string const line = text.content.substr(start, end == std::string::npos ? end : end - start);
+                // Alignment as DrawTextPro's origin (the point of the text that
+                // lands on pos), so rotation pivots around that same point.
+                Vector2 origin{ 0.0f, -down };
+                if (text.align != components2d::Text::Align::Left) {
+                    float const width = MeasureTextEx(font, line.c_str(), font_size, spacing).x;
+                    origin.x = text.align == components2d::Text::Align::Center ? width * 0.5f : width;
+                }
+                // Letters between two pixels are blurred.
+                if (!world_2d && at.rotation == 0.0f) {
+                    origin.x = at.position.x - std::round(at.position.x - origin.x);
+                    origin.y = at.position.y - std::round(at.position.y - origin.y);
+                }
+                // DrawTextPro (unlike DrawTextEx/DrawText) supports rotation.
+                DrawTextPro(font, line.c_str(), at.position, origin, at.rotation, font_size, spacing, color);
+                if (end == std::string::npos)
+                    break;
+                start = end + 1;
+                down += font_size + kLineGap * at.scale.y;
+            }
+        };
+
+        // One rectangle after another (components2d::Clip), in the pixels of
+        // what is drawn into.
+        std::optional<components2d::Clip> clip;
+        auto const clip_to = [&](std::optional<components2d::Clip> const& wanted) {
+            if (wanted.has_value() == clip.has_value() && (!wanted || (wanted->position == clip->position && wanted->size == clip->size)))
+                return;
+            rlDrawRenderBatchActive();
+            if (clip && !wanted)
+                rlDisableScissorTest();
+            else if (wanted) {
+                glm::vec2 low = wanted->position;
+                glm::vec2 high = low + wanted->size;
+#ifdef SOLYPENGINE_EDITOR_TOOLS
+                if (target_id == 0 && frame_2d) {
+                    float const zoom = frame_2d->z / static_cast<float>(std::max(GetScreenWidth(), 1));
+                    low = glm::vec2(frame_2d->x, frame_2d->y) + low * zoom;
+                    high = glm::vec2(frame_2d->x, frame_2d->y) + high * zoom;
+                }
+#endif
+                int const left = static_cast<int>(std::floor(low.x));
+                int const top = static_cast<int>(std::floor(low.y));
+                int const width = std::max(static_cast<int>(std::ceil(high.x)) - left, 0);
+                int const height = std::max(static_cast<int>(std::ceil(high.y)) - top, 0);
+                rlEnableScissorTest();
+                // OpenGL counts from the bottom; a target is drawn upside down.
+                rlScissor(left, target_id == 0 ? GetRenderHeight() - top - height : top, width, height);
+            }
+            clip = wanted;
         };
 
         for (Drawn2D const& drawn : _drawn_2d) {
@@ -1138,6 +1205,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             std::optional<Placement2D> const at = global ? place(drawn.entity, *global) : std::nullopt;
             if (!at)
                 continue;
+            clip_to(sys_con.get<components2d::Clip>(drawn.entity));
             switch (drawn.kind) {
                 case Drawn2D::Kind::Sprite: draw_sprite(drawn.entity, *at); break;
                 case Drawn2D::Kind::Rect: draw_rect(drawn.entity, *at); break;
@@ -1145,6 +1213,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 case Drawn2D::Kind::Text: draw_text(drawn.entity, *at); break;
             }
         }
+
+        clip_to(std::nullopt);
 
         // After Text too: with a Camera2D, text lives in that same 2D world.
         if (world_2d) {

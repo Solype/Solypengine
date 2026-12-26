@@ -13,7 +13,10 @@
 #include "ui/Components.hpp"
 #include "ui/Descriptions.hpp"
 #include "ui/Interface.hpp"
+#include "ui/Scale.hpp"
 #include "ui/Values.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -63,6 +66,9 @@ struct World {
         reg.register_event<input::CursorMovedEvent>(ecs::EventScope::Frame);
         reg.register_event<input::MouseButtonEvent>(ecs::EventScope::Frame);
         reg.register_event<input::TextEvent>(ecs::EventScope::Frame);
+        reg.register_event<input::MouseWheelEvent>(ecs::EventScope::Frame);
+        reg.register_event<input::GamepadButtonEvent>(ecs::EventScope::Frame);
+        reg.emplace_resource<ui::Scale>();
         reg.systems().add_system(std::make_unique<TransformSystem>());
         reg.systems().build_dependencies(false);
     }
@@ -99,16 +105,18 @@ struct World {
         return box.rect_position == position && box.rect_size == size;
     }
 
-    void frame()
+    // `dt`: of the interface, see Interface::layout.
+    void frame(float dt = -1.0f)
     {
-        interface.input(reg);
+        interface.input(reg, dt);
         reg.run_tick(0.0f);
-        interface.layout(reg, { static_cast<float>(window->width), static_cast<float>(window->height) });
+        interface.layout(reg, { static_cast<float>(window->width), static_cast<float>(window->height) }, dt);
         reg.run_graphics_systems(0.0f); // the events go
     }
     void press(KeyCode key)
     {
         reg.event<input::KeyEvent>()->send({ key, true });
+        reg.event<input::KeyEvent>()->send({ key, false });
         frame();
     }
     void move(glm::vec2 to) { reg.event<input::CursorMovedEvent>()->send({ to.x, to.y }); }
@@ -117,6 +125,19 @@ struct World {
         reg.event<input::MouseButtonEvent>()->send({ input::MouseButton::Left, true });
         frame();
     }
+    void release()
+    {
+        reg.event<input::MouseButtonEvent>()->send({ input::MouseButton::Left, false });
+        frame();
+    }
+    void press(input::GamepadButton button)
+    {
+        reg.event<input::GamepadButtonEvent>()->send({ button, true });
+        reg.event<input::GamepadButtonEvent>()->send({ button, false });
+        frame();
+    }
+    template<typename T>
+    bool has(ecs::entity e) { return reg.get_components<T>().contains(e); }
     void type(std::u32string const& text)
     {
         for (char32_t const c : text)
@@ -280,7 +301,7 @@ void test_choosing()
     w.reg.delete_entity(ok);
     w.reg.delete_entity(front);
     w.press(KeyCode::Enter);
-    CHECK(w.taken().empty() && w.interface.selected() == play, "chose what is gone");
+    CHECK(w.taken().empty() && w.interface.selected() == quit, "chose what is gone, or forgot what was selected behind");
 }
 
 // Numbers are given again: another scene's button isn't the one selected.
@@ -331,6 +352,346 @@ void test_typing()
     CHECK(w.interface.selected() == back && w.values->text("address") == "hostsé1", "%s", w.values->text("address").c_str());
 }
 
+// Laid out for a window of 1000 x 500, drawn in others.
+void test_scale()
+{
+    World w;
+    w.reg.resource<ui::Scale>()->reference = { 1000.0f, 500.0f };
+    ecs::entity const panel = w.box({ .anchor = { 1.0f, 0.5f }, .pivot = { 1.0f, 0.5f }, .offset = { -10.0f, 0.0f }, .width = Size::Pixels, .height = Size::Pixels, .size = { 200.0f, 100.0f } });
+    w.reg.emplace_component<components2d::Rect>(panel);
+    ecs::entity const text = w.text("four", { .anchor = { 0.5f, 0.5f }, .pivot = { 0.5f, 0.5f } }, panel);
+    w.frame();
+    CHECK(w.is_at(panel, { 790, 200 }, { 200, 100 }) && w.is_at(text, { 870, 240 }, { 40, 20 }), "%g %g %g %g", AT(w, panel));
+    w.window->width = 2000;
+    w.window->height = 1000;
+    w.frame();
+    CHECK(w.is_at(panel, { 1580, 400 }, { 400, 200 }), "%g %g %g %g", AT(w, panel));
+    CHECK(w.is_at(text, { 1740, 480 }, { 80, 40 }) && w.drawn_at(text) == glm::vec2(1740, 480), "%g %g %g %g", AT(w, text));
+    // The renderer makes it bigger: its own size stays the scene's.
+    CHECK(w.get<components2d::Rect>(panel).size == glm::vec2(200, 100) && w.get<components2d::Text>(text).size == 20.0f
+        && w.get<ecs::GlobalTransform>(text).get_scale().x == 2.0f && w.reg.resource<ui::Scale>()->value == 2.0f, "its size was changed");
+    // The same once TransformSystem went over it: bigger once, not twice.
+    w.reg.run_tick(0.0f);
+    CHECK(w.drawn_at(text) == glm::vec2(1740, 480) && w.get<ecs::GlobalTransform>(text).get_scale().x == 2.0f, "elsewhere after a tick");
+    // Wider: as tall as before, more room on the sides.
+    w.window->width = 4000;
+    w.frame();
+    CHECK(w.is_at(panel, { 3580, 400 }, { 400, 200 }), "%g %g %g %g", AT(w, panel));
+    w.window->width = 1500;
+    w.window->height = 750;
+    w.frame();
+    CHECK(w.is_at(panel, { 1185, 300 }, { 300, 150 }), "%g %g %g %g", AT(w, panel));
+}
+
+void test_wrapping()
+{
+    World w;
+    ecs::entity const column = w.box({ .width = Size::Pixels, .size = { 120.0f, 0.0f }, .padding = { 10.0f, 5.0f } });
+    w.reg.emplace_component<ui::Stack>(column).align = ui::Stack::Align::Start;
+    ecs::entity const text = w.text("", { .width = Size::Percent }, column);
+    w.reg.emplace_component<ui::Label>(text, ui::Label{ .text = "one two three {n}\nseven", .wrap = true });
+    ecs::entity const under = w.text("under", {}, column);
+    w.values->set("n", "extraordinary");
+    w.frame();
+    // 10 letters a line at most.
+    CHECK(w.get<components2d::Text>(text).content == "one two\nthree\nextraordinary\nseven", "%s", w.get<components2d::Text>(text).content.c_str());
+    w.values->set("n", "4");
+    w.frame();
+    CHECK(w.get<components2d::Text>(text).content == "one two\nthree 4\nseven", "%s", w.get<components2d::Text>(text).content.c_str());
+    CHECK(w.get<ui::Box>(under).rect_position.y == 5.0f + 20.0f + 8.0f, "what is under it doesn't move: %g", static_cast<double>(w.get<ui::Box>(under).rect_position.y));
+    w.get<ui::Box>(column).size.x = 400.0f;
+    w.frame();
+    CHECK(w.get<components2d::Text>(text).content == "one two three 4\nseven", "%s", w.get<components2d::Text>(text).content.c_str());
+    // Another font under the same name: measured again.
+    auto metrics = w.reg.resource<renderer::TextMetrics>();
+    metrics->measure = [](components2d::Text const& one) { return glm::vec2(100.0f * static_cast<float>(one.content.size()), one.size * 2.0f); };
+    w.frame();
+    CHECK(w.get<ui::Box>(under).rect_size.x == 50.0f, "measured for nothing");
+    ++metrics->version;
+    w.frame();
+    CHECK(w.get<ui::Box>(under).rect_size == glm::vec2(500, 40) && w.get<components2d::Text>(text).content == "one\ntwo\nthree\n4\nseven", "still as before");
+}
+
+void test_when()
+{
+    World w;
+    ecs::entity const main = w.box({ .width = Size::Percent, .height = Size::Percent });
+    w.reg.emplace_component<ui::When>(main, ui::When{ .value = "screen", .equals = "main" });
+    ecs::entity const other = w.box({ .width = Size::Percent, .height = Size::Percent });
+    w.reg.emplace_component<ui::When>(other, ui::When{ .value = "screen", .equals = "options" });
+    ecs::entity const news = w.text("news", {}, main);
+    w.reg.emplace_component<ui::When>(news).value = "news";
+    w.values->set("screen", "main");
+    w.frame();
+    CHECK(w.get<components2d::Visibility>(main).visible && !w.get<components2d::Visibility>(other).visible && !w.get<components2d::Visibility>(news).visible, "not the main one alone");
+    w.values->set("screen", "options");
+    w.values->set("news", "some");
+    w.frame();
+    CHECK(!w.get<components2d::Visibility>(main).visible && w.get<components2d::Visibility>(other).visible && !w.get<components2d::Visibility>(news).visible, "not the options alone");
+    // Edited: all there is.
+    w.interface.layout(w.reg, { 1000.0f, 500.0f }, 0.0f, true);
+    w.get<ui::Box>(main).visible = true;
+    w.interface.layout(w.reg, { 1000.0f, 500.0f }, 0.0f, true);
+    CHECK(w.get<components2d::Visibility>(main).visible && w.get<components2d::Visibility>(other).visible, "one can't be edited");
+}
+
+void test_looks()
+{
+    using renderer::Color;
+    World w;
+    Color const dark(0.0f, 0.0f, 0.0f), light(1.0f, 1.0f, 1.0f), red(1.0f, 0.0f, 0.0f), grey(0.5f, 0.5f, 0.5f);
+    ecs::entity const first = w.button("first");
+    w.reg.emplace_component<components2d::Rect>(first);
+    w.reg.emplace_component<ui::Highlight>(first, ui::Highlight{ .color = dark, .selected = light, .pressed = red, .disabled = grey, .time = 0.0f });
+    ecs::entity const title = w.text("title", {}, first);
+    w.reg.emplace_component<ui::Highlight>(title, ui::Highlight{ .color = light, .selected = dark, .pressed = red, .disabled = grey, .time = 0.2f });
+    ecs::entity const second = w.button("second");
+    w.get<ui::Box>(second).offset.y = 100.0f;
+    w.frame();
+    CHECK(w.get<components2d::Rect>(first).color.value() == light.value() && w.get<components2d::Text>(title).color.value() == dark.value(), "not lit");
+    // Little by little, in the time asked for.
+    w.reg.event<input::KeyEvent>()->send({ KeyCode::Down, true });
+    w.reg.event<input::KeyEvent>()->send({ KeyCode::Down, false });
+    w.frame(0.02f);
+    float const gone = w.get<components2d::Text>(title).color.r();
+    CHECK(w.interface.selected() == second && gone > 0.1f && gone < 0.8f && w.get<components2d::Rect>(first).color.r() == 0.0f, "at %g", static_cast<double>(gone));
+    for (int i = 0; i < 20; ++i)
+        w.frame(0.02f);
+    CHECK(w.get<components2d::Text>(title).color.r() > 0.98f, "never there");
+    w.move({ 50.0f, 20.0f });
+    w.click();
+    CHECK(w.get<components2d::Rect>(first).color.value() == red.value(), "not held down");
+    w.release();
+    CHECK(w.get<components2d::Rect>(first).color.value() == light.value(), "still held down");
+    w.get<ui::Button>(first).enabled = false;
+    w.frame();
+    CHECK(w.get<components2d::Rect>(first).color.value() == grey.value() && w.get<components2d::Text>(title).color.value() == grey.value(), "not disabled");
+
+    // A screen that comes, with what is in it, and goes.
+    ecs::entity const screen = w.box({ .width = Size::Percent, .height = Size::Percent, .visible = false, .layer = 10 });
+    w.reg.emplace_component<ui::Appear>(screen, ui::Appear{ .from = { 0.0f, 40.0f }, .time = 0.2f });
+    ecs::entity const in_it = w.text("in", {}, screen);
+    w.frame(0.02f);
+    CHECK(!w.has<components2d::Opacity>(in_it), "faded while hidden");
+    w.get<ui::Box>(screen).visible = true;
+    w.frame(0.05f);
+    float const opacity = w.has<components2d::Opacity>(in_it) ? w.get<components2d::Opacity>(in_it).value : 1.0f;
+    CHECK(opacity > 0.2f && opacity < 0.9f && w.get<ui::Box>(in_it).rect_position.y > 5.0f, "%g, at %g", static_cast<double>(opacity), static_cast<double>(w.get<ui::Box>(in_it).rect_position.y));
+    w.frame(0.2f);
+    CHECK(w.get<components2d::Opacity>(in_it).value == 1.0f && w.get<ui::Box>(in_it).rect_position.y == 0.0f, "not there in time");
+    w.get<ui::Box>(screen).visible = false;
+    w.frame(0.02f);
+    w.get<ui::Box>(screen).visible = true;
+    w.frame(0.02f);
+    CHECK(w.get<components2d::Opacity>(in_it).value < 0.5f, "there at once the second time");
+    w.get<ui::Box>(screen).opacity = 0.5f;
+    w.frame(1.0f);
+    CHECK(w.get<components2d::Opacity>(in_it).value == 0.5f, "%g", static_cast<double>(w.get<components2d::Opacity>(in_it).value));
+
+    // A picture as big as its box.
+    ecs::entity const icon = w.box({ .width = Size::Pixels, .height = Size::Pixels, .size = { 32.0f, 24.0f } });
+    w.reg.emplace_component<components2d::Sprite>(icon);
+    w.frame();
+    CHECK(w.get<components2d::Sprite>(icon).size == glm::vec2(32, 24), "not its box's size");
+}
+
+void test_controls()
+{
+    World w;
+    ecs::entity const column = w.box({});
+    w.reg.emplace_component<ui::Stack>(column);
+    // Its track is its right half.
+    ecs::entity const volume = w.button("volume", column);
+    w.reg.emplace_component<ui::Slider>(volume, ui::Slider{ .value = "volume", .min = 0.0f, .max = 10.0f, .step = 1.0f });
+    ecs::entity const track = w.box({ .anchor = { 0.5f, 0.0f }, .width = Size::Pixels, .height = Size::Pixels, .size = { 50.0f, 40.0f } }, volume);
+    w.reg.emplace_component<ui::Track>(track);
+    ecs::entity const full = w.box({ .width = Size::Percent, .height = Size::Percent }, track);
+    w.reg.emplace_component<components2d::Rect>(full);
+    w.reg.emplace_component<ui::Bar>(full, ui::Bar{ .value = "volume", .min = 0.0f, .max = 10.0f });
+    ecs::entity const knob = w.box({ .anchor = { 1.0f, 0.5f }, .pivot = { 0.5f, 0.5f }, .width = Size::Pixels, .height = Size::Pixels, .size = { 10.0f, 10.0f } }, full);
+    ecs::entity const lights = w.button("", column);
+    w.reg.emplace_component<ui::Toggle>(lights).value = "lights";
+    ecs::entity const mode = w.button("", column);
+    w.reg.emplace_component<ui::Choice>(mode, ui::Choice{ .previous = "mode-", .next = "mode+" });
+    ecs::entity const arrow = w.button("mode-", mode);
+    w.get<ui::Box>(arrow).size = { 20.0f, 40.0f };
+    w.get<ui::Button>(arrow).keyboard = false;
+    w.values->set("volume", 5);
+    w.frame();
+    CHECK(w.get<components2d::Rect>(full).size.x == 25.0f && w.get<ui::Box>(knob).rect_position.x == 70.0f, "half full: %g", static_cast<double>(w.get<components2d::Rect>(full).size.x));
+    w.press(KeyCode::Right);
+    CHECK(w.values->number("volume") == 6.0 && w.taken() == "volume ", "%g", w.values->number("volume"));
+    w.press(input::GamepadButton::Left);
+    w.press(KeyCode::Left);
+    CHECK(w.values->number("volume") == 4.0, "%g", w.values->number("volume"));
+    w.taken();
+    // Held down, it goes on.
+    w.reg.event<input::KeyEvent>()->send({ KeyCode::Left, true });
+    for (int i = 0; i < 60; ++i)
+        w.frame(0.02f);
+    CHECK(w.values->number("volume") == 0.0 && w.get<components2d::Visibility>(knob).visible && !w.get<components2d::Visibility>(full).visible, "%g", w.values->number("volume"));
+    w.reg.event<input::KeyEvent>()->send({ KeyCode::Left, false });
+    // The mouse: where it goes down, then wherever it goes, even out of it.
+    w.move({ 65.0f, 20.0f });
+    w.click();
+    CHECK(w.values->number("volume") == 3.0, "%g", w.values->number("volume"));
+    w.move({ 300.0f, 300.0f });
+    w.frame();
+    CHECK(w.values->number("volume") == 10.0, "%g", w.values->number("volume"));
+    w.release();
+    w.move({ 60.0f, 20.0f });
+    w.frame();
+    CHECK(w.values->number("volume") == 10.0, "still held");
+    w.taken();
+
+    w.press(KeyCode::Down);
+    w.press(KeyCode::Enter);
+    CHECK(w.interface.selected() == lights && w.values->text("lights") == "1", "not on");
+    w.press(input::GamepadButton::South);
+    CHECK(w.values->text("lights").empty(), "not off");
+    w.press(KeyCode::Down);
+    w.press(KeyCode::Left);
+    w.press(KeyCode::Right);
+    w.press(KeyCode::Enter);
+    CHECK(w.interface.selected() == mode && w.taken() == "mode- mode+ mode+ ", "not chosen");
+    // On its arrow, the row is selected and the arrow clicked.
+    w.press(KeyCode::Up);
+    w.move({ 10.0f, 120.0f });
+    w.click();
+    CHECK(w.interface.selected() == mode && w.taken() == "mode- ", "not its arrow");
+}
+
+void test_ways()
+{
+    World w;
+    // Two columns: a, b, c and d, e across from a and c.
+    auto const at = [&](char const *name, glm::vec2 place) {
+        ecs::entity const e = w.button(name);
+        w.get<ui::Box>(e).offset = place;
+        return e;
+    };
+    ecs::entity const a = at("a", { 0.0f, 0.0f }), b = at("b", { 0.0f, 50.0f }), c = at("c", { 0.0f, 100.0f });
+    ecs::entity const d = at("d", { 200.0f, 5.0f }), e = at("e", { 200.0f, 100.0f });
+    w.reg.emplace_component<ui::Back>(b).action = "back";
+    w.frame();
+    auto const goes = [&](KeyCode key, ecs::entity to, char const *what) {
+        w.press(key);
+        CHECK(w.interface.selected() == to, "%s", what);
+    };
+    goes(KeyCode::Down, b, "not down the column");
+    goes(KeyCode::Down, c, "not down the column twice");
+    goes(KeyCode::Right, e, "not across");
+    goes(KeyCode::Up, d, "not up the other one");
+    goes(KeyCode::Up, e, "not around it");
+    goes(KeyCode::Down, d, "not back around");
+    goes(KeyCode::Left, a, "not back across");
+    goes(KeyCode::Left, a, "somewhere else on the left");
+    goes(KeyCode::Up, c, "not around the first one");
+    goes(KeyCode::Tab, e, "not the next one");
+    w.reg.event<input::KeyEvent>()->send({ KeyCode::LeftShift, true });
+    goes(KeyCode::Tab, c, "not the one before");
+    w.press(KeyCode::Escape);
+    w.press(input::GamepadButton::East);
+    CHECK(w.taken() == "back back ", "no way back");
+}
+
+void test_scroll()
+{
+    World w;
+    ecs::entity const list = w.box({ .offset = { 0.0f, 50.0f }, .width = Size::Pixels, .height = Size::Pixels, .size = { 120.0f, 200.0f } });
+    w.reg.emplace_component<ui::Scroll>(list).step = 50.0f;
+    w.reg.emplace_component<ui::Stack>(list, ui::Stack{ .spacing = 0.0f });
+    std::vector<ecs::entity> lines;
+    for (int i = 0; i < 10; ++i)
+        lines.push_back(w.button("line" + std::to_string(i), list));
+    ecs::entity const bar = w.box({ .anchor = { 1.0f, 0.0f }, .pivot = { 1.0f, 0.0f }, .width = Size::Pixels, .size = { 6.0f, 0.0f } }, list);
+    w.reg.emplace_component<ui::ScrollBar>(bar);
+    w.frame();
+    // 400 tall, half of it seen.
+    CHECK(w.is_at(lines[0], { 10, 50 }, { 100, 40 }) && w.get<components2d::Visibility>(lines[4]).visible && !w.get<components2d::Visibility>(lines[5]).visible, "not cut");
+    CHECK(!w.has<components2d::Clip>(lines[0]) && w.is_at(bar, { 114, 50 }, { 6, 100 }), "%g %g %g %g", AT(w, bar));
+    w.move({ 50.0f, 100.0f });
+    w.reg.event<input::MouseWheelEvent>()->send({ 0.0f, -1.0f });
+    w.frame();
+    CHECK(w.is_at(lines[1], { 10, 40 }, { 100, 40 }) && w.is_at(bar, { 114, 75 }, { 6, 100 }), "%g %g %g %g", AT(w, lines[1]));
+    CHECK(w.has<components2d::Clip>(lines[1]) && w.get<components2d::Clip>(lines[1]).position == glm::vec2(0, 50) && w.get<components2d::Clip>(lines[1]).size == glm::vec2(120, 200), "not cut at the top");
+    // What is cut isn't clicked.
+    w.move({ 50.0f, 45.0f });
+    w.click();
+    w.release();
+    CHECK(w.taken().empty(), "clicked out of sight");
+
+    // The keyboard brings what it selects.
+    w.move({ 50.0f, 100.0f });
+    w.frame();
+    for (int i = 0; i < 9; ++i)
+        w.press(KeyCode::Down);
+    CHECK(w.interface.selected() == lines[0] || w.get<components2d::Visibility>(*w.interface.selected()).visible, "selected out of sight");
+    while (w.interface.selected() != lines[9])
+        w.press(KeyCode::Down);
+    CHECK(w.get<ui::Scroll>(list).offset == 200.0f && w.is_at(lines[9], { 10, 210 }, { 100, 40 }), "%g", static_cast<double>(w.get<ui::Scroll>(list).offset));
+    w.press(KeyCode::Home);
+    CHECK(w.get<ui::Scroll>(list).offset == 0.0f, "not back to the top");
+    w.press(input::GamepadButton::RightShoulder);
+    CHECK(w.get<ui::Scroll>(list).offset == 160.0f, "%g", static_cast<double>(w.get<ui::Scroll>(list).offset));
+    w.press(KeyCode::Home);
+
+    // Its bar, pulled.
+    w.move({ 116.0f, 60.0f });
+    w.click();
+    w.move({ 116.0f, 110.0f });
+    w.frame();
+    CHECK(w.get<ui::Scroll>(list).offset == 100.0f && w.taken().empty(), "%g", static_cast<double>(w.get<ui::Scroll>(list).offset));
+    w.release();
+
+    // All of it seen: no bar.
+    w.get<ui::Box>(list).size.y = 420.0f;
+    w.frame();
+    CHECK(!w.get<components2d::Visibility>(bar).visible && w.get<ui::Scroll>(list).offset == 0.0f, "a bar for nothing");
+
+    // By itself, until it is touched, and from the top each time.
+    w.get<ui::Box>(list).size.y = 200.0f;
+    w.get<ui::Scroll>(list).speed = 100.0f;
+    w.get<ui::Scroll>(list).held = false;
+    w.frame(0.5f);
+    w.frame(0.5f);
+    CHECK(w.get<ui::Scroll>(list).offset == 100.0f, "%g", static_cast<double>(w.get<ui::Scroll>(list).offset));
+    w.reg.event<input::KeyEvent>()->send({ KeyCode::PageUp, true });
+    w.frame(0.01f);
+    float const held = w.get<ui::Scroll>(list).offset;
+    w.frame(0.5f);
+    CHECK(held < 100.0f && w.get<ui::Scroll>(list).offset == held, "goes on by itself");
+    w.get<ui::Box>(list).visible = false;
+    w.frame(0.1f);
+    w.get<ui::Box>(list).visible = true;
+    w.frame(0.1f);
+    CHECK(std::abs(w.get<ui::Scroll>(list).offset - 10.0f) < 0.01f, "not from the top");
+}
+
+// A text is measured when it is shown, and once.
+void test_hidden()
+{
+    World w;
+    int measured = 0;
+    w.reg.resource<renderer::TextMetrics>()->measure = [&measured](components2d::Text const& text) {
+        ++measured;
+        return glm::vec2(10.0f * static_cast<float>(text.content.size()), text.size);
+    };
+    ecs::entity const screen = w.box({ .visible = false });
+    ecs::entity const text = w.text("", {}, screen);
+    w.reg.emplace_component<ui::Label>(text).text = "{n}";
+    w.values->set("n", 1);
+    w.frame();
+    CHECK(measured == 0, "%d measured", measured);
+    w.get<ui::Box>(screen).visible = true;
+    w.frame();
+    w.frame();
+    CHECK(measured == 1, "%d measured", measured);
+    w.values->set("n", 22);
+    w.frame();
+    CHECK(measured == 2 && w.get<ui::Box>(text).rect_size.x == 20.0f, "%d measured", measured);
+}
+
 }
 
 int main(int argc, char **argv)
@@ -350,6 +711,14 @@ int main(int argc, char **argv)
         { "choosing a button", test_choosing },
         { "another scene", test_scene_change },
         { "typing", test_typing },
+        { "bigger windows", test_scale },
+        { "lines of text", test_wrapping },
+        { "what a value shows", test_when },
+        { "colors and fading", test_looks },
+        { "sliders, toggles, choices", test_controls },
+        { "around with the keys", test_ways },
+        { "scrolling", test_scroll },
+        { "what is hidden costs nothing", test_hidden },
     };
     for (auto const& test : tests) {
         int const before = g_failures;

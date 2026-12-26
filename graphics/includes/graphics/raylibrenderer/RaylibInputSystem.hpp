@@ -27,6 +27,8 @@ class RaylibInputSystem : public ecs::BaseSystem<
         input::KeyEvent,
         input::CursorMovedEvent,
         input::MouseButtonEvent,
+        input::MouseWheelEvent,
+        input::GamepadButtonEvent,
         input::TextEvent
     >
 > {

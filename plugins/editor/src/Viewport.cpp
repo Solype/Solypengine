@@ -839,7 +839,12 @@ bool Viewport::pull_flats(ecs::registry& reg, std::optional<ecs::entity>& select
         // A hand isn't that steady when it clicks.
         _pulled->moved = _pulled->moved || glm::length(by) * _screen_zoom > 3.0f;
         if (_pulled->moved) {
-            glm::vec2 to = glm::round(_pulled->start + by);
+            // A screen drawn bigger (ui::Scale): its offsets aren't pixels.
+            glm::vec2 scale{ 1.0f };
+            if (auto& globals = reg.get_components<ecs::GlobalTransform>(); globals.contains(_pulled->entity) && find_info(reg, "ui::Box"))
+                if (find_info(reg, "ui::Box")->find(reg, _pulled->entity))
+                    scale = glm::max(glm::vec2(globals[_pulled->entity]->get_scale()), glm::vec2(0.01f));
+            glm::vec2 to = glm::round(_pulled->start + by / scale);
             if (io.KeyCtrl)
                 to = glm::round(to / 10.0f) * 10.0f;
             move_flat(reg, _pulled->entity, to);

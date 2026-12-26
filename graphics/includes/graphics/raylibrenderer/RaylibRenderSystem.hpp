@@ -27,6 +27,9 @@ class RaylibRenderSystem : public ecs::BaseSystem<
     ecs::Components<
         ecs::GlobalTransform,
         components2d::Rect,
+        components2d::RectStyle,
+        components2d::Opacity,
+        components2d::Clip,
         components2d::Circle,
         components2d::Sprite,
         components2d::SpriteFrame,
@@ -69,6 +72,8 @@ private:
     // only gets re-applied when a system changes it (empty until the
     // first frame applies the initial one).
     std::optional<WindowInfo::CursorMode> _applied_cursor_mode;
+    // The same, of WindowInfo::fullscreen.
+    bool _fullscreen = false;
     // This frame's 2D, in the order it is drawn. Its storage is kept.
     std::vector<Drawn2D> _drawn_2d;
     // This frame's, swapped into the SceneOccluders resource once the
