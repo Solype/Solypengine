@@ -40,6 +40,8 @@ struct Environment {
     // with the first directional Light as its sun.
     bool sky = false;
     Color sky_color = Color::Blue;
+    // Its clouds: darker at night.
+    Color cloud_color = Color(0.93f, 0.95f, 0.98f);
 
     // On the screen's picture of the world (not render targets'): corners
     // and contacts darkened (0 to 1), as far as that many world units;
@@ -48,6 +50,11 @@ struct Environment {
     float occlusion_radius = 60.0f;
     bool antialias = false;
     float vignette = 0.0f;
+    // All of it in shades of `tint` (0 to 1), with grain (0 to 1): what a camera
+    // sees at night.
+    float monochrome = 0.0f;
+    Color tint = Color::White;
+    float grain = 0.0f;
 };
 
 }

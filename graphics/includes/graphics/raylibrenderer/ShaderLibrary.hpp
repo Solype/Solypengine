@@ -26,6 +26,11 @@ struct SceneUniforms {
         float range = 0.0f;     // point/spot
         float inner_cos = 1.0f; // spot: full strength inside this cone
         float outer_cos = 0.0f; // spot: nothing outside this one
+        // Spot: components3d::Light::stops, only there for the frame; across and
+        // up it, divided by how wide it is a unit ahead. 0: through everything.
+        std::vector<float> const *stops = nullptr;
+        Vector3 across{};
+        Vector3 up{};
     };
 
     Vector3 ambient{ 1.0f, 1.0f, 1.0f };
@@ -49,6 +54,15 @@ struct SceneUniforms {
     unsigned int shadow_map = 0;
     float shadow_texel = 0.0f;
     float shadow_world_texel = 0.0f; // in world units
+
+    // renderer::LightGrid, its layers side by side in a picture, `grid_columns`
+    // in a row. 0: none.
+    unsigned int grid_texture = 0;
+    Vector3 grid_corner{}; // in its own axes: z up
+    Vector3 grid_size{};
+    float grid_cell = 1.0f;
+    float grid_columns = 1.0f;
+    float grid_most = 0.0f;
 };
 
 // Every shader the 3D pass uses: the engine's lit shader, the depth-only
@@ -104,6 +118,9 @@ public:
             int light_range = -1;
             int light_inner_cos = -1;
             int light_outer_cos = -1;
+            int light_stops = -1;
+            int light_across = -1;
+            int light_up = -1;
             int view_position = -1;
             int time = -1;
             int specular_strength = -1;
@@ -123,6 +140,12 @@ public:
             int exposure = -1;
             int shadow_world_texel = -1;
             int surface = -1;
+            int light_grid = -1;
+            int grid_corner = -1;
+            int grid_size = -1;
+            int grid_cell = -1;
+            int grid_columns = -1;
+            int grid_most = -1;
         } loc;
 
         // Last per-draw values set on this program.
@@ -191,6 +214,7 @@ private:
     bool compile(Program &program, char const *fallback_vertex, char const *fallback_fragment);
     void find_locations(Program &program);
     void upload_scene(Program &program);
+    void show_light_stops();
     std::string lit_vertex_source() const;
 
     std::string _dir;
@@ -200,6 +224,8 @@ private:
     Program _depth_instanced;
     std::unordered_map<AssetId, Program> _custom;
     SceneUniforms _scene;
+    Texture2D _light_stops{};
+    std::vector<float> _light_stops_picture;
     double _next_check = 0.0;
 };
 

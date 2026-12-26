@@ -11,6 +11,7 @@
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
 #include "graphics/HiddenBoxes.hpp"
+#include "graphics/LightGrid.hpp"
 #include "graphics/UiOverlay.hpp"
 #include "graphics/DrawOrder.hpp"
 #include "graphics/WindowInfo.hpp"
@@ -58,7 +59,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
 #ifdef SOLYPENGINE_EDITOR_TOOLS
         UiOverlay,
 #endif
-        ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders>
+        ecs::EngineState, WindowInfo, Environment, LightGrid, CameraView, SceneOccluders>
 > {
 
 public:
@@ -84,6 +85,12 @@ private:
     OccluderCache _occluder_cache;
     // Every light this frame, kept for its storage (see select_lights).
     std::vector<SceneUniforms::Light> _all_lights;
+    // The LightGrid as a picture, of which revision, and how many of its layers
+    // are side by side in it.
+    void show_light_grid(LightGrid const& grid, SceneUniforms& scene);
+    Texture2D _light_grid{};
+    std::uint32_t _light_grid_revision = 0;
+    std::vector<LightGrid::Cell> _light_grid_picture;
     // Cuboids and spheres waiting for their instanced draw, by look
     // (color and specular packed), kept for their storage.
     using BatchMap = std::unordered_map<std::uint64_t, std::vector<Matrix>>;

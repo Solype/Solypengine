@@ -14,6 +14,7 @@ uniform vec3 horizonColor;
 uniform vec3 skyColor;
 uniform vec3 sunDirection; // towards it
 uniform vec3 sunColor;
+uniform vec3 cloudColor;
 uniform float time;
 
 void main()
@@ -28,7 +29,7 @@ void main()
     if (way.y > 0.01) {
         vec2 p = way.xz/(way.y + 0.12)*1.6 + time*0.004;
         float cloud = smoothstep(0.52, 0.80, solyClouds(p) + 0.18*solyNoise(p*9.0) - 0.06);
-        color = mix(color, mix(vec3(0.93, 0.95, 0.98), sunColor, 0.25), cloud*0.75*smoothstep(0.02, 0.25, way.y));
+        color = mix(color, mix(cloudColor, sunColor, 0.25), cloud*0.75*smoothstep(0.02, 0.25, way.y));
     }
     color = mix(color, vec3(1.0, 0.98, 0.92), smoothstep(0.9994, 0.9997, toSun));
     finalColor = vec4(color, 1.0);

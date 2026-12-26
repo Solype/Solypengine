@@ -25,6 +25,7 @@
 #include "graphics/CameraView.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/Environment.hpp"
+#include "graphics/LightGrid.hpp"
 #include "graphics/UiOverlay.hpp"
 #include "graphics/TextMetrics.hpp"
 #include "graphics/WindowInfo.hpp"
@@ -263,6 +264,7 @@ void Core::register_native_resources()
 {
     _reg.emplace_resource<renderer::WindowInfo>(1280, 720, "Engine");
     _reg.emplace_resource<renderer::Environment>();
+    _reg.emplace_resource<renderer::LightGrid>();
     _reg.emplace_resource<renderer::CameraView>();
     _reg.emplace_resource<renderer::TextMetrics>();
     _reg.emplace_resource<renderer::SceneOccluders>();

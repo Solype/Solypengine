@@ -18,6 +18,10 @@ constexpr double kCheckInterval = 0.5;
 // what raylib's DrawMesh binds material maps to (units 0..11), so no
 // draw ever unbinds it.
 constexpr int kShadowMapSlot = 15;
+// The same, of the light grid.
+constexpr int kLightGridSlot = 13;
+// Of how far the spots get.
+constexpr int kLightStopsSlot = 12;
 
 // File contents; `found` is false if it doesn't exist.
 std::string read_text(std::string const &path, bool &found)
@@ -340,6 +344,9 @@ void ShaderLibrary::find_locations(Program &program)
     loc.light_range = GetShaderLocation(s, "lightRange");
     loc.light_inner_cos = GetShaderLocation(s, "lightInnerCos");
     loc.light_outer_cos = GetShaderLocation(s, "lightOuterCos");
+    loc.light_stops = GetShaderLocation(s, "lightStops");
+    loc.light_across = GetShaderLocation(s, "lightAcross");
+    loc.light_up = GetShaderLocation(s, "lightUp");
     loc.view_position = GetShaderLocation(s, "viewPosition");
     loc.time = GetShaderLocation(s, "time");
     loc.specular_strength = GetShaderLocation(s, "specularStrength");
@@ -359,8 +366,16 @@ void ShaderLibrary::find_locations(Program &program)
     loc.exposure = GetShaderLocation(s, "exposure");
     loc.shadow_world_texel = GetShaderLocation(s, "shadowWorldTexel");
     loc.surface = GetShaderLocation(s, "surfaceKind");
+    loc.light_grid = GetShaderLocation(s, "lightGrid");
+    loc.grid_corner = GetShaderLocation(s, "gridCorner");
+    loc.grid_size = GetShaderLocation(s, "gridSize");
+    loc.grid_cell = GetShaderLocation(s, "gridCell");
+    loc.grid_columns = GetShaderLocation(s, "gridColumns");
+    loc.grid_most = GetShaderLocation(s, "gridMost");
     // Set once: nothing else ever binds a texture to that unit.
     set_int(s, loc.bone_texture, kBoneTextureSlot);
+    set_int(s, loc.light_grid, kLightGridSlot);
+    set_int(s, loc.light_stops, kLightStopsSlot);
 
     // A fresh program starts with every uniform at 0: forget what the
     // per-draw caches think is set.
@@ -380,6 +395,12 @@ void ShaderLibrary::set_scene(SceneUniforms const &scene)
         rlEnableTexture(_scene.shadow_map);
         rlActiveTextureSlot(0);
     }
+    if (_scene.grid_texture != 0) {
+        rlActiveTextureSlot(kLightGridSlot);
+        rlEnableTexture(_scene.grid_texture);
+        rlActiveTextureSlot(0);
+    }
+    show_light_stops();
     for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
         if (program->ok)
             upload_scene(*program);
@@ -388,6 +409,33 @@ void ShaderLibrary::set_scene(SceneUniforms const &scene)
         if (program.ok)
             upload_scene(program);
     }
+}
+
+// A square for each light, one under the other; what they are changes at every
+// frame.
+void ShaderLibrary::show_light_stops()
+{
+    constexpr int kSide = components3d::Light::kStops;
+    constexpr auto kEach = static_cast<std::size_t>(kSide * kSide);
+    bool any = false;
+    for (std::size_t i = 0; i < std::min<std::size_t>(_scene.lights.size(), SceneUniforms::kMaxLights); ++i) {
+        SceneUniforms::Light &light = _scene.lights[i];
+        if (light.stops == nullptr)
+            continue;
+        _light_stops_picture.resize(kEach * SceneUniforms::kMaxLights);
+        std::copy_n(light.stops->begin(), kEach, _light_stops_picture.begin() + static_cast<std::ptrdiff_t>(i * kEach));
+        light.stops = nullptr;
+        any = true;
+    }
+    if (!any)
+        return;
+    if (_light_stops.id == 0)
+        _light_stops = LoadTextureFromImage({ _light_stops_picture.data(), kSide, kSide * SceneUniforms::kMaxLights, 1, PIXELFORMAT_UNCOMPRESSED_R32 });
+    else
+        UpdateTexture(_light_stops, _light_stops_picture.data());
+    rlActiveTextureSlot(kLightStopsSlot);
+    rlEnableTexture(_light_stops.id);
+    rlActiveTextureSlot(0);
 }
 
 void ShaderLibrary::upload_scene(Program &program)
@@ -402,6 +450,8 @@ void ShaderLibrary::upload_scene(Program &program)
     float range[SceneUniforms::kMaxLights]{};
     float inner_cos[SceneUniforms::kMaxLights]{};
     float outer_cos[SceneUniforms::kMaxLights]{};
+    Vector3 across[SceneUniforms::kMaxLights]{};
+    Vector3 up[SceneUniforms::kMaxLights]{};
     int const count = static_cast<int>(std::min<std::size_t>(_scene.lights.size(), SceneUniforms::kMaxLights));
     for (int i = 0; i < count; ++i) {
         SceneUniforms::Light const &light = _scene.lights[static_cast<std::size_t>(i)];
@@ -412,6 +462,8 @@ void ShaderLibrary::upload_scene(Program &program)
         range[i] = light.range;
         inner_cos[i] = light.inner_cos;
         outer_cos[i] = light.outer_cos;
+        across[i] = light.across;
+        up[i] = light.up;
     }
 
     set_vec3(s, loc.ambient, _scene.ambient);
@@ -430,6 +482,8 @@ void ShaderLibrary::upload_scene(Program &program)
         set_array(loc.light_range, range, SHADER_UNIFORM_FLOAT);
         set_array(loc.light_inner_cos, inner_cos, SHADER_UNIFORM_FLOAT);
         set_array(loc.light_outer_cos, outer_cos, SHADER_UNIFORM_FLOAT);
+        set_array(loc.light_across, across, SHADER_UNIFORM_VEC3);
+        set_array(loc.light_up, up, SHADER_UNIFORM_VEC3);
     }
 
     set_vec3(s, loc.view_position, _scene.view_position);
@@ -441,6 +495,14 @@ void ShaderLibrary::upload_scene(Program &program)
     set_vec3(s, loc.fog_color, _scene.fog_color);
     set_float(s, loc.fog_start, _scene.fog_start);
     set_float(s, loc.fog_end, _scene.fog_end);
+
+    set_float(s, loc.grid_most, _scene.grid_texture != 0 ? _scene.grid_most : 0.0f);
+    if (_scene.grid_texture != 0) {
+        set_vec3(s, loc.grid_corner, _scene.grid_corner);
+        set_vec3(s, loc.grid_size, _scene.grid_size);
+        set_float(s, loc.grid_cell, _scene.grid_cell);
+        set_float(s, loc.grid_columns, _scene.grid_columns);
+    }
 
     bool const shadows = _scene.shadow_light >= 0 && _scene.shadow_map != 0;
     set_int(s, loc.shadow_light, shadows ? _scene.shadow_light : -1);

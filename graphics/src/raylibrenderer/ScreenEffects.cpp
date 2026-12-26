@@ -103,7 +103,7 @@ bool ScreenEffects::ensure_targets(int width, int height)
 
 bool ScreenEffects::begin(Environment const &environment, ::Color clear)
 {
-    bool const wanted = environment.antialias || environment.ambient_occlusion > 0.0f || environment.vignette > 0.0f;
+    bool const wanted = environment.antialias || environment.ambient_occlusion > 0.0f || environment.vignette > 0.0f || environment.monochrome > 0.0f;
     if (!wanted || _post.id == 0 || !ensure_targets(GetRenderWidth(), GetRenderHeight()))
         return false;
     BeginTextureMode(_world);
@@ -133,6 +133,7 @@ void ScreenEffects::draw_sky(Environment const &environment, SceneUniforms const
     set(_sky, "skyColor", rgb(environment.sky_color));
     set(_sky, "sunDirection", sun);
     set(_sky, "sunColor", sun_color);
+    set(_sky, "cloudColor", rgb(environment.cloud_color));
     set(_sky, "time", scene.time);
 
     rlDrawRenderBatchActive();
@@ -181,6 +182,12 @@ void ScreenEffects::finish(Environment const &environment, CameraView const &vie
     set(_post, "planes", planes);
     set(_post, "occlusion", occlusion ? environment.ambient_occlusion : 0.0f);
     set(_post, "vignette", environment.vignette);
+    set(_post, "monochrome", environment.monochrome);
+    if (environment.monochrome > 0.0f) {
+        set(_post, "tint", rgb(environment.tint));
+        set(_post, "grain", environment.grain);
+        set(_post, "time", static_cast<float>(GetTime()));
+    }
     set(_post, "smoothing", environment.antialias ? 1.0f : 0.0f);
     set(_post, "fog", environment.fog ? glm::vec2(environment.fog_start, environment.fog_end) : glm::vec2(view.far_plane * 0.5f, view.far_plane));
     set(_post, "depthMap", _world.depth);

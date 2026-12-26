@@ -19,6 +19,7 @@
 #define SOLY_PANELS 12
 #define SOLY_STONE 13
 #define SOLY_RUBBLE 14
+#define SOLY_GLOW 15
 
 float solyHash(vec2 p)
 {

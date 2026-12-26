@@ -32,6 +32,11 @@ void main()
         base = mix(base, checkerColor, mod(cell.x + cell.y, 2.0));
     }
 
+    if (surfaceKind == SOLY_GLOW) {
+        finalColor = vec4(solyFog(base.rgb, fragPosition), base.a);
+        return;
+    }
+
     vec3 normal = fragNormal;
     float shine = 1.0;
     if (surfaceKind == SOLY_PLANKS) {
