@@ -1,5 +1,6 @@
 // Headless tests of what is heard (engine/includes/audio): no sound card.
 
+#include "audio/Dsp.hpp"
 #include "audio/Mixer.hpp"
 #include "ecs/Registry.hpp"
 #include <cmath>
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <glm/gtc/matrix_transform.hpp>
 #include <map>
+#include <numbers>
 
 namespace {
 
@@ -114,6 +116,64 @@ void test_hear()
     odd.min_distance = 0.0f;
     odd.max_distance = -5.0f;
     CHECK(std::isfinite(heard({ 0.0f, 0.0f, 0.0f }, odd).volume) && heard({ 1.0f, 0.0f, 0.0f }, odd).volume == 0.0f, "odd distances");
+}
+
+void test_muffled()
+{
+    audio::Ears ears;
+    ears.placed = true;
+    auto const cutoff = [&](float distance, float occlusion) {
+        audio::Playback playback = kHere;
+        playback.occlusion = occlusion;
+        return audio::hear(ears, { 0.0f, distance, 0.0f }, playback).cutoff;
+    };
+    CHECK(near(cutoff(5.0f, 0.0f), audio::Heard::kClear), "muffled right there");
+    CHECK(cutoff(80.0f, 0.0f) < cutoff(40.0f, 0.0f) && cutoff(40.0f, 0.0f) < cutoff(5.0f, 0.0f), "as clear from afar");
+    CHECK(cutoff(5.0f, 0.5f) < 4000.0f && cutoff(5.0f, 0.9f) < cutoff(5.0f, 0.5f), "as clear behind a wall");
+}
+
+// A sine on both sides, and the loudest of what comes out, once settled.
+float after(auto&& process, float frequency, float volume)
+{
+    std::vector<float> samples(2 * 22050);
+    for (std::size_t i = 0; i < samples.size(); ++i)
+        samples[i] = volume * std::sin(2.0f * std::numbers::pi_v<float> * frequency * static_cast<float>(i / 2) / 44100.0f);
+    process(samples);
+    float most = 0.0f;
+    for (std::size_t i = samples.size() / 2; i < samples.size(); ++i)
+        most = std::max(most, std::abs(samples[i]));
+    return most;
+}
+
+void test_dsp()
+{
+    auto const low = [](std::vector<float>& samples) {
+        audio::LowPass filter;
+        filter.set(1000.0f, 44100.0f);
+        filter.process(samples.data(), samples.size() / 2);
+    };
+    CHECK(after(low, 60.0f, 1.0f) > 0.95f, "takes the low ones too");
+    CHECK(after(low, 8000.0f, 1.0f) < 0.05f, "lets the high ones through");
+
+    auto const limited = [](std::vector<float>& samples) {
+        audio::Limiter limiter(0.9f);
+        // As a sound card asks for them.
+        for (std::size_t i = 0; i < samples.size() / 2; i += 441)
+            limiter.process(samples.data() + i * 2, 441, 44100.0f);
+    };
+    CHECK(near(after(limited, 300.0f, 0.5f), 0.5f), "changes what isn't too loud");
+    float const loud = after(limited, 300.0f, 6.0f);
+    CHECK(loud < 0.95f && loud > 0.8f, "%.2f out of the limiter", static_cast<double>(loud));
+    // From nothing to too much at once.
+    std::vector<float> burst(2 * 2000, 0.0f);
+    for (std::size_t i = 1000; i < burst.size(); ++i)
+        burst[i] = 4.0f;
+    audio::Limiter limiter(0.9f);
+    limiter.process(burst.data(), burst.size() / 2, 44100.0f);
+    float most = 0.0f;
+    for (float const sample : burst)
+        most = std::max(most, std::abs(sample));
+    CHECK(most <= 0.95f, "%.2f at the start of a burst", static_cast<double>(most));
 }
 
 void test_ears()
@@ -246,6 +306,8 @@ int main(int argc, char **argv)
         return 0;
     }
     test_hear();
+    test_muffled();
+    test_dsp();
     test_ears();
     test_source();
     test_loop();

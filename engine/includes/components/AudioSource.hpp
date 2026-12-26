@@ -22,7 +22,7 @@ struct Playback {
     float max_distance = 1000.0f;
     Rolloff rolloff = Rolloff::Natural;
     // What stands in between, for the game to say (a raycast): 0 nothing,
-    // 1 not heard at all.
+    // 1 not heard at all. Quieter, and duller.
     float occlusion = 0.0f;
 };
 

@@ -24,6 +24,9 @@ struct Ears {
 struct Heard {
     float volume = 0.0f;
     float pan = 0.0f; // -1: all on the left, 1: all on the right
+    // Nothing over that, Hz: far away or behind something, a sound is duller.
+    float cutoff = kClear;
+    static constexpr float kClear = 20000.0f;
 };
 Heard hear(Ears const& ears, glm::vec3 position, Playback const& playback);
 
@@ -45,7 +48,7 @@ public:
 class Mixer {
 public:
     // At once; past that, the faintest gives way.
-    static constexpr std::size_t kMaxVoices = 48;
+    static constexpr std::size_t kMaxVoices = 96;
 
     struct World {
         sparse_array<AudioSource>& sources;

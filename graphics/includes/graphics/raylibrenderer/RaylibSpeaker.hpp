@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/Mixer.hpp"
+#include <optional>
 #include <raylib.h>
 #include <string>
 #include <unordered_map>
@@ -37,15 +38,19 @@ private:
         AudioStream stream{};
         Wave const *loop = nullptr; // a Loaded's, or null
         unsigned int at = 0;        // the next of its frames
+        std::optional<std::size_t> filter; // once muffled
     };
 
     void feed(Voice& voice);
+    void muffle(Voice& voice, float cutoff);
     // What an unknown sound plays.
     Loaded& beep();
 
     std::unordered_map<AssetId, Loaded> _sounds;
     std::unordered_map<int, Voice> _voices;
     int _next_voice = 0;
+    // The sound card's, 0 before the first sound: it has the limiter from then.
+    unsigned int _rate = 0;
     std::vector<float> _frames;
 };
 

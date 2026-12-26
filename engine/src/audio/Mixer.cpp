@@ -10,6 +10,10 @@ namespace {
 constexpr float kSilence = 0.001f;
 // Something on one side is still heard a little by the other ear.
 constexpr float kWidest = 0.85f;
+// Heard::cutoff, times what is left of it where a sound isn't heard any more,
+// and nearly all in the way.
+constexpr float kFarCutoff = 0.2f;
+constexpr float kBehindCutoff = 0.02f;
 
 }
 
@@ -18,7 +22,9 @@ Heard hear(Ears const& ears, glm::vec3 position, Playback const& playback)
     Heard heard{ std::max(playback.volume, 0.0f) * std::max(ears.volume, 0.0f), 0.0f };
     if (!playback.spatial)
         return heard;
-    heard.volume *= 1.0f - std::clamp(playback.occlusion, 0.0f, 1.0f);
+    float const behind = std::clamp(playback.occlusion, 0.0f, 1.0f);
+    heard.volume *= 1.0f - behind;
+    heard.cutoff *= std::pow(kBehindCutoff, behind);
     if (!ears.placed)
         return heard;
 
@@ -30,6 +36,7 @@ Heard hear(Ears const& ears, glm::vec3 position, Playback const& playback)
         heard.volume = 0.0f;
     } else if (distance > near) {
         float const t = (distance - near) / (far - near);
+        heard.cutoff *= std::pow(kFarCutoff, t);
         // Natural never gets to nothing by itself: brought there smoothly.
         heard.volume *= playback.rolloff == Rolloff::Linear ? 1.0f - t : near / distance * (1.0f - t * t);
     }

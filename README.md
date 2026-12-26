@@ -225,7 +225,8 @@ The suites run with no window and no plugin loading:
   hide, and the order the 2D is drawn in.
 
 - `engine/tests/audio_tests.cpp` covers what is heard, without a sound card:
-  distance, left and right, loops, entities that go, too many sounds.
+  distance, left and right, loops, entities that go, too many sounds, what
+  is muffled, the limiter.
 - `engine/tests/animation_tests.cpp` covers models and skeletons on the
   robot: clips, fades, layers, turned bones, a weapon in a hand, damaged
   files.
@@ -554,11 +555,13 @@ reg.emplace_component<audio::AudioListener>(player);
 
 - Spatial sounds get quieter with distance and come from the left or the
   right. Without an `AudioListener`, the camera on screen listens.
-- `Playback::occlusion` (0 to 1) muffles a sound behind a wall: the game
-  sets it, from a raycast for example.
+- `Playback::occlusion` (0 to 1) muffles a sound behind a wall, quieter and
+  duller: the game sets it, from a raycast for example. Far away, a sound
+  is duller too.
 - Stereo only: ahead and behind sound the same. Use mono files.
-- At most 48 sounds at once, the faintest gives way; a loop out of reach
-  costs nothing.
+- At most 96 sounds at once, the faintest gives way; a loop out of reach
+  costs nothing. When many add up, all is turned down for an instant rather
+  than cut off (`audio::Limiter`).
 - `audio::Mixer` decides all that in the engine; a renderer only implements
   `audio::Speaker`. The ASCII renderer and servers stay silent.
 

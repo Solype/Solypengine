@@ -119,6 +119,7 @@ add_executable(audio_tests
     tests/audio_tests.cpp
     ${ECS_CORE_SOURCES}
     src/audio/Mixer.cpp
+    src/audio/Dsp.cpp
     src/components/GlobalTransform.cpp
     src/graphics/Color.cpp
 )
