@@ -74,6 +74,12 @@ struct Body3D {
     // new body always gets one.
     glm::mat3 axes{1.0f};
     glm::quat axes_rotation{0.0f, 0.0f, 0.0f, 0.0f};
+    // Static, moved more than once lately: as `restless` until it has been
+    // still for settings.settle_time.
+    bool unsettled = false;
+    float settle_timer = 0.0f; // left, 0: hasn't moved lately
+    glm::vec3 last_position{0.0f};
+    glm::quat last_rotation{0.0f, 0.0f, 0.0f, 0.0f}; // zero: never stepped
     // Moving enough (before this substep's gravity) to wake sleeping
     // bodies it touches.
     bool wakes_others = false;
@@ -81,6 +87,8 @@ struct Body3D {
     bool is_dynamic() const { return type == Type::Dynamic; }
     // Moves this step: an awake dynamic body, or any kinematic one.
     bool is_moving() const { return (type == Type::Dynamic && !asleep) || type == Type::Kinematic; }
+    // Belongs in the grid of those that stay where they are.
+    bool is_resting() const { return !is_moving() && !restless && !unsettled; }
 };
 
 struct RayHit3D {
@@ -138,6 +146,9 @@ public:
         float sleep_linear_speed = 6.0f;
         float sleep_angular_speed = 0.12f;
         float sleep_time = 0.5f;
+        // How long a static body the game keeps moving must stay still to be
+        // treated as one that doesn't move.
+        float settle_time = 5.0f;
         // A contact counts as ground when its normal is at most ~45
         // degrees from straight against gravity.
         float ground_normal_threshold = 0.7f;
@@ -312,6 +323,7 @@ private:
     void update_axes();
 
     void prepare_bodies();
+    void watch_static_bodies(float dt);
     void apply_pending_impulses();
     void substep(float h);
     void find_contacts(std::vector<ContactConstraint> &out);
