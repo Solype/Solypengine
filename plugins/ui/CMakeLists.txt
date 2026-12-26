@@ -12,7 +12,7 @@ file(GLOB UI_TESTS_ENGINE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/engine/src/components/*.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/graphics/*.cpp)
 add_executable(ui_tests
-    tests/ui_tests.cpp src/Descriptions.cpp src/Interface.cpp src/Values.cpp
+    tests/ui_tests.cpp src/Descriptions.cpp src/Input.cpp src/Interface.cpp src/Values.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/systems/TransformSystem.cpp
     ${UI_TESTS_ENGINE_SOURCES})
 target_include_directories(ui_tests PRIVATE

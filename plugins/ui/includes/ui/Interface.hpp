@@ -93,6 +93,10 @@ private:
     };
     struct Tree; // of a frame, see Interface.cpp
 
+    // The three parts of input().
+    void forget_gone(ecs::registry& reg);
+    void read_mouse(ecs::registry& reg);
+    void read_keys(ecs::registry& reg, float dt);
     void find_targets(ecs::registry& reg);
     void paint(ecs::registry& reg, float dt);
     void choose(ecs::registry& reg, std::size_t target);
