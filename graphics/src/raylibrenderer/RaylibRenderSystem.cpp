@@ -169,6 +169,45 @@ struct Placement2D {
     float rotation;
 };
 
+// Bilinear within a layer, by the graphics card; between two of them, by the
+// shader. Sent again only when the grid says it changed.
+void RaylibRenderSystem::show_light_grid(LightGrid const& grid, SceneUniforms& scene)
+{
+    if (grid.empty())
+        return;
+    int const columns = static_cast<int>(std::ceil(std::sqrt(static_cast<float>(grid.size.z * grid.size.y) / static_cast<float>(grid.size.x))));
+    int const rows = (grid.size.z + columns - 1) / columns;
+    int const width = columns * grid.size.x;
+    int const height = rows * grid.size.y;
+    bool const other = _light_grid.id == 0 || _light_grid.width != width || _light_grid.height != height;
+    if (other || _light_grid_revision != grid.revision) {
+        _light_grid_revision = grid.revision;
+        _light_grid_picture.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), {});
+        auto const row = static_cast<std::size_t>(grid.size.x);
+        for (int z = 0; z < grid.size.z; ++z)
+            for (int y = 0; y < grid.size.y; ++y) {
+                std::size_t const from = static_cast<std::size_t>(z * grid.size.y + y) * row;
+                std::size_t const to = static_cast<std::size_t>(z / columns * grid.size.y + y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(z % columns) * row;
+                std::copy_n(grid.cells.begin() + static_cast<std::ptrdiff_t>(from), row, _light_grid_picture.begin() + static_cast<std::ptrdiff_t>(to));
+            }
+        if (other) {
+            if (_light_grid.id != 0)
+                UnloadTexture(_light_grid);
+            _light_grid = LoadTextureFromImage({ _light_grid_picture.data(), width, height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 });
+            SetTextureFilter(_light_grid, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(_light_grid, TEXTURE_WRAP_CLAMP);
+        } else {
+            UpdateTexture(_light_grid, _light_grid_picture.data());
+        }
+    }
+    scene.grid_texture = _light_grid.id;
+    scene.grid_corner = { grid.corner.x, grid.corner.y, grid.corner.z };
+    scene.grid_size = { static_cast<float>(grid.size.x), static_cast<float>(grid.size.y), static_cast<float>(grid.size.z) };
+    scene.grid_cell = grid.cell;
+    scene.grid_columns = static_cast<float>(columns);
+    scene.grid_most = grid.most;
+}
+
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
     (void)command;
@@ -324,6 +363,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     base_scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };
     base_scene.fog_start = environment.fog_start;
     base_scene.fog_end = environment.fog_end;
+
+    if (auto grid = sys_con.resource<LightGrid>(); grid.is_valid())
+        show_light_grid(*grid.operator->().operator->(), base_scene);
 
     // The lights for a view looking at `focus` (render space), at most
     // kMaxLights: directional ones first (the shadow caster, if any, at

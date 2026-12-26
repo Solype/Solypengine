@@ -51,6 +51,14 @@ uniform sampler2D shadowMap;
 uniform float shadowTexel;
 uniform float shadowWorldTexel; // how large one is, in world units
 
+// renderer::LightGrid: its layers side by side in one picture.
+uniform sampler2D lightGrid;
+uniform vec3 gridCorner; // in its own axes: z up
+uniform vec3 gridSize;   // in cells
+uniform float gridCell;
+uniform float gridColumns; // layers in a row of the picture
+uniform float gridMost;    // 0: none
+
 // 1 = fully lit, 0 = fully in shadow. Surfaces facing away from the light
 // get a bigger depth bias (they're the ones prone to self-shadowing
 // "acne"); a few samples soften the edge.
@@ -83,6 +91,27 @@ float solyShadow(vec3 position, vec3 normal, vec3 toLight)
     return lit/9.0;
 }
 
+vec4 solyGridLayer(vec2 at, float layer)
+{
+    vec2 tile = vec2(mod(layer, gridColumns), floor(layer/gridColumns));
+    return textureLod(lightGrid, (tile*gridSize.xy + at)/vec2(textureSize(lightGrid, 0)), 0.0);
+}
+
+// The light of the air in front of a surface: what is solid around counts for
+// nothing, so no wall lets any through nor darkens its corners.
+vec3 solyGridLight(vec3 position, vec3 normal)
+{
+    vec3 at = ((position + normal*gridCell*0.5).xzy - gridCorner)/gridCell;
+    if (any(lessThan(at, vec3(0.0))) || any(greaterThan(at, gridSize)))
+        return vec3(0.0);
+    at = clamp(at, vec3(0.5), gridSize - 0.5);
+    float layer = floor(at.z - 0.5);
+    vec4 light = mix(solyGridLayer(at.xy, layer), solyGridLayer(at.xy, min(layer + 1.0, gridSize.z - 1.0)), at.z - 0.5 - layer);
+    vec3 root = light.rgb/max(light.a, 0.004);
+    // From all around, a little more from above.
+    return root*root*gridMost*(0.78 + 0.22*normal.y);
+}
+
 vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
 {
     bool filmic = exposure > 0.0;
@@ -94,6 +123,8 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
     vec3 toView = normalize(viewPosition - position);
 
     vec3 diffuse = mix(groundAmbient, ambient, n.y*0.5 + 0.5);
+    if (gridMost > 0.0)
+        diffuse += solyGridLight(position, n);
     vec3 specular = vec3(0.0);
     for (int i = 0; i < lightCount; ++i) {
         vec3 toLight;

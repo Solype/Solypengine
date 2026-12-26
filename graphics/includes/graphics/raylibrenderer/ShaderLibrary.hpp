@@ -49,6 +49,15 @@ struct SceneUniforms {
     unsigned int shadow_map = 0;
     float shadow_texel = 0.0f;
     float shadow_world_texel = 0.0f; // in world units
+
+    // renderer::LightGrid, its layers side by side in a picture, `grid_columns`
+    // in a row. 0: none.
+    unsigned int grid_texture = 0;
+    Vector3 grid_corner{}; // in its own axes: z up
+    Vector3 grid_size{};
+    float grid_cell = 1.0f;
+    float grid_columns = 1.0f;
+    float grid_most = 0.0f;
 };
 
 // Every shader the 3D pass uses: the engine's lit shader, the depth-only
@@ -123,6 +132,12 @@ public:
             int exposure = -1;
             int shadow_world_texel = -1;
             int surface = -1;
+            int light_grid = -1;
+            int grid_corner = -1;
+            int grid_size = -1;
+            int grid_cell = -1;
+            int grid_columns = -1;
+            int grid_most = -1;
         } loc;
 
         // Last per-draw values set on this program.

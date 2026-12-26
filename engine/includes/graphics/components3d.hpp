@@ -177,6 +177,7 @@ enum class Surface : std::uint8_t {
     Panels, // of sheet metal, screwed on
     Stone, // cut blocks
     Rubble, // the inside of a broken wall
+    Glow, // gives its color whatever the light: a lamp, a screen in the dark
     // No more than 15: renderers keep it in 4 bits.
 };
 

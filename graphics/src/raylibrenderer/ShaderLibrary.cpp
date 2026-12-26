@@ -18,6 +18,8 @@ constexpr double kCheckInterval = 0.5;
 // what raylib's DrawMesh binds material maps to (units 0..11), so no
 // draw ever unbinds it.
 constexpr int kShadowMapSlot = 15;
+// The same, of the light grid.
+constexpr int kLightGridSlot = 13;
 
 // File contents; `found` is false if it doesn't exist.
 std::string read_text(std::string const &path, bool &found)
@@ -359,8 +361,15 @@ void ShaderLibrary::find_locations(Program &program)
     loc.exposure = GetShaderLocation(s, "exposure");
     loc.shadow_world_texel = GetShaderLocation(s, "shadowWorldTexel");
     loc.surface = GetShaderLocation(s, "surfaceKind");
+    loc.light_grid = GetShaderLocation(s, "lightGrid");
+    loc.grid_corner = GetShaderLocation(s, "gridCorner");
+    loc.grid_size = GetShaderLocation(s, "gridSize");
+    loc.grid_cell = GetShaderLocation(s, "gridCell");
+    loc.grid_columns = GetShaderLocation(s, "gridColumns");
+    loc.grid_most = GetShaderLocation(s, "gridMost");
     // Set once: nothing else ever binds a texture to that unit.
     set_int(s, loc.bone_texture, kBoneTextureSlot);
+    set_int(s, loc.light_grid, kLightGridSlot);
 
     // A fresh program starts with every uniform at 0: forget what the
     // per-draw caches think is set.
@@ -378,6 +387,11 @@ void ShaderLibrary::set_scene(SceneUniforms const &scene)
     if (_scene.shadow_map != 0) {
         rlActiveTextureSlot(kShadowMapSlot);
         rlEnableTexture(_scene.shadow_map);
+        rlActiveTextureSlot(0);
+    }
+    if (_scene.grid_texture != 0) {
+        rlActiveTextureSlot(kLightGridSlot);
+        rlEnableTexture(_scene.grid_texture);
         rlActiveTextureSlot(0);
     }
     for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
@@ -441,6 +455,14 @@ void ShaderLibrary::upload_scene(Program &program)
     set_vec3(s, loc.fog_color, _scene.fog_color);
     set_float(s, loc.fog_start, _scene.fog_start);
     set_float(s, loc.fog_end, _scene.fog_end);
+
+    set_float(s, loc.grid_most, _scene.grid_texture != 0 ? _scene.grid_most : 0.0f);
+    if (_scene.grid_texture != 0) {
+        set_vec3(s, loc.grid_corner, _scene.grid_corner);
+        set_vec3(s, loc.grid_size, _scene.grid_size);
+        set_float(s, loc.grid_cell, _scene.grid_cell);
+        set_float(s, loc.grid_columns, _scene.grid_columns);
+    }
 
     bool const shadows = _scene.shadow_light >= 0 && _scene.shadow_map != 0;
     set_int(s, loc.shadow_light, shadows ? _scene.shadow_light : -1);

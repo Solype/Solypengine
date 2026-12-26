@@ -133,6 +133,7 @@ void ScreenEffects::draw_sky(Environment const &environment, SceneUniforms const
     set(_sky, "skyColor", rgb(environment.sky_color));
     set(_sky, "sunDirection", sun);
     set(_sky, "sunColor", sun_color);
+    set(_sky, "cloudColor", rgb(environment.cloud_color));
     set(_sky, "time", scene.time);
 
     rlDrawRenderBatchActive();
