@@ -132,6 +132,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
     _links.assign(world.bodies.size(), Link{});
     _attachments.clear();
     sparse_array<physics::RigidBody3D> &rigid_bodies = sys_con.components<physics::RigidBody3D>();
+    sparse_array<ecs::GlobalTransform> &globals = sys_con.components<ecs::GlobalTransform>();
     sparse_array<components3d::AttachToBone> &on_bones = sys_con.components<components3d::AttachToBone>();
     for (auto [entity, transform, collider] : sys_con.query<ecs::Transform, physics::Collider3D>()) {
         std::size_t const id = static_cast<std::size_t>(entity);
@@ -161,7 +162,10 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
         body.fixed_to = physics::Body3D::kNobody;
         body.restless = !rigid_bodies.contains(id) && on_bones.contains(id);
         std::uint32_t attachment_index = kNoBody;
-        auto attachment = attachment_of(entity, sys_con);
+        // Most have no parent.
+        std::optional<Attachment> attachment;
+        if (globals.contains(id) && globals[id]->_parent)
+            attachment = attachment_of(entity, sys_con);
         if (attachment) {
             body.rotation = glm::normalize(rotation_of(attachment->parent) * body.rotation);
             body.position = Vec3(attachment->parent * glm::vec4(body.position, 1.0f));

@@ -230,6 +230,7 @@ void PhysicsWorld3D::step(float dt)
         return;
 
     prepare_bodies();
+    watch_static_bodies(dt);
     apply_pending_impulses();
 
     std::vector<char> &grounded_before = _grounded_before;
@@ -348,6 +349,28 @@ void PhysicsWorld3D::prepare_bodies()
         bool const pushed = body.linear_velocity != glm::vec3{0.0f} || body.angular_velocity != glm::vec3{0.0f};
         if (body.asleep && (pushed || !body.can_sleep))
             wake(body);
+    }
+}
+
+void PhysicsWorld3D::watch_static_bodies(float dt)
+{
+    for (auto &body : bodies) {
+        if (body.type != Body3D::Type::Static) {
+            body.unsettled = false;
+            body.settle_timer = 0.0f;
+        } else if (body.position == body.last_position && body.rotation == body.last_rotation) {
+            if (body.settle_timer <= 0.0f)
+                continue;
+            body.settle_timer -= dt;
+            body.unsettled = body.unsettled && body.settle_timer > 0.0f;
+            continue;
+        } else if (body.last_rotation != glm::quat{0.0f, 0.0f, 0.0f, 0.0f}) {
+            // Moved once, it may well stay there: only the next time.
+            body.unsettled = body.settle_timer > 0.0f;
+            body.settle_timer = settings.settle_time;
+        }
+        body.last_position = body.position;
+        body.last_rotation = body.rotation;
     }
 }
 
@@ -548,7 +571,7 @@ void PhysicsWorld3D::rebuild_resting_grid()
         glm::vec3 const extent = bounds_extent(body);
         diameter_sum += diameter(extent);
         ++count;
-        if (body.is_moving() || body.restless)
+        if (!body.is_resting())
             continue;
         _resting_snapshot.push_back({ i, body.shape, body.position, body.rotation, body.half_extents, body.radius,
             body.half_height });
@@ -584,7 +607,7 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
     std::vector<std::size_t> &planes = _planes;
     moving.clear();
     planes.clear();
-    // A restless body only matters to those.
+    // Static ones out of the grid only matter to those.
     std::uint32_t moving_channels = 0;
     for (Body3D const& body : bodies)
         if (body.is_moving())
@@ -598,9 +621,9 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
             planes.push_back(i);
             continue;
         }
-        if (body.restless && !body.is_moving() && (body.channels & moving_channels) == 0)
+        if (!body.is_resting() && !body.is_moving() && (body.channels & moving_channels) == 0)
             continue;
-        if (body.is_moving() || body.restless) {
+        if (!body.is_resting()) {
             glm::vec3 const extent = bounds_extent(body);
             moving.push_back({ body.position - extent, body.position + extent, i, false });
             moving_diameter_sum += diameter(extent);

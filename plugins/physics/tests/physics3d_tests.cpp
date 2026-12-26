@@ -713,6 +713,40 @@ void test_restless_bodies()
     CHECK(hit && hit->id == 50, "the ray misses it");
 }
 
+void test_static_body_kept_moving()
+{
+    // Nobody said it was restless: the grid is rebuilt when it starts and
+    // when it has settled, not at every step, and it's met all along.
+    PhysicsWorld3D world;
+    world.bodies = { ground() };
+    for (int i = 0; i < 20; ++i)
+        world.bodies.push_back(box(static_cast<std::uint64_t>(i + 1), {i * 40.0f, 0, 10}, {10, 10, 10}));
+    Body3D moved = box(50, {0, 300, 50}, {30, 30, 10});
+    moved.type = Body3D::Type::Static;
+    world.bodies.push_back(moved);
+    run(world, 2.0f);
+    int rebuilds = 0;
+    auto const count = [&]() { rebuilds += world.stats.resting_rebuilds; };
+    float t = 0.0f;
+    run(world, 2.0f, 1.0f / 60.0f, [&]() {
+        count();
+        t += 0.1f;
+        find(world, 50).position.x = std::sin(t) * 3.0f;
+    });
+    CHECK(rebuilds <= 2, "%d rebuilds for one that keeps moving", rebuilds);
+
+    world.bodies.push_back(box(60, {0, 300, 90}, {10, 10, 10}));
+    run(world, 1.0f);
+    CHECK(near(find(world, 60).position.z, 70.0f, 1.5f), "at z %.2f, expected on it (70)", find(world, 60).position.z);
+
+    run(world, world.settings.settle_time);
+    CHECK(!find(world, 50).unsettled, "still taken for a moving one");
+    rebuilds = 0;
+    run(world, 1.0f, 1.0f / 60.0f, count);
+    CHECK(rebuilds == 0, "%d rebuilds while nothing moved", rebuilds);
+    CHECK(near(find(world, 60).position.z, 70.0f, 1.5f), "at z %.2f, once settled (70)", find(world, 60).position.z);
+}
+
 void test_oversized_static_platform()
 {
     // A platform far bigger than the grid's cells (sized after the small
@@ -765,6 +799,7 @@ int main()
         { "static body moved by the game", test_static_body_moved_by_game },
         { "resting grid kept while still", test_resting_grid_kept },
         { "restless bodies", test_restless_bodies },
+        { "static body the game keeps moving", test_static_body_kept_moving },
         { "support removed", test_support_removed },
         { "oversized static platform", test_oversized_static_platform },
     };
