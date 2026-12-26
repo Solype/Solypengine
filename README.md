@@ -602,7 +602,7 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   film-like tones), `sky` (gradient, sun, clouds), `ambient_occlusion`,
   `antialias` and `vignette`, the last three on the screen's picture only
   (`ScreenEffects`). A `Cuboid` or a `Plane` can have a `Surface` (brick,
-  concrete, wood, fabric, metal, tiles, planks), computed, no texture.
+  concrete, wood, fabric, metal, tiles, planks, plaster, panels, stone...), computed, no texture.
 - Engine shaders: `graphics/shaders/` is the single source. CMake copies it
   to `./renderers/shaders` and embeds it as a fallback header. Debug builds
   read the source files directly and hot-reload them; a broken shader keeps

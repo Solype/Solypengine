@@ -15,6 +15,10 @@
 #define SOLY_GRASS 8
 #define SOLY_ASPHALT 9
 #define SOLY_CARPET 10
+#define SOLY_PLASTER 11
+#define SOLY_PANELS 12
+#define SOLY_STONE 13
+#define SOLY_RUBBLE 14
 
 float solyHash(vec2 p)
 {
@@ -37,12 +41,34 @@ float solyClouds(vec2 p)
     return solyNoise(p)*0.5 + solyNoise(p*2.03 + 17.0)*0.3 + solyNoise(p*4.01 + 5.0)*0.2;
 }
 
+// Fine noise, even where a pixel would hold more than one of its grains.
+// `size`: how large those are.
+float solyGrain(vec2 p, vec2 size, float pixel)
+{
+    float seen = 1.0 - clamp(pixel/min(size.x, size.y), 0.0, 1.0);
+    return seen <= 0.0 ? 0.5 : mix(0.5, solyNoise(p/size), seen);
+}
+
 // 0 in the joint, 1 away from it: `edge` is the distance to it. No thinner
 // than a pixel, and gone where it would only shimmer.
 float solyJoint(float edge, float width, float pixel)
 {
     float line = smoothstep(width, width + max(pixel, width*0.5), edge);
     return mix(line, 1.0, clamp(pixel/(width*6.0), 0.0, 1.0));
+}
+
+// 1 in a round spot of that radius, 0 around: `away` is the distance to its middle.
+float solySpot(float away, float radius, float pixel)
+{
+    return (1.0 - smoothstep(radius, radius + max(pixel, radius*0.3), away))*(1.0 - clamp(pixel/(radius*2.0), 0.0, 1.0));
+}
+
+// Thin lines that wander, in some places only.
+float solyCracks(vec2 p, float size, float pixel)
+{
+    float away = abs(solyNoise(p/size) + 0.25*solyNoise(p*5.0/size) - 0.625)*size;
+    return (1.0 - smoothstep(0.15, 0.15 + max(pixel, 0.3), away))*smoothstep(0.62, 0.75, solyNoise(p/(size*2.7) + 31.0))
+        *(1.0 - clamp(pixel/1.2, 0.0, 1.0));
 }
 
 // How far from the edge of the cell of that size, and which cell.
@@ -54,73 +80,127 @@ float solyEdge(vec2 p, vec2 size, out vec2 cell)
     return min(away.x, away.y);
 }
 
-// Height (0 to 1), and how much lighter or darker it is there.
-float solyRelief(int kind, vec2 p, float pixel, bool wall, out float tone, out float gloss)
+// Its look at a point: height (0 to 1), what its color is multiplied by, how
+// much it shines, and what covers its color (mortar...), by how much.
+// `looks`: false for the height alone.
+float solyRelief(int kind, vec2 p, float pixel, bool wall, bool looks, out vec3 tone, out float gloss, out vec4 over)
 {
     vec2 cell;
-    tone = 1.0;
+    tone = vec3(1.0);
     gloss = 1.0;
+    over = vec4(0.0);
     if (kind == SOLY_BRICK) {
         vec2 size = vec2(25.0, 8.333);
+        float grain = solyGrain(p, vec2(0.9), pixel);
+        // Edges that aren't straight.
+        p += (vec2(solyGrain(p, vec2(2.2), pixel), solyGrain(p + 40.0, vec2(2.2), pixel)) - 0.5)*0.7;
         p.x += mod(floor(p.y/size.y), 2.0)*size.x*0.5;
-        float joint = solyJoint(solyEdge(p, size, cell), 0.45, pixel);
-        float grain = mix(solyNoise(p*1.1), 0.5, clamp(pixel, 0.0, 1.0));
-        tone = mix(1.22, (0.80 + 0.32*solyHash(cell))*(0.92 + 0.16*grain), joint);
-        return joint*(0.85 + 0.15*grain);
+        float edge = solyEdge(p, size, cell);
+        float joint = solyJoint(edge, 0.55, pixel);
+        float one = solyHash(cell);
+        float height = joint*(0.72 + 0.28*grain) + 0.12*(1.0 - joint)*grain;
+        if (looks) {
+            float other = solyHash(cell + 71.0);
+            // A few burnt darker, each its own red.
+            tone = vec3(0.76 + 0.40*one)*(one < 0.12 ? 0.72 : 1.0)*mix(vec3(1.06, 0.97, 0.92), vec3(0.95, 1.0, 1.10), other);
+            tone *= (0.88 + 0.24*grain)*(0.86 + 0.28*solyClouds(p*0.011));
+            over = vec4(vec3(0.66, 0.63, 0.58)*(0.80 + 0.35*grain), (1.0 - joint)*0.9);
+            gloss = 0.5*joint;
+        }
+        return height;
     }
     if (kind == SOLY_CONCRETE) {
-        // Poured in panels; on walls, the holes of the forms at their corners.
+        // Poured in panels; on walls, the holes of the forms and the lines of their boards.
         vec2 size = vec2(125.0, 116.67);
         float edge = solyEdge(p, size, cell);
         float joint = solyJoint(edge, 0.5, pixel);
         vec2 inside = p - cell*size;
         vec2 corner = min(inside, size - inside);
-        float hole = wall ? mix(smoothstep(1.8, 1.8 + max(pixel, 0.5), length(corner - vec2(16.0))), 1.0, clamp(pixel/3.0, 0.0, 1.0)) : 1.0;
-        tone = (0.80 + 0.36*solyClouds(p*0.035 + cell*7.0))*(0.95 + 0.1*mix(solyNoise(p*1.6), 0.5, clamp(pixel, 0.0, 1.0)))
-            *mix(0.55, 1.0, joint)*mix(0.45, 1.0, hole);
-        return min(joint, hole);
+        float hole = wall ? 1.0 - solySpot(length(corner - vec2(16.0)), 1.7, pixel) : 1.0;
+        float grain = solyGrain(p, vec2(0.7), pixel);
+        // Bubbles of air.
+        float pores = smoothstep(0.88, 0.95, solyGrain(p + 9.0, vec2(1.3), pixel));
+        float boards = wall ? solyJoint(solyEdge(p, vec2(1000.0, 14.583), cell), 0.18, pixel) : 1.0;
+        cell = floor(p/size);
+        if (looks) {
+            float crack = solyCracks(p, 90.0, pixel);
+            float stains = wall ? solyNoise(vec2(p.x*0.07, p.y*0.006)) : solyClouds(p*0.02 + 40.0);
+            tone = vec3((0.76 + 0.30*solyClouds(p*0.028 + cell*7.0) + 0.12*solyHash(cell))*(0.88 + 0.20*stains)*(0.93 + 0.14*grain));
+            tone *= mix(vec3(1.03, 1.0, 0.95), vec3(0.97, 1.0, 1.03), solyNoise(p*0.009));
+            tone *= mix(0.5, 1.0, joint)*mix(0.35, 1.0, hole)*(1.0 - 0.35*pores)*mix(0.90, 1.0, boards)*(1.0 - 0.45*crack);
+            gloss = 0.6 + 0.5*stains;
+        }
+        return min(min(joint, hole), 1.0 - 0.5*pores - 0.12*(1.0 - boards));
     }
     if (kind == SOLY_WOOD || kind == SOLY_PLANKS) {
         vec2 size = kind == SOLY_WOOD ? vec2(150.0, 12.5) : vec2(400.0, 16.667);
         float row = floor(p.y/size.y);
         p.x += solyHash(vec2(row, 3.0))*size.x;
-        float joint = solyJoint(solyEdge(p, size, cell), 0.3, pixel);
-        float rings = solyNoise(vec2(p.x*0.035, p.y*0.8 + solyHash(cell)*40.0));
-        float grain = mix(solyNoise(vec2(p.x*0.12, p.y*3.0)), 0.5, clamp(pixel*2.0, 0.0, 1.0));
-        tone = (0.78 + 0.26*solyHash(cell + 9.0))*(0.82 + 0.28*rings + 0.12*grain)*mix(0.45, 1.0, joint);
-        return joint*(0.9 + 0.1*grain);
+        float joint = solyJoint(solyEdge(p, size, cell), 0.18, pixel);
+        float one = solyHash(cell);
+        // The rings of the tree, cut along: long arches.
+        vec2 q = vec2(p.x, p.y + one*300.0);
+        float bend = solyNoise(vec2(q.x*0.018, q.y*0.09))*5.0;
+        float rings = mix(0.5 + 0.5*sin((q.y*0.42 + bend)*6.2832), 0.5, clamp(pixel*0.7, 0.0, 1.0));
+        float fibers = solyGrain(q, vec2(9.0, 0.35), pixel);
+        if (looks) {
+            float other = solyHash(cell + 9.0);
+            tone = vec3((0.86 + 0.20*one)*(0.88 + 0.18*rings)*(0.86 + 0.28*fibers)*(0.92 + 0.16*solyNoise(q*0.03)));
+            tone *= mix(vec3(1.05, 0.98, 0.90), vec3(0.97, 1.0, 1.05), other);
+            tone *= mix(0.42, 1.0, joint);
+            gloss = joint*(0.55 + 0.6*fibers + 0.3*rings);
+        }
+        return joint*(0.82 + 0.08*rings + 0.10*fibers);
     }
     if (kind == SOLY_FABRIC) {
         vec2 weave = abs(sin(p*3.14159*0.9));
         float threads = mix(weave.x*weave.y, 0.4, clamp(pixel*2.0, 0.0, 1.0));
-        tone = 0.80 + 0.22*threads + 0.14*solyClouds(p*0.05);
+        if (looks)
+            tone = vec3(0.80 + 0.22*threads + 0.14*solyClouds(p*0.05));
         gloss = 0.1;
         return threads*0.6;
     }
     if (kind == SOLY_METAL) {
         vec2 size = vec2(100.0, 50.0);
         float joint = solyJoint(solyEdge(p, size, cell), 0.35, pixel);
-        float brushed = mix(solyNoise(vec2(p.x*0.06, p.y*4.0)), 0.5, clamp(pixel*3.0, 0.0, 1.0));
-        tone = (0.88 + 0.16*brushed + 0.12*solyClouds(p*0.02))*mix(0.5, 1.0, joint);
-        gloss = 2.5*joint;
+        if (looks) {
+            float brushed = solyGrain(p, vec2(16.0, 0.3), pixel);
+            tone = vec3((0.86 + 0.18*brushed + 0.14*solyClouds(p*0.02))*mix(0.5, 1.0, joint));
+            gloss = (1.6 + 1.6*brushed)*joint;
+        }
         return joint;
     }
     if (kind == SOLY_TILES) {
-        vec2 size = vec2(50.0);
-        float joint = solyJoint(solyEdge(p, size, cell), 0.4, pixel);
-        tone = (0.90 + 0.12*solyHash(cell) + 0.10*solyClouds(p*0.06 + cell*3.0))*mix(0.62, 1.0, joint);
-        gloss = joint*(0.6 + 0.8*solyClouds(p*0.02));
-        return joint;
+        // Small ones on walls, one row over the middle of the other.
+        vec2 size = wall ? vec2(25.0, 12.5) : vec2(50.0);
+        if (wall)
+            p.x += mod(floor(p.y/size.y), 2.0)*size.x*0.5;
+        float edge = solyEdge(p, size, cell);
+        float joint = solyJoint(edge, wall ? 0.28 : 0.4, pixel);
+        // Rounded edges.
+        float height = joint*(0.6 + 0.4*smoothstep(0.0, 1.6, edge));
+        if (looks) {
+            float one = solyHash(cell);
+            float specks = solyGrain(p, vec2(0.8), pixel);
+            tone = vec3((0.92 + 0.10*one)*(0.95 + 0.10*solyNoise(p*0.07 + cell*3.0))*(wall ? 1.0 : 0.93 + 0.14*specks));
+            tone *= mix(vec3(1.015, 1.0, 0.98), vec3(0.985, 1.0, 1.02), solyHash(cell + 5.0));
+            // Each a little more or less polished; dull where one walks the most.
+            gloss = joint*(0.7 + 0.8*one)*(0.5 + solyNoise(p*0.02));
+            over = vec4(vec3(0.42, 0.41, 0.39), (1.0 - joint)*0.75);
+        }
+        return height;
     }
     if (kind == SOLY_GRASS) {
         float blades = mix(solyNoise(vec2(p.x*0.9, p.y*0.35)), 0.5, clamp(pixel*0.6, 0.0, 1.0));
-        tone = (0.66 + 0.5*solyClouds(p*0.006))*(0.86 + 0.28*solyClouds(p*0.05))*(0.72 + 0.56*blades);
+        if (looks)
+            tone = vec3((0.66 + 0.5*solyClouds(p*0.006))*(0.86 + 0.28*solyClouds(p*0.05))*(0.72 + 0.56*blades));
         gloss = 0.0;
         return blades;
     }
     if (kind == SOLY_ASPHALT) {
-        float grain = mix(solyNoise(p*1.3), 0.5, clamp(pixel, 0.0, 1.0));
-        tone = (0.84 + 0.26*solyClouds(p*0.01))*(0.80 + 0.40*grain);
+        float grain = solyGrain(p, vec2(0.77), pixel);
+        if (looks)
+            tone = vec3((0.84 + 0.26*solyClouds(p*0.01))*(0.80 + 0.40*grain)*(1.0 - 0.5*solyCracks(p, 160.0, pixel)));
         gloss = 0.3;
         return grain;
     }
@@ -131,9 +211,74 @@ float solyRelief(int kind, vec2 p, float pixel, bool wall, out float tone, out f
         float turned = mod(cell.x + cell.y, 2.0);
         vec2 q = turned > 0.5 ? p.yx : p;
         float loops = mix(solyNoise(vec2(q.x*1.6, q.y*0.5)), 0.5, clamp(pixel*1.4, 0.0, 1.0));
-        tone = (0.93 + 0.09*turned)*(0.78 + 0.44*loops)*(0.94 + 0.12*solyClouds(p*0.03));
+        if (looks)
+            tone = vec3((0.93 + 0.09*turned)*(0.78 + 0.44*loops)*(0.90 + 0.20*solyClouds(p*0.015)));
         gloss = 0.0;
         return loops*0.6;
+    }
+    if (kind == SOLY_PLASTER) {
+        // Painted with a roller, over what isn't quite flat.
+        float grain = solyGrain(p, vec2(0.85), pixel);
+        float skin = solyGrain(p, vec2(3.5, 2.6), pixel);
+        if (looks) {
+            float crack = solyCracks(p, 130.0, pixel);
+            float runs = wall ? solyNoise(vec2(p.x*0.045, p.y*0.004)) : 0.5;
+            tone = vec3((0.93 + 0.12*solyClouds(p*0.016))*(0.96 + 0.07*runs)*(0.965 + 0.07*grain)*(1.0 - 0.30*crack));
+            tone *= mix(vec3(1.012, 1.0, 0.98), vec3(0.985, 1.0, 1.015), solyNoise(p*0.007));
+            gloss = 0.4 + 0.6*skin;
+        }
+        return 0.30*grain + 0.35*skin;
+    }
+    if (kind == SOLY_PANELS) {
+        // Sheet metal, painted: a raised middle, a screw in each corner.
+        vec2 size = vec2(100.0, 175.0);
+        float edge = solyEdge(p, size, cell);
+        vec2 inside = p - cell*size;
+        vec2 corner = min(inside, size - inside);
+        float seam = solyJoint(edge, 0.7, pixel);
+        float raised = smoothstep(9.0, 9.0 + max(1.6, pixel), edge);
+        float screw = solySpot(length(corner - vec2(4.8)), 1.3, pixel);
+        if (looks) {
+            float one = solyHash(cell);
+            float scuffs = solyGrain(p, vec2(22.0, 0.5), pixel);
+            // Dirt runs down from the seams, and stays on the edges.
+            float runs = solyNoise(vec2(p.x*0.16, p.y*0.012))*smoothstep(0.0, size.y, inside.y);
+            tone = vec3((0.93 + 0.12*one)*(0.93 + 0.12*solyNoise(p*0.03))*(0.96 + 0.08*scuffs)*(1.0 - 0.12*runs));
+            tone *= mix(0.32, 1.0, seam)*mix(0.93, 1.0, raised);
+            over = vec4(vec3(0.62, 0.63, 0.64), 0.75*screw);
+            gloss = seam*(1.0 + 1.2*scuffs)*(1.0 + screw);
+        }
+        return seam*(0.45 + 0.35*raised) + 0.35*screw;
+    }
+    if (kind == SOLY_STONE) {
+        // Cut blocks, one row over the middle of the other.
+        vec2 size = wall ? vec2(87.5, 43.75) : vec2(75.0, 50.0);
+        p.x += mod(floor(p.y/size.y), 2.0)*size.x*0.5;
+        float edge = solyEdge(p, size, cell);
+        float joint = solyJoint(edge, 0.55, pixel);
+        float grain = solyGrain(p, vec2(0.9), pixel);
+        float pits = smoothstep(0.74, 0.86, solyGrain(p, vec2(3.2, 1.5), pixel));
+        if (looks) {
+            float one = solyHash(cell);
+            float runs = wall ? solyNoise(vec2(p.x*0.05, p.y*0.005)) : 0.5;
+            tone = vec3((0.88 + 0.17*one)*(0.88 + 0.22*solyClouds(vec2(p.x*0.02, p.y*0.05) + cell*3.0))*(0.93 + 0.14*grain)*(0.88 + 0.2*runs));
+            tone *= mix(vec3(1.02, 1.0, 0.97), vec3(0.985, 1.0, 1.015), solyHash(cell + 23.0));
+            tone *= mix(0.55, 1.0, joint)*(1.0 - 0.22*pits);
+            gloss = 0.5*joint;
+        }
+        return joint*(0.55 + 0.30*smoothstep(0.0, 2.2, edge) + 0.15*grain) - 0.25*pits;
+    }
+    if (kind == SOLY_RUBBLE) {
+        // What is inside a wall: stones and bits in old mortar.
+        float large = solyGrain(p, vec2(3.6, 3.0), pixel);
+        float small = solyGrain(p + 13.0, vec2(1.7), pixel);
+        float stones = smoothstep(0.42, 0.62, large);
+        if (looks) {
+            tone = vec3((0.78 + 0.20*stones)*(0.74 + 0.52*small)*(0.85 + 0.3*solyNoise(p*0.05)));
+            tone *= mix(vec3(1.03, 0.99, 0.94), vec3(0.98, 1.0, 1.02), solyNoise(p*0.13 + 3.0));
+            gloss = 0.1;
+        }
+        return 0.65*stones + 0.35*small;
     }
     return 1.0;
 }
@@ -155,19 +300,22 @@ void solySurface(int kind, vec3 at, vec3 facing, inout vec3 color, inout vec3 no
     float pixel = max(max(steps.x, steps.y), 0.001);
 
     bool wall = side.y < max(side.x, side.z);
-    float tone;
+    vec3 tone;
     float gloss;
-    float height = solyRelief(kind, p, pixel, wall, tone, gloss);
-    color *= tone;
+    vec4 over;
+    float height = solyRelief(kind, p, pixel, wall, true, tone, gloss, over);
+    color = mix(color*tone, over.rgb, over.a);
     shine *= gloss;
 
     // Its slope tilts the light, up close.
     float near = 1.0 - clamp(pixel/0.9, 0.0, 1.0);
     if (near <= 0.0)
         return;
-    float ignored;
+    vec3 ignored;
+    float unused;
+    vec4 none;
     float d = max(pixel, 0.25);
-    float right = solyRelief(kind, p + vec2(d, 0.0), pixel, wall, ignored, ignored);
-    float above = solyRelief(kind, p + vec2(0.0, d), pixel, wall, ignored, ignored);
+    float right = solyRelief(kind, p + vec2(d, 0.0), pixel, wall, false, ignored, unused, none);
+    float above = solyRelief(kind, p + vec2(0.0, d), pixel, wall, false, ignored, unused, none);
     normal = normalize(normal - (across*(right - height) + up*(above - height))*(0.35/d)*near);
 }

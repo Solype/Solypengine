@@ -173,6 +173,11 @@ enum class Surface : std::uint8_t {
     Grass,
     Asphalt,
     Carpet,
+    Plaster, // painted
+    Panels, // of sheet metal, screwed on
+    Stone, // cut blocks
+    Rubble, // the inside of a broken wall
+    // No more than 15: renderers keep it in 4 bits.
 };
 
 // A flat rectangle lying on the ground (at the entity's altitude),
