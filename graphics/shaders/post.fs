@@ -10,6 +10,10 @@ uniform sampler2D occlusionMap;
 uniform vec2 planes;
 uniform float occlusion; // strength, 0: none
 uniform float vignette;
+uniform float monochrome; // 0: the colors as they are
+uniform vec3 tint;
+uniform float grain;
+uniform float time;
 uniform float smoothing; // 1: jagged edges smoothed
 uniform vec2 fog; // where what is hidden doesn't show any more
 
@@ -62,6 +66,13 @@ void main()
         }
         float seen = 1.0 - clamp((here - fog.x)/max(fog.y - fog.x, 0.001), 0.0, 1.0);
         color *= mix(1.0, sum/weights, occlusion*seen);
+    }
+    if (monochrome > 0.0) {
+        // Grains of two pixels, others many times a second.
+        vec2 at = floor(gl_FragCoord.xy*0.5) + floor(mod(time, 60.0)*24.0)*vec2(37.0, 17.0);
+        float noise = fract(sin(dot(mod(at, 1013.0), vec2(12.9898, 78.233)))*43758.5453) - 0.5;
+        float light = clamp(lightOf(color) + noise*grain, 0.0, 1.0);
+        color = mix(color, mix(tint*light, vec3(light), light*light*0.6), monochrome);
     }
     vec2 off = fragTexCoord - 0.5;
     color *= 1.0 - vignette*smoothstep(0.12, 0.5, dot(off, off));

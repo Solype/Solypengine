@@ -50,6 +50,11 @@ struct Environment {
     float occlusion_radius = 60.0f;
     bool antialias = false;
     float vignette = 0.0f;
+    // All of it in shades of `tint` (0 to 1), with grain (0 to 1): what a camera
+    // sees at night.
+    float monochrome = 0.0f;
+    Color tint = Color::White;
+    float grain = 0.0f;
 };
 
 }

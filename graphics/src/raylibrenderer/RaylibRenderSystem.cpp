@@ -343,6 +343,17 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 out.type = SceneUniforms::LightType::Spot;
                 out.inner_cos = std::cos(glm::radians(light.inner_angle));
                 out.outer_cos = std::cos(glm::radians(std::max(light.outer_angle, light.inner_angle + 0.1f)));
+                if (constexpr int kSide = components3d::Light::kStops; light.stops.size() == static_cast<std::size_t>(kSide * kSide)) {
+                    // As stop_way, that far between two of them.
+                    glm::vec3 const middle = components3d::stop_way(direction, light.outer_angle, 0, 0);
+                    glm::vec3 const across = components3d::stop_way(direction, light.outer_angle, 1, 0) - middle;
+                    glm::vec3 const up = components3d::stop_way(direction, light.outer_angle, 0, 1) - middle;
+                    glm::vec3 const x = swap_yz(across / glm::dot(across, across)) * (2.0f / static_cast<float>(kSide));
+                    glm::vec3 const y = swap_yz(up / glm::dot(up, up)) * (2.0f / static_cast<float>(kSide));
+                    out.stops = &light.stops;
+                    out.across = { x.x, x.y, x.z };
+                    out.up = { y.x, y.y, y.z };
+                }
                 break;
             case components3d::Light::Type::Ambient:
                 break;

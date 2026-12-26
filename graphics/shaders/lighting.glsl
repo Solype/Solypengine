@@ -31,6 +31,11 @@ uniform vec3 lightPosition[SOLY_MAX_LIGHTS];
 uniform float lightRange[SOLY_MAX_LIGHTS];
 uniform float lightInnerCos[SOLY_MAX_LIGHTS];
 uniform float lightOuterCos[SOLY_MAX_LIGHTS];
+// Light::stops, one square under the other. Across and up a spot: 1 at its edge;
+// 0: it goes through everything.
+uniform sampler2D lightStops;
+uniform vec3 lightAcross[SOLY_MAX_LIGHTS];
+uniform vec3 lightUp[SOLY_MAX_LIGHTS];
 
 uniform vec3 viewPosition;
 uniform float specularStrength;
@@ -91,6 +96,19 @@ float solyShadow(vec3 position, vec3 normal, vec3 toLight)
     return lit/9.0;
 }
 
+// How much of a spot gets that far, `way` from it: between the four nearest.
+float solyReaches(int light, vec3 way, float along, float dist)
+{
+    float side = float(textureSize(lightStops, 0).x);
+    vec2 at = clamp((vec2(dot(way, lightAcross[light]), dot(way, lightUp[light]))/along*0.5 + 0.5)*side - 0.5, vec2(0.0), vec2(side - 1.001));
+    ivec2 first = ivec2(at);
+    vec2 part = at - vec2(first);
+    first.y += light*int(side);
+    vec2 low = step(dist, vec2(texelFetch(lightStops, first, 0).r, texelFetch(lightStops, first + ivec2(1, 0), 0).r));
+    vec2 high = step(dist, vec2(texelFetch(lightStops, first + ivec2(0, 1), 0).r, texelFetch(lightStops, first + ivec2(1, 1), 0).r));
+    return mix(mix(low.x, low.y, part.x), mix(high.x, high.y, part.x), part.y);
+}
+
 vec4 solyGridLayer(vec2 at, float layer)
 {
     vec2 tile = vec2(mod(layer, gridColumns), floor(layer/gridColumns));
@@ -142,6 +160,8 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
             if (lightType[i] == SOLY_LIGHT_SPOT) {
                 float along = dot(-toLight, normalize(lightDirection[i]));
                 strength *= smoothstep(lightOuterCos[i], lightInnerCos[i], along);
+                if (strength > 0.0 && dot(lightAcross[i], lightAcross[i]) > 0.0 && dot(n, toLight) > 0.0)
+                    strength *= solyReaches(i, -toLight, along, dist);
             }
         }
         // Neither light nor shine on a side it doesn't reach.
