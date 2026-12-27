@@ -18,7 +18,10 @@ namespace renderer {
 // without.)
 struct LightGrid {
     // Each as the square root of what it is, 255 for `most`: finer in the dark.
-    // `open`: 0 for what is solid, which counts for nothing, else 255.
+    // `open`: 0 for what is solid, which counts for nothing, 255 for the air.
+    // Anything between: something thinner than its cell. It counts for that much,
+    // and stops the Lights that walls do (Light::stopped), but for what it is
+    // itself: the back of a chair isn't in the shadow of its front.
     struct Cell {
         std::uint8_t r = 0, g = 0, b = 0, open = 0;
     };

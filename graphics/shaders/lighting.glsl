@@ -31,11 +31,7 @@ uniform vec3 lightPosition[SOLY_MAX_LIGHTS];
 uniform float lightRange[SOLY_MAX_LIGHTS];
 uniform float lightInnerCos[SOLY_MAX_LIGHTS];
 uniform float lightOuterCos[SOLY_MAX_LIGHTS];
-// Light::stops, one square under the other. Across and up a spot: 1 at its edge;
-// 0: it goes through everything.
-uniform sampler2D lightStops;
-uniform vec3 lightAcross[SOLY_MAX_LIGHTS];
-uniform vec3 lightUp[SOLY_MAX_LIGHTS];
+uniform int lightStopped[SOLY_MAX_LIGHTS]; // Light::stopped
 
 uniform vec3 viewPosition;
 uniform float specularStrength;
@@ -96,23 +92,70 @@ float solyShadow(vec3 position, vec3 normal, vec3 toLight)
     return lit/9.0;
 }
 
-// How much of a spot gets that far, `way` from it: between the four nearest.
-float solyReaches(int light, vec3 way, float along, float dist)
+// Where a cell of the grid is in the picture.
+ivec2 solyGridTexel(ivec3 cell)
 {
-    float side = float(textureSize(lightStops, 0).x);
-    vec2 at = clamp((vec2(dot(way, lightAcross[light]), dot(way, lightUp[light]))/along*0.5 + 0.5)*side - 0.5, vec2(0.0), vec2(side - 1.001));
-    ivec2 first = ivec2(at);
-    vec2 part = at - vec2(first);
-    first.y += light*int(side);
-    vec2 low = step(dist, vec2(texelFetch(lightStops, first, 0).r, texelFetch(lightStops, first + ivec2(1, 0), 0).r));
-    vec2 high = step(dist, vec2(texelFetch(lightStops, first + ivec2(0, 1), 0).r, texelFetch(lightStops, first + ivec2(1, 1), 0).r));
-    return mix(mix(low.x, low.y, part.x), mix(high.x, high.y, part.x), part.y);
+    int columns = int(gridColumns);
+    return ivec2(cell.z%columns, cell.z/columns)*ivec2(gridSize.xy) + cell.xy;
+}
+
+// Nothing solid in the grid between a surface and a light, from cell to cell. What
+// the surface is itself, if thinner than its cells, doesn't count.
+bool solyReached(vec3 position, vec3 normal, vec3 light)
+{
+    ivec3 most = ivec3(gridSize) - 1;
+    vec3 from = ((position + normal*2.0).xzy - gridCorner)/gridCell;
+    ivec3 cell = ivec3(floor(from));
+    // In what is solid, and thinner than it says: from in front of it.
+    if (cell == clamp(cell, ivec3(0), most) && texelFetch(lightGrid, solyGridTexel(cell), 0).a <= 0.0)
+        from = ((position + normal*gridCell*0.5).xzy - gridCorner)/gridCell;
+    vec3 way = (light.xzy - gridCorner)/gridCell - from;
+    way = mix(way, vec3(1e-4), lessThan(abs(way), vec3(1e-4)));
+    // The part of the way in the grid: there is nothing around.
+    vec3 low = -from/way;
+    vec3 high = (gridSize - from)/way;
+    vec3 first = min(low, high);
+    vec3 last = max(low, high);
+    float start = max(max(first.x, first.y), max(first.z, 0.0));
+    float end = min(min(last.x, last.y), min(last.z, 1.0));
+    if (start >= end)
+        return true;
+    cell = clamp(ivec3(floor(from + way*start)), ivec3(0), most);
+    ivec3 turn = ivec3(sign(way));
+    vec3 each = 1.0/abs(way);
+    vec3 next = (vec3(cell) + max(sign(way), 0.0) - from)/way;
+    ivec2 texel = solyGridTexel(cell);
+    bool itself = start <= 0.0;
+    for (int i = 0; i < 256; ++i) {
+        float until = min(next.x, min(next.y, next.z));
+        // Not the last one: a lamp may be in what holds it.
+        if (until >= end)
+            return true;
+        float open = texelFetch(lightGrid, texel, 0).a;
+        if (open <= 0.0 || (open < 0.999 && !itself))
+            return false;
+        itself = itself && open < 0.999;
+        if (next.x <= until) {
+            texel.x += turn.x;
+            next.x += each.x;
+        } else if (next.y <= until) {
+            texel.y += turn.y;
+            next.y += each.y;
+        } else {
+            ivec2 before = solyGridTexel(ivec3(0, 0, cell.z));
+            cell.z += turn.z;
+            texel += solyGridTexel(ivec3(0, 0, cell.z)) - before;
+            next.z += each.z;
+        }
+    }
+    return true;
 }
 
 vec4 solyGridLayer(vec2 at, float layer)
 {
-    vec2 tile = vec2(mod(layer, gridColumns), floor(layer/gridColumns));
-    return textureLod(lightGrid, (tile*gridSize.xy + at)/vec2(textureSize(lightGrid, 0)), 0.0);
+    // In whole numbers: divided as they are, some layers fall in the one before.
+    vec2 first = vec2(solyGridTexel(ivec3(0, 0, int(layer))));
+    return textureLod(lightGrid, (first + at)/vec2(textureSize(lightGrid, 0)), 0.0);
 }
 
 // The light of the air in front of a surface: what is solid around counts for
@@ -160,9 +203,9 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
             if (lightType[i] == SOLY_LIGHT_SPOT) {
                 float along = dot(-toLight, normalize(lightDirection[i]));
                 strength *= smoothstep(lightOuterCos[i], lightInnerCos[i], along);
-                if (strength > 0.0 && dot(lightAcross[i], lightAcross[i]) > 0.0 && dot(n, toLight) > 0.0)
-                    strength *= solyReaches(i, -toLight, along, dist);
             }
+            if (lightStopped[i] == 1 && gridMost > 0.0 && strength > 0.0 && dot(n, toLight) > 0.0 && !solyReached(position, n, lightPosition[i]))
+                continue;
         }
         // Neither light nor shine on a side it doesn't reach.
         float facing = dot(n, toLight);

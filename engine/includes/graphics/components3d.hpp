@@ -99,23 +99,10 @@ struct Light {
     float inner_angle = 20.0f;
     float outer_angle = 30.0f;
 
-    // Of a spot, if the game says: how far it gets before something stops it,
-    // kStops by kStops ways, stop_way(column, row). Else it goes through walls.
-    // A little more than up to the wall, for the wall to be lit.
-    static constexpr int kStops = 32;
-    std::vector<float> stops;
+    // Of a point or a spot: what is solid in the renderer::LightGrid stops it.
+    // Else, or without a grid, it goes through walls.
+    bool stopped = false;
 };
-
-// Which way goes one of Light::stops, for a spot that goes along `direction`
-// (world, not its entity's). Not of length 1: 1 along the middle.
-inline glm::vec3 stop_way(glm::vec3 direction, float outer_angle, int column, int row)
-{
-    glm::vec3 const right = glm::normalize(glm::cross(direction, std::abs(direction.z) < 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
-    glm::vec3 const up = glm::cross(right, direction);
-    float const wide = std::tan(glm::radians(outer_angle)) * 2.0f / static_cast<float>(Light::kStops);
-    float const half = static_cast<float>(Light::kStops) * 0.5f - 0.5f;
-    return direction + right * ((static_cast<float>(column) - half) * wide) + up * ((static_cast<float>(row) - half) * wide);
-}
 
 // Draws the entity's 3d component (Cuboid, Sphere3D, Plane or
 // MeshRenderer) with a game-provided shader instead of the engine's lit

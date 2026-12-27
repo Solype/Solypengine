@@ -26,11 +26,7 @@ struct SceneUniforms {
         float range = 0.0f;     // point/spot
         float inner_cos = 1.0f; // spot: full strength inside this cone
         float outer_cos = 0.0f; // spot: nothing outside this one
-        // Spot: components3d::Light::stops, only there for the frame; across and
-        // up it, divided by how wide it is a unit ahead. 0: through everything.
-        std::vector<float> const *stops = nullptr;
-        Vector3 across{};
-        Vector3 up{};
+        bool stopped = false;   // point/spot: by what is solid in the grid
     };
 
     Vector3 ambient{ 1.0f, 1.0f, 1.0f };
@@ -118,9 +114,7 @@ public:
             int light_range = -1;
             int light_inner_cos = -1;
             int light_outer_cos = -1;
-            int light_stops = -1;
-            int light_across = -1;
-            int light_up = -1;
+            int light_stopped = -1;
             int view_position = -1;
             int time = -1;
             int specular_strength = -1;
@@ -214,7 +208,6 @@ private:
     bool compile(Program &program, char const *fallback_vertex, char const *fallback_fragment);
     void find_locations(Program &program);
     void upload_scene(Program &program);
-    void show_light_stops();
     std::string lit_vertex_source() const;
 
     std::string _dir;
@@ -224,8 +217,6 @@ private:
     Program _depth_instanced;
     std::unordered_map<AssetId, Program> _custom;
     SceneUniforms _scene;
-    Texture2D _light_stops{};
-    std::vector<float> _light_stops_picture;
     double _next_check = 0.0;
 };
 
