@@ -30,7 +30,8 @@ void PlayerInputSystem::execute(float, Accessor sys_con, ecs::Command&)
     for (auto [entity, player_input, bindings] : sys_con.query<input::PlayerInput, input::InputBindings>()) {
         player_input.tick = next_tick;
         if (!bindings.enabled) {
-            player_input.buttons = 0;
+            // What is switched on stays on.
+            player_input.buttons = bindings.toggled;
             // A key still down when it's enabled again isn't a new press.
             bindings.held_before = ~0u;
             continue;
