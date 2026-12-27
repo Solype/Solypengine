@@ -70,6 +70,7 @@ add_executable(editor_tests
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/Descriptions.cpp
     ${CMAKE_SOURCE_DIR}/plugins/scenes/src/Scenes.cpp
     ${CMAKE_SOURCE_DIR}/plugins/ui/src/Descriptions.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ui/src/Input.cpp
     ${CMAKE_SOURCE_DIR}/plugins/ui/src/Interface.cpp
     ${CMAKE_SOURCE_DIR}/plugins/ui/src/Values.cpp
     ${CMAKE_SOURCE_DIR}/plugins/physics/src/components/Velocity.cpp

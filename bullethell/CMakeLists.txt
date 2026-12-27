@@ -156,6 +156,7 @@ if(NOT WIN32 AND SOLYPENGINE_GRAPHICS AND NOT SOLYPENGINE_PACKAGE)
     add_executable(game_tests
         tests/game_tests.cpp
         ${CMAKE_SOURCE_DIR}/plugins/scenes/src/Scenes.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/src/Input.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ui/src/Interface.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ui/src/Values.cpp
         $<FILTER:$<TARGET_OBJECTS:engine>,EXCLUDE,main\\.cpp>)
