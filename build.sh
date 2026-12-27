@@ -16,7 +16,8 @@ Usage: $0 [debug|release|editor|package|test] [target...]
   release  -O3, without the editor: to ship, in build-release/
   editor   opens in the editor, with a Play button; -O2, in build-editor/
   package  one executable with the renderer, the game, its plugins and its
-           files in it, to hand out: dist/bullethell; -O3, in build-package/
+           files in it, to hand out: dist/bullethell, or that of the game
+           named after it (package tactical); -O3, in build-package/
   test     builds and runs the headless tests, in build-tests/
 
 The first three give ./solypengine, to run from the repo root. The package
@@ -62,9 +63,13 @@ case "$mode" in
         options=(-DSOLYPENGINE_EDITOR_BUILD=ON)
         ;;
     package)
-        cmake -B build-package -DCMAKE_BUILD_TYPE=Release -DSOLYPENGINE_EDITOR=OFF -DSOLYPENGINE_ASCII=OFF \
-            -DSOLYPENGINE_PACKAGE=ON || exit 1
-        cmake --build build-package -j "$jobs" --target engine || exit 1
+        # One directory per game: going from one to the other rebuilds nothing.
+        game="${2:-bullethell}"
+        build_dir="build-package"
+        [ "$game" != bullethell ] && build_dir="build-package-$game"
+        cmake -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DSOLYPENGINE_EDITOR=OFF -DSOLYPENGINE_ASCII=OFF \
+            -DSOLYPENGINE_PACKAGE=ON -DSOLYPENGINE_PACKAGE_GAME="$game" || exit 1
+        cmake --build "$build_dir" -j "$jobs" --target engine || exit 1
         ls -lh dist/
         exit 0
         ;;

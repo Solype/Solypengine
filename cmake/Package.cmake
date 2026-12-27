@@ -81,7 +81,8 @@ ${added}    return true;
         ${CMAKE_SOURCE_DIR}/engine/tests/package_tests.cpp
         $<FILTER:$<TARGET_OBJECTS:engine>,EXCLUDE,main\\.cpp>)
     target_include_directories(package_tests PRIVATE ${CMAKE_SOURCE_DIR}/engine/includes)
-    target_compile_definitions(package_tests PRIVATE SOURCE_DIRECTORY="${CMAKE_SOURCE_DIR}")
+    target_compile_definitions(package_tests PRIVATE
+        SOURCE_DIRECTORY="${CMAKE_SOURCE_DIR}" PACKAGED_GAME="${game}")
     target_link_libraries(package_tests PRIVATE glm ${libraries})
     add_test(NAME package COMMAND package_tests WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 

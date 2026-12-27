@@ -146,6 +146,10 @@ skipped with a message.
   they read (`Robot.glb`, shaders, the scene). It runs from any directory,
   `--headless --server` included, and looks at none of `./games`,
   `./renderers` and `./plugins`. No editor, as in Release.
+  - `./build.sh package <game>` packages the game of that directory instead,
+    in `dist/<game>`. Its `CMakeLists.txt` makes a library of type
+    `SOLYPENGINE_LIBRARY_TYPE`, sets `<GAME>_PLUGINS` for its parent and
+    embeds its files (`solypengine_embed_files`), as bullethell's does.
   - `cmake/Package.cmake` does it: the libraries become object libraries
     linked into the engine, which opens them as if they were files
     (`DLLdr::add_builtin`).

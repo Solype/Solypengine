@@ -148,7 +148,11 @@ option(SOLYPENGINE_PACKAGE "Build one executable holding the renderer, the game 
 if(SOLYPENGINE_PACKAGE AND (NOT SOLYPENGINE_GRAPHICS OR SOLYPENGINE_EDITOR OR SOLYPENGINE_ASCII))
     message(FATAL_ERROR "SOLYPENGINE_PACKAGE needs SOLYPENGINE_GRAPHICS, without SOLYPENGINE_EDITOR nor SOLYPENGINE_ASCII")
 endif()
+set(SOLYPENGINE_PACKAGE_GAME bullethell CACHE STRING "The game a package holds: the name of its directory")
 if(SOLYPENGINE_PACKAGE)
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${SOLYPENGINE_PACKAGE_GAME}/CMakeLists.txt)
+        message(FATAL_ERROR "No game to package in ./${SOLYPENGINE_PACKAGE_GAME}")
+    endif()
     set(SOLYPENGINE_LIBRARY_TYPE OBJECT)
 else()
     set(SOLYPENGINE_LIBRARY_TYPE SHARED)
@@ -204,11 +208,15 @@ endfunction()
 # Before the games: defines solypengine_add_plugin, and games may link
 # against plugins.
 add_subdirectory(plugins)
-add_subdirectory(bullethell)
-# A game with a repository of its own, cloned here or not. A package holds
-# one game, bullethell.
-if(NOT SOLYPENGINE_PACKAGE AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tactical/CMakeLists.txt)
-    add_subdirectory(tactical)
+if(SOLYPENGINE_PACKAGE)
+    # One game only.
+    add_subdirectory(${SOLYPENGINE_PACKAGE_GAME})
+else()
+    add_subdirectory(bullethell)
+    # A game with a repository of its own, cloned here or not.
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tactical/CMakeLists.txt)
+        add_subdirectory(tactical)
+    endif()
 endif()
 add_subdirectory(engine)
 if(SOLYPENGINE_GRAPHICS)
@@ -219,5 +227,7 @@ if(SOLYPENGINE_ASCII)
 endif()
 
 if(SOLYPENGINE_PACKAGE)
-    solypengine_package(bullethell RENDERER graphics PLUGINS ${BULLETHELL_PLUGINS})
+    # BULLETHELL_PLUGINS and the like, set by the game's CMakeLists.
+    string(TOUPPER ${SOLYPENGINE_PACKAGE_GAME} game)
+    solypengine_package(${SOLYPENGINE_PACKAGE_GAME} RENDERER graphics PLUGINS ${${game}_PLUGINS})
 endif()

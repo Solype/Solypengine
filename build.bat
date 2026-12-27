@@ -53,9 +53,7 @@ if "%mode%"=="debug" (
     set build_type=RelWithDebInfo
     set options=-DSOLYPENGINE_EDITOR_BUILD=ON
 ) else if "%mode%"=="package" (
-    cmake -B build-package -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DSOLYPENGINE_EDITOR=OFF -DSOLYPENGINE_ASCII=OFF -DSOLYPENGINE_PACKAGE=ON || exit /b 1
-    cmake --build build-package -j %JOBS% --target engine
-    exit /b
+    goto package
 ) else if "%mode%"=="test" (
     cmake -B build-tests -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit /b 1
     cmake --build build-tests -j %JOBS% --target physics3d_tests ecs_tests network_tests render_tests scene_tests scenes_tests ui_tests audio_tests animation_tests dungeon_tests building_tests || exit /b 1
@@ -70,13 +68,26 @@ cmake -B %build_dir% -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=%build_type% %optio
 cmake --build %build_dir% -j %JOBS%
 exit /b
 
+rem One directory per game: going from one to the other rebuilds nothing.
+:package
+set game=%2
+if "%game%"=="" set game=bullethell
+set build_dir=build-package
+if not "%game%"=="bullethell" set build_dir=build-package-%game%
+cmake -B %build_dir% -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DSOLYPENGINE_EDITOR=OFF -DSOLYPENGINE_ASCII=OFF -DSOLYPENGINE_PACKAGE=ON -DSOLYPENGINE_PACKAGE_GAME=%game% || exit /b 1
+cmake --build %build_dir% -j %JOBS% --target engine || exit /b 1
+echo.
+echo The package: %~dp0dist\%game%.exe
+exit /b 0
+
 :help
 echo Usage: %0 [debug^|release^|editor^|package^|test]
 echo.
 echo   debug    (default) no optimization, in build\
 echo   release  -O3, without the editor: to ship, in build-release\
 echo   editor   opens in the editor, with a Play button; -O2, in build-editor\
-echo   package  one executable with everything in it, to hand out: dist\bullethell.exe
+echo   package  one executable with everything in it, to hand out: dist\bullethell.exe,
+echo            or that of the game named after it: %0 package tactical
 echo   test     builds and runs the headless tests, in build-tests\
 echo.
 echo Environment: JOBS, files compiled at once (default 4: each takes RAM).

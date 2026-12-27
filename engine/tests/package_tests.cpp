@@ -17,9 +17,13 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
+
+// What is known of bullethell's files is only checked in its package.
+bool const kBulletHell = !std::strcmp(PACKAGED_GAME, "bullethell");
 
 int g_failures = 0;
 int g_checks = 0;
@@ -67,9 +71,10 @@ void test_libraries()
         for (auto const& system : find()->systems)
             systems.push_back(system.name());
         // Nothing refers to their files: left out, were they in a static library.
-        CHECK(std::count(systems.begin(), systems.end(), "EnemyAISystem") == 1, "not once among %zu", systems.size());
+        if (kBulletHell)
+            CHECK(std::count(systems.begin(), systems.end(), "EnemyAISystem") == 1, "not once among %zu", systems.size());
         std::size_t files = 0;
-        for ([[maybe_unused]] auto const& file : std::filesystem::directory_iterator(SOURCE_DIRECTORY "/bullethell/src/systems"))
+        for ([[maybe_unused]] auto const& file : std::filesystem::directory_iterator(SOURCE_DIRECTORY "/" PACKAGED_GAME "/src/systems"))
             ++files;
         CHECK(systems.size() == files, "%zu systems in %zu files", systems.size(), files);
     }
@@ -93,6 +98,8 @@ void test_files()
         { "./renderers/shaders/lighting.glsl", "graphics/shaders/lighting.glsl" },
     };
     for (auto const& file : files) {
+        if (!kBulletHell && std::string_view(file.path).starts_with("./games/"))
+            continue;
         std::ifstream in(std::string(SOURCE_DIRECTORY "/") + file.source, std::ios::binary);
         std::string const expected { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
         auto const found = assets::find_embedded_file(file.path);
@@ -103,6 +110,11 @@ void test_files()
         CHECK(renderer::asset_exists(file.path), "%s", file.path);
     }
     CHECK(!assets::find_embedded_file("./games/Nothing.glb"), "found what isn't");
+
+    if (!kBulletHell) {
+        CHECK(!assets::embedded_files_in("./games/" PACKAGED_GAME).empty(), "none of the game's files");
+        return;
+    }
 
     // Every scene, as the scenes plugin lists them.
     auto const scenes = assets::embedded_files_in("./games/scenes");
@@ -122,13 +134,16 @@ void test_files()
 void test_raylib()
 {
     renderer::read_embedded_assets();
-    char *text = LoadFileText("./games/shaders/dissolve.fs");
-    CHECK(text && std::strlen(text) == assets::find_embedded_file("./games/shaders/dissolve.fs")->size(), "not the text");
-    UnloadFileText(text);
-    int count = 0;
-    ModelAnimation *animations = LoadModelAnimations("./games/Robot.glb", &count);
-    CHECK(count > 0, "no animation in the robot");
-    UnloadModelAnimations(animations, count);
+    char *text = nullptr;
+    if (kBulletHell) {
+        text = LoadFileText("./games/shaders/dissolve.fs");
+        CHECK(text && std::strlen(text) == assets::find_embedded_file("./games/shaders/dissolve.fs")->size(), "not the text");
+        UnloadFileText(text);
+        int count = 0;
+        ModelAnimation *animations = LoadModelAnimations("./games/Robot.glb", &count);
+        CHECK(count > 0, "no animation in the robot");
+        UnloadModelAnimations(animations, count);
+    }
     int size = 0;
     CHECK(!LoadFileData("./games/Nothing.glb", &size), "read what isn't");
     // Files next to the game still work.
