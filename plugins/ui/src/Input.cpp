@@ -144,7 +144,8 @@ void Interface::select(ecs::registry& reg, std::size_t index)
         }
 }
 
-// To the nearest one that way; up and down, around when there is none.
+// To the nearest one that way; when there is none, up and down go around, left
+// and right to another row.
 void Interface::go(ecs::registry& reg, glm::vec2 way)
 {
     if (!_selected)
@@ -157,6 +158,8 @@ void Interface::go(ecs::registry& reg, glm::vec2 way)
     std::optional<std::size_t> around;
     float least = 0.0f;
     float farthest = 0.0f;
+    std::optional<std::size_t> aside;
+    float least_aside = 0.0f;
     for (std::size_t i = 0; i < _targets.size(); ++i) {
         Target const& to = _targets[i];
         if (i == *_selected || !to.keyboard)
@@ -167,9 +170,14 @@ void Interface::go(ecs::registry& reg, glm::vec2 way)
         float const gap = (edge(to, -sign) - edge(from, sign)) * sign;
         if (gap > -0.5f * std::min(from.size[along], to.size[along]) - 0.5f) {
             // In another row, a bit aside is still below; in the same, beside.
-            if (along == 0 && apart > 0.0f)
-                continue;
             float const cost = std::max(gap, 0.0f) + 2.0f * apart;
+            if (along == 0 && apart > 0.0f) {
+                if (gap >= 0.0f && (!aside || cost < least_aside)) {
+                    aside = i;
+                    least_aside = cost;
+                }
+                continue;
+            }
             if (!best || cost < least) {
                 best = i;
                 least = cost;
@@ -182,8 +190,8 @@ void Interface::go(ecs::registry& reg, glm::vec2 way)
             }
         }
     }
-    if (best || around) {
-        select(reg, best ? *best : *around);
+    if (best || around || aside) {
+        select(reg, best ? *best : around ? *around : *aside);
         return;
     }
     // Alone there: what is to be read.
