@@ -35,6 +35,7 @@ out vec3 fragNormal;
 out vec2 fragTexCoord;
 out vec4 fragColor;
 out vec3 fragLocal;
+flat out vec3 fragHalf; // a box's size, halved; 0 for a model
 
 mat4 boneMatrix(int index)
 {
@@ -76,6 +77,7 @@ void main()
     vec4 world = model*position;
     fragPosition = world.xyz;
     fragLocal = position.xyz*vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
+    fragHalf = instanceExtras == 1 ? vec3(0.0) : 0.5*vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
     fragNormal = transpose(inverse(mat3(model)))*normal.xyz;
     fragTexCoord = vertexTexCoord;
     fragColor = vertexColor*tint;

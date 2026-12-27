@@ -40,12 +40,13 @@ void ScreenEffects::init(ShaderLibrary const &library)
     _sky = library.load_screen_shader("sky.fs");
     _occlusion = library.load_screen_shader("occlusion.fs");
     _post = library.load_screen_shader("post.fs");
+    _bloom = library.load_screen_shader("bloom.fs");
 }
 
 void ScreenEffects::shutdown()
 {
     release_targets();
-    for (Shader *shader : { &_sky, &_occlusion, &_post }) {
+    for (Shader *shader : { &_sky, &_occlusion, &_post, &_bloom }) {
         if (shader->id != 0)
             UnloadShader(*shader);
         *shader = Shader{};
@@ -61,6 +62,11 @@ void ScreenEffects::release_targets()
     }
     if (_hidden.id != 0)
         UnloadRenderTexture(_hidden);
+    for (RenderTexture2D& bright : _bright) {
+        if (bright.id != 0)
+            UnloadRenderTexture(bright);
+        bright = RenderTexture2D{};
+    }
     _world = RenderTexture2D{};
     _hidden = RenderTexture2D{};
 }
@@ -88,6 +94,8 @@ bool ScreenEffects::ensure_targets(int width, int height)
     rlDisableFramebuffer();
     _world = target;
     _hidden = LoadRenderTexture(std::max(width / 2, 1), std::max(height / 2, 1));
+    for (RenderTexture2D& bright : _bright)
+        bright = LoadRenderTexture(std::max(width / 8, 1), std::max(height / 8, 1));
     if (!complete || _hidden.id == 0) {
         TraceLog(LOG_WARNING, "EFFECTS: no render texture - the world is drawn without them");
         release_targets();
@@ -96,14 +104,17 @@ bool ScreenEffects::ensure_targets(int width, int height)
         return false;
     }
     SetTextureFilter(_world.texture, TEXTURE_FILTER_BILINEAR);
-    for (Texture2D const &texture : { _world.texture, _world.depth, _hidden.texture })
+    for (RenderTexture2D const& bright : _bright)
+        SetTextureFilter(bright.texture, TEXTURE_FILTER_BILINEAR);
+    for (Texture2D const &texture : { _world.texture, _world.depth, _hidden.texture, _bright[0].texture, _bright[1].texture })
         SetTextureWrap(texture, TEXTURE_WRAP_CLAMP);
     return true;
 }
 
 bool ScreenEffects::begin(Environment const &environment, ::Color clear)
 {
-    bool const wanted = environment.antialias || environment.ambient_occlusion > 0.0f || environment.vignette > 0.0f || environment.monochrome > 0.0f;
+    bool const wanted = environment.antialias || environment.ambient_occlusion > 0.0f || environment.vignette > 0.0f || environment.monochrome > 0.0f
+        || environment.bloom > 0.0f || environment.sun_rays > 0.0f || environment.saturation != 1.0f || environment.contrast != 1.0f;
     if (!wanted || _post.id == 0 || !ensure_targets(GetRenderWidth(), GetRenderHeight()))
         return false;
     BeginTextureMode(_world);
@@ -113,6 +124,8 @@ bool ScreenEffects::begin(Environment const &environment, ::Color clear)
 
 void ScreenEffects::draw_sky(Environment const &environment, SceneUniforms const &scene, CameraView const &view)
 {
+    _shadow_map = scene.shadow_light >= 0 ? scene.shadow_map : 0;
+    _light_view_projection = scene.light_view_projection;
     if (!environment.sky || _sky.id == 0)
         return;
     float const half = std::tan(glm::radians(view.fov) * 0.5f);
@@ -166,17 +179,43 @@ void ScreenEffects::finish(Environment const &environment, CameraView const &vie
     EndTextureMode();
     glm::vec2 const planes{ view.near_plane, view.far_plane };
     bool const occlusion = environment.ambient_occlusion > 0.0f && _occlusion.id != 0;
-    if (occlusion) {
+    bool const rays = environment.sun_rays > 0.0f && _shadow_map != 0 && _occlusion.id != 0;
+    if (occlusion || rays) {
         float const half = std::tan(glm::radians(view.fov) * 0.5f);
         BeginTextureMode(_hidden);
         BeginShaderMode(_occlusion);
         set(_occlusion, "halfSize", glm::vec2(half * view.width / std::max(view.height, 1.0f), half));
         set(_occlusion, "planes", planes);
-        set(_occlusion, "radius", environment.occlusion_radius);
+        set(_occlusion, "radius", occlusion ? environment.occlusion_radius : 0.0f);
+        set(_occlusion, "raysReach", rays ? environment.sun_rays_reach : 0.0f);
+        if (rays) {
+            float const aspect = view.height > 0.0f ? view.width / view.height : 1.0f;
+            set(_occlusion, "eye", view.eye);
+            set(_occlusion, "viewForward", view.forward);
+            set(_occlusion, "viewRight", view.right * half * aspect);
+            set(_occlusion, "viewUp", view.up * half);
+            SetShaderValueMatrix(_occlusion, GetShaderLocation(_occlusion, "lightViewProj"), _light_view_projection);
+            set(_occlusion, "shadowMap", Texture2D{ _shadow_map, 1, 1, 1, 19 });
+        }
         set(_occlusion, "depthMap", _world.depth);
         cover(_world.texture, static_cast<float>(_hidden.texture.width), static_cast<float>(_hidden.texture.height));
         EndShaderMode();
         EndTextureMode();
+    }
+    bool const bloom = environment.bloom > 0.0f && _bloom.id != 0 && _bright[0].id != 0 && _bright[1].id != 0;
+    if (bloom) {
+        glm::vec2 const texel{ 1.0f / static_cast<float>(_bright[0].texture.width), 1.0f / static_cast<float>(_bright[0].texture.height) };
+        auto const pass = [&](Texture2D const& from, RenderTexture2D const& to, glm::vec2 along) {
+            BeginTextureMode(to);
+            BeginShaderMode(_bloom);
+            set(_bloom, "along", along);
+            cover(from, static_cast<float>(to.texture.width), static_cast<float>(to.texture.height));
+            EndShaderMode();
+            EndTextureMode();
+        };
+        pass(_world.texture, _bright[0], { 0.0f, 0.0f });
+        pass(_bright[0].texture, _bright[1], { texel.x, 0.0f });
+        pass(_bright[1].texture, _bright[0], { 0.0f, texel.y });
     }
     BeginShaderMode(_post);
     set(_post, "planes", planes);
@@ -191,8 +230,14 @@ void ScreenEffects::finish(Environment const &environment, CameraView const &vie
     set(_post, "smoothing", environment.antialias ? 1.0f : 0.0f);
     set(_post, "fog", environment.fog ? glm::vec2(environment.fog_start, environment.fog_end) : glm::vec2(view.far_plane * 0.5f, view.far_plane));
     set(_post, "depthMap", _world.depth);
-    if (occlusion)
+    if (occlusion || rays)
         set(_post, "occlusionMap", _hidden.texture);
+    set(_post, "rays", rays ? rgb(environment.sun_rays_color) * environment.sun_rays : glm::vec3(0.0f));
+    set(_post, "bloom", bloom ? environment.bloom : 0.0f);
+    if (bloom)
+        set(_post, "bloomMap", _bright[0].texture);
+    set(_post, "saturation", environment.saturation);
+    set(_post, "contrast", environment.contrast);
     rlDisableColorBlend();
     cover(_world.texture, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()));
     EndShaderMode();

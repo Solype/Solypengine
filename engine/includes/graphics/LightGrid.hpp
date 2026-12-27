@@ -32,6 +32,9 @@ struct LightGrid {
     // How many along x, y and z. 0: no such light.
     glm::ivec3 size{ 0 };
     float most = 4.0f;
+    // Its cells have the light of the sky too, as much as gets there: in the grid,
+    // the ambient Lights add nothing. False: they do, everywhere.
+    bool sky = false;
     // x first, then y, then z.
     std::vector<Cell> cells;
     // Another one each time something changed: the renderer only looks then.

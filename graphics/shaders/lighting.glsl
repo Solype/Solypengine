@@ -59,6 +59,10 @@ uniform vec3 gridSize;   // in cells
 uniform float gridCell;
 uniform float gridColumns; // layers in a row of the picture
 uniform float gridMost;    // 0: none
+uniform int gridSky;       // 1: the ambient light is in it (LightGrid::sky)
+
+uniform int detailed;      // Environment::detailed
+uniform float reflections; // Environment::reflections
 
 // 1 = fully lit, 0 = fully in shadow. Surfaces facing away from the light
 // get a bigger depth bias (they're the ones prone to self-shadowing
@@ -158,6 +162,17 @@ vec4 solyGridLayer(vec2 at, float layer)
     return textureLod(lightGrid, (first + at)/vec2(textureSize(lightGrid, 0)), 0.0);
 }
 
+// The same at a point, in cells; what is solid has none.
+vec3 solyGridAt(vec3 at)
+{
+    at = clamp(at, vec3(0.5), gridSize - 0.5);
+    float layer = floor(at.z - 0.5);
+    vec4 light = mix(solyGridLayer(at.xy, layer), solyGridLayer(at.xy, min(layer + 1.0, gridSize.z - 1.0)), at.z - 0.5 - layer);
+    // Less and less where there is hardly any air, rather than all at once.
+    vec3 root = light.rgb/max(light.a, 0.15);
+    return root*root*gridMost;
+}
+
 // The light of the air in front of a surface: what is solid around counts for
 // nothing, so no wall lets any through nor darkens its corners.
 vec3 solyGridLight(vec3 position, vec3 normal)
@@ -169,11 +184,16 @@ vec3 solyGridLight(vec3 position, vec3 normal)
     float layer = floor(at.z - 0.5);
     vec4 light = mix(solyGridLayer(at.xy, layer), solyGridLayer(at.xy, min(layer + 1.0, gridSize.z - 1.0)), at.z - 0.5 - layer);
     vec3 root = light.rgb/max(light.a, 0.004);
+    vec3 here = root*root*gridMost;
+    // More on what faces the light: where there is more of it further on.
+    if (gridSky == 1)
+        here = max(here + clamp(solyGridAt(at + normal.xzy*1.3) - here, -0.45*here, 0.8*here), 0.0);
     // From all around, a little more from above.
-    return root*root*gridMost*(0.78 + 0.22*normal.y);
+    return here*(0.78 + 0.22*normal.y);
 }
 
-vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
+// `smoothness`: 0 rough, 1 polished; counts when `detailed`.
+vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine, float smoothness)
 {
     bool filmic = exposure > 0.0;
     if (filmic)
@@ -184,9 +204,26 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
     vec3 toView = normalize(viewPosition - position);
 
     vec3 diffuse = mix(groundAmbient, ambient, n.y*0.5 + 0.5);
-    if (gridMost > 0.0)
-        diffuse += solyGridLight(position, n);
     vec3 specular = vec3(0.0);
+    if (gridMost > 0.0) {
+        vec3 cell = (position.xzy - gridCorner)/gridCell;
+        bool within = all(greaterThan(cell, vec3(0.0))) && all(lessThan(cell, gridSize));
+        if (gridSky == 1 && within)
+            diffuse = vec3(0.0);
+        diffuse += solyGridLight(position, n);
+        // What is brighter a little further on, the way the eye bounces off.
+        float polish = reflections*specularStrength*specularScale*shine*smoothness;
+        if ((within || gridSky == 1) && polish > 0.0) {
+            float grazing = 1.0 - max(dot(n, toView), 0.0);
+            float grazing2 = grazing*grazing;
+            vec3 back = reflect(-toView, n);
+            // The sky, out of the grid.
+            vec3 seen = within ? solyGridAt(cell + n.xzy*0.6 + back.xzy*4.0) : ambient*clamp(back.y*2.0 + 0.3, 0.0, 1.0);
+            specular += seen*polish*(0.06 + 0.94*grazing2*grazing2*grazing);
+        }
+    }
+    bool fine = detailed == 1 && filmic;
+    float tight = fine ? exp2(3.0 + 6.0*smoothness) : shininess;
     for (int i = 0; i < lightCount; ++i) {
         vec3 toLight;
         float strength = 1.0;
@@ -216,7 +253,14 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
 
         diffuse += lightColor[i]*facing*strength;
         vec3 halfway = normalize(toLight + toView);
-        specular += lightColor[i]*pow(max(dot(n, halfway), 0.0), shininess)*specularStrength*specularScale*shine*strength;
+        float spot = pow(max(dot(n, halfway), 0.0), tight);
+        // As much light in a small spot as in a large one; more of it at a low angle.
+        if (fine) {
+            float low = 1.0 - max(dot(toView, halfway), 0.0);
+            float low2 = low*low;
+            spot *= (tight + 8.0)*0.02*min(facing*4.0, 1.0)*(1.0 + 10.0*low2*low2*low);
+        }
+        specular += lightColor[i]*spot*specularStrength*specularScale*shine*strength;
     }
     vec3 color = baseColor*diffuse + specular;
     if (!filmic)
@@ -224,6 +268,11 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
     color *= exposure;
     color = color*(2.51*color + 0.03)/(color*(2.43*color + 0.59) + 0.14);
     return pow(clamp(color, 0.0, 1.0), vec3(1.0/2.2));
+}
+
+vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine)
+{
+    return solyShade(baseColor, normal, position, shine, 0.5);
 }
 
 vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position)

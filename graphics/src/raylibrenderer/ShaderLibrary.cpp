@@ -56,6 +56,8 @@ char const *embedded_file(std::string const &name)
         return embedded_shaders::sky_fs;
     if (name == "occlusion.fs")
         return embedded_shaders::occlusion_fs;
+    if (name == "bloom.fs")
+        return embedded_shaders::bloom_fs;
     if (name == "post.fs")
         return embedded_shaders::post_fs;
     return nullptr;
@@ -377,6 +379,9 @@ void ShaderLibrary::find_locations(Program &program)
     loc.grid_cell = GetShaderLocation(s, "gridCell");
     loc.grid_columns = GetShaderLocation(s, "gridColumns");
     loc.grid_most = GetShaderLocation(s, "gridMost");
+    loc.grid_sky = GetShaderLocation(s, "gridSky");
+    loc.detailed = GetShaderLocation(s, "detailed");
+    loc.reflections = GetShaderLocation(s, "reflections");
     // Set once: nothing else ever binds a texture to that unit.
     set_int(s, loc.bone_texture, kBoneTextureSlot);
     set_int(s, loc.light_grid, kLightGridSlot);
@@ -470,6 +475,9 @@ void ShaderLibrary::upload_scene(Program &program)
     set_float(s, loc.fog_end, _scene.fog_end);
 
     set_float(s, loc.grid_most, _scene.grid_texture != 0 ? _scene.grid_most : 0.0f);
+    set_int(s, loc.grid_sky, _scene.grid_texture != 0 && _scene.grid_sky ? 1 : 0);
+    set_int(s, loc.detailed, _scene.detailed ? 1 : 0);
+    set_float(s, loc.reflections, _scene.reflections);
     if (_scene.grid_texture != 0) {
         set_vec3(s, loc.grid_corner, _scene.grid_corner);
         set_vec3(s, loc.grid_size, _scene.grid_size);

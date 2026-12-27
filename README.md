@@ -607,7 +607,9 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   unless a game asks: `filmic` (light added up as light,
   film-like tones), `sky` (gradient, sun, clouds), `ambient_occlusion`,
   `antialias` and `vignette`, the last three on the screen's picture only
-  (`ScreenEffects`). A `Cuboid` or a `Plane` can have a `Surface` (brick,
+  (`ScreenEffects`). So are `bloom`, `sun_rays`, `saturation` and `contrast`; `detailed` (worn edges,
+  each surface as smooth as it is) and `reflections` (of the `LightGrid`) are for filmic light.
+  With `LightGrid::sky`, the grid has the ambient light too. A `Cuboid` or a `Plane` can have a `Surface` (brick,
   concrete, wood, fabric, metal, tiles, planks, plaster, panels, stone...), computed, no texture.
 - Engine shaders: `graphics/shaders/` is the single source. CMake copies it
   to `./renderers/shaders` and embeds it as a fallback header. Debug builds

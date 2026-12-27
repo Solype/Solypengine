@@ -55,6 +55,23 @@ struct Environment {
     float monochrome = 0.0f;
     Color tint = Color::White;
     float grain = 0.0f;
+
+    // Up close: the edges of the boxes worn round, each surface as smooth or as
+    // rough as it is under the lights. For filmic light only.
+    bool detailed = false;
+    // How much what shines sends back of the LightGrid's light (0 to 1).
+    float reflections = 0.0f;
+    // What is nearly white glows around it (0 to 1).
+    float bloom = 0.0f;
+    // The dust of the air in the light of the first directional Light, with
+    // `shadows` (0 to 1): its rays, behind a window. Over that many world units.
+    float sun_rays = 0.0f;
+    float sun_rays_reach = 1200.0f;
+    Color sun_rays_color = Color::White;
+    // How strong the colors are, and how far apart dark and light (to 2): 1, as
+    // they are.
+    float saturation = 1.0f;
+    float contrast = 1.0f;
 };
 
 }

@@ -7,8 +7,8 @@
 namespace renderer {
 
 // What is done to the screen's 3D world as a picture: the sky behind it, then
-// over it ambient occlusion, smoothed edges and darker corners (sky.fs,
-// occlusion.fs, post.fs). Only what Environment asks for; without its shaders
+// over it ambient occlusion, the sun's rays, bloom, smoothed edges, other colors
+// and darker corners (sky.fs, occlusion.fs, bloom.fs, post.fs). Only what Environment asks for; without its shaders
 // or its textures, the world is drawn straight to the screen as before.
 //
 // Only ever used from the render thread, while the window exists.
@@ -30,8 +30,13 @@ private:
     Shader _sky{};
     Shader _occlusion{};
     Shader _post{};
+    Shader _bloom{};
     RenderTexture2D _world{}; // its depth is a texture
     RenderTexture2D _hidden{};
+    RenderTexture2D _bright[2]{};
+    // Of the sun, for its rays: as the last draw_sky was given.
+    unsigned int _shadow_map = 0;
+    Matrix _light_view_projection{};
 };
 
 }

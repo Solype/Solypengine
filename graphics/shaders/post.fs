@@ -1,6 +1,7 @@
 #version 330
 // Solypengine last pass over the 3D world, before the 2D: ambient occlusion
-// (occlusion.fs), jagged edges smoothed (FXAA), darker corners.
+// and the rays of the sun (occlusion.fs), jagged edges smoothed (FXAA), what is
+// bright glowing (bloom.fs), its colors, darker corners.
 in vec2 fragTexCoord;
 out vec4 finalColor;
 
@@ -9,6 +10,11 @@ uniform sampler2D depthMap;
 uniform sampler2D occlusionMap;
 uniform vec2 planes;
 uniform float occlusion; // strength, 0: none
+uniform vec3 rays; // their color, 0: none
+uniform sampler2D bloomMap;
+uniform float bloom; // 0: none
+uniform float saturation;
+uniform float contrast;
 uniform float vignette;
 uniform float monochrome; // 0: the colors as they are
 uniform vec3 tint;
@@ -50,22 +56,31 @@ vec3 smoothed(vec2 at)
 void main()
 {
     vec3 color = smoothing > 0.5 ? smoothed(fragTexCoord) : texture(texture0, fragTexCoord).rgb;
-    if (occlusion > 0.0) {
+    if (occlusion > 0.0 || rays != vec3(0.0)) {
         // The 4x4 pattern averaged, over what is at the same distance.
         vec2 texel = 1.0/vec2(textureSize(occlusionMap, 0));
         float here = depthAt(fragTexCoord);
-        float sum = 0.0;
+        vec2 sum = vec2(0.0);
         float weights = 0.0001;
         for (int x = 0; x < 4; ++x) {
             for (int y = 0; y < 4; ++y) {
                 vec2 at = fragTexCoord + (vec2(x, y) - 1.5)*texel;
                 float weight = max(1.0 - abs(depthAt(at) - here)/(0.03*here + 1.0), 0.0) + 0.0005;
-                sum += textureLod(occlusionMap, at, 0.0).r*weight;
+                sum += textureLod(occlusionMap, at, 0.0).rg*weight;
                 weights += weight;
             }
         }
         float seen = 1.0 - clamp((here - fog.x)/max(fog.y - fog.x, 0.001), 0.0, 1.0);
-        color *= mix(1.0, sum/weights, occlusion*seen);
+        sum /= weights;
+        color *= mix(1.0, sum.r, occlusion*seen);
+        color += (1.0 - color)*rays*sum.g;
+    }
+    if (bloom > 0.0)
+        color += (1.0 - color)*min(textureLod(bloomMap, fragTexCoord, 0.0).rgb*bloom, 1.0);
+    if (saturation != 1.0 || contrast != 1.0) {
+        color = max(mix(vec3(lightOf(color)), color, saturation), 0.0);
+        // Around the middle, the black and the white where they are.
+        color = mix(color, color*color*(3.0 - 2.0*color), contrast - 1.0);
     }
     if (monochrome > 0.0) {
         // Grains of two pixels, others many times a second.

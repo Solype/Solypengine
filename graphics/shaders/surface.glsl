@@ -284,6 +284,62 @@ float solyRelief(int kind, vec2 p, float pixel, bool wall, bool looks, out vec3 
     return 1.0;
 }
 
+// From 0, rough, to 1, polished (solyShade).
+float solySmooth(int kind)
+{
+    switch (kind) {
+        case SOLY_TILES: return 0.80;
+        case SOLY_WOOD: return 0.62;
+        case SOLY_METAL: return 0.66;
+        case SOLY_PANELS: return 0.55;
+        case 0: return 0.50;
+        case SOLY_PLANKS:
+        case SOLY_STONE: return 0.36;
+        case SOLY_CONCRETE:
+        case SOLY_ASPHALT: return 0.30;
+        case SOLY_PLASTER: return 0.25;
+        default: return 0.10;
+    }
+}
+
+// What a box has besides its surface: its edges are worn, round and a little
+// paler, and what is plain isn't quite. `at` and `side`: in its own axes, from its
+// middle; `half`: its size, halved; `place`: the same point as the normal is.
+void solyBox(int kind, vec3 at, vec3 size, vec3 side, vec3 place, inout vec3 color, inout vec3 normal)
+{
+    vec3 dx = dFdx(at), dy = dFdy(at), wx = dFdx(place), wy = dFdy(place);
+    float pixel = max(length(dx), length(dy));
+    vec3 facing = abs(side);
+    // A sphere's.
+    if (max(facing.x, max(facing.y, facing.z)) < 0.999)
+        return;
+    int up = facing.x > 0.5 ? 0 : (facing.y > 0.5 ? 1 : 2);
+    int a = (up + 1)%3, b = (up + 2)%3;
+    if (kind == 0) {
+        vec2 p = vec2(at[a], at[b]) + size.x*3.0 + float(up)*40.0;
+        color *= 0.93 + 0.10*solyClouds(p*0.06) + 0.05*(solyGrain(p, vec2(0.6), pixel) - 0.5);
+    }
+    // Slabs side by side make one floor, or one wall: no edge between them.
+    const float kRound = 0.9;
+    float seen = 1.0 - clamp(pixel/kRound, 0.0, 1.0);
+    if (seen <= 0.0 || (size[a] > 60.0 && size[b] > 60.0))
+        return;
+    vec2 away = vec2(size[a] - abs(at[a]), size[b] - abs(at[b]));
+    float radius = min(kRound, 0.35*min(size[a], size[b]));
+    vec2 bend = clamp(1.0 - away/radius, 0.0, 1.0)*vec2(sign(at[a]), sign(at[b]))*seen;
+    if (bend == vec2(0.0))
+        return;
+    // Its two axes along the surface, as the normal is.
+    float xx = dot(wx, wx), xy = dot(wx, wy), yy = dot(wy, wy);
+    float whole = xx*yy - xy*xy;
+    if (whole <= 0.0)
+        return;
+    vec3 alongA = wx*(yy*dx[a] - xy*dy[a]) + wy*(xx*dy[a] - xy*dx[a]);
+    vec3 alongB = wx*(yy*dx[b] - xy*dy[b]) + wy*(xx*dy[b] - xy*dx[b]);
+    normal = normalize(normal + (alongA*bend.x + alongB*bend.y)/whole*0.8);
+    color *= 1.0 + 0.12*max(abs(bend.x), abs(bend.y));
+}
+
 void solySurface(int kind, vec3 at, vec3 facing, inout vec3 color, inout vec3 normal, inout float shine)
 {
     if (kind <= 0)

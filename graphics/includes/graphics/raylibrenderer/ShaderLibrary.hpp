@@ -59,6 +59,10 @@ struct SceneUniforms {
     float grid_cell = 1.0f;
     float grid_columns = 1.0f;
     float grid_most = 0.0f;
+    bool grid_sky = false;
+
+    bool detailed = false; // Environment's
+    float reflections = 0.0f;
 };
 
 // Every shader the 3D pass uses: the engine's lit shader, the depth-only
@@ -132,6 +136,9 @@ public:
             int bone_texture = -1;
             int ground_ambient = -1;
             int exposure = -1;
+            int grid_sky = -1;
+            int detailed = -1;
+            int reflections = -1;
             int shadow_world_texel = -1;
             int surface = -1;
             int light_grid = -1;

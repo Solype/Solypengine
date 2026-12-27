@@ -206,6 +206,7 @@ void RaylibRenderSystem::show_light_grid(LightGrid const& grid, SceneUniforms& s
     scene.grid_cell = grid.cell;
     scene.grid_columns = static_cast<float>(columns);
     scene.grid_most = grid.most;
+    scene.grid_sky = grid.sky;
 }
 
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
@@ -360,6 +361,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     base_scene.shininess = environment.shininess;
     base_scene.exposure = environment.filmic && any_light ? environment.exposure : 0.0f;
     base_scene.ground_light = { environment.ground_light.r(), environment.ground_light.g(), environment.ground_light.b() };
+    base_scene.detailed = environment.detailed;
+    base_scene.reflections = environment.reflections;
     base_scene.fog = environment.fog;
     base_scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };
     base_scene.fog_start = environment.fog_start;

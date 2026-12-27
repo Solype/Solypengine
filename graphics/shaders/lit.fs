@@ -15,6 +15,7 @@ in vec3 fragNormal;
 in vec2 fragTexCoord;
 in vec4 fragColor;
 in vec3 fragLocal;
+flat in vec3 fragHalf;
 out vec4 finalColor;
 
 uniform sampler2D texture0;
@@ -39,14 +40,20 @@ void main()
 
     vec3 normal = fragNormal;
     float shine = 1.0;
+    vec3 side = vec3(0.0);
+    // The normal in the same axes: which side of the box this is.
+    if (surfaceKind == SOLY_PLANKS || detailed == 1)
+        side = normalize(cross(dFdx(fragLocal), dFdy(fragLocal)));
     if (surfaceKind == SOLY_PLANKS) {
-        // The normal in the same axes: which side of the box this is.
-        vec3 side = normalize(cross(dFdx(fragLocal), dFdy(fragLocal)));
         solySurface(surfaceKind, fragLocal, side, base.rgb, side, shine);
     } else if (surfaceKind > 0) {
         normal = normalize(normal);
         solySurface(surfaceKind, fragPosition, normal, base.rgb, normal, shine);
     }
-    vec3 color = solyShade(base.rgb, normal, fragPosition, shine);
+    if (detailed == 1 && fragHalf.x > 0.0) {
+        normal = normalize(normal);
+        solyBox(surfaceKind, fragLocal, fragHalf, side, fragPosition, base.rgb, normal);
+    }
+    vec3 color = solyShade(base.rgb, normal, fragPosition, shine, solySmooth(surfaceKind));
     finalColor = vec4(solyFog(color, fragPosition), base.a);
 }
