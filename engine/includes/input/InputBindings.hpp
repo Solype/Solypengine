@@ -45,6 +45,10 @@ struct InputBindings {
     // are the game's own (several keys may share one).
     std::vector<Key> keys;
     std::vector<Button> mouse_buttons;
+    // Bits that turning the wheel away from the player, or toward them,
+    // presses: until a tick has seen them.
+    std::uint32_t wheel_up = 0;
+    std::uint32_t wheel_down = 0;
 
     // Those of the bits that a press switches on, and the next one off,
     // instead of being held. `toggled`: which are on.
@@ -52,6 +56,9 @@ struct InputBindings {
     std::uint32_t toggled = 0;
     // PlayerInputSystem's: what was held at the last frame.
     std::uint32_t held_before = 0;
+    // Its own too: what the wheel presses, and the last tick before it did.
+    std::uint32_t wheel_held = 0;
+    std::uint64_t wheel_tick = 0;
 
     std::vector<Axis> mouse_axes;
     // Each axis is clamped to its range after the mouse moved it.

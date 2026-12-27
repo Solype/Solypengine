@@ -24,6 +24,11 @@ void PlayerInputSystem::execute(float, Accessor sys_con, ecs::Command&)
         }
     }
 
+    float turned = 0.0f;
+    if (auto wheel = sys_con.event<input::MouseWheelEvent>(); wheel.is_valid())
+        for (auto const& turn : wheel->read())
+            turned += turn.y;
+
     auto keys = sys_con.resource<input::ButtonInput<input::KeyCode>>();
     auto mouse = sys_con.resource<input::ButtonInput<input::MouseButton>>();
 
@@ -34,6 +39,7 @@ void PlayerInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             player_input.buttons = bindings.toggled;
             // A key still down when it's enabled again isn't a new press.
             bindings.held_before = ~0u;
+            bindings.wheel_held = 0;
             continue;
         }
 
@@ -61,6 +67,14 @@ void PlayerInputSystem::execute(float, Accessor sys_con, ecs::Command&)
             for (auto const& binding : bindings.mouse_buttons)
                 if (mouse->pressed(binding.button) || mouse->just_pressed(binding.button))
                     buttons |= binding.bits;
+        // A tick has seen it since.
+        if (bindings.wheel_tick != next_tick)
+            bindings.wheel_held = 0;
+        if (turned != 0.0f) {
+            bindings.wheel_held |= turned > 0.0f ? bindings.wheel_up : bindings.wheel_down;
+            bindings.wheel_tick = next_tick;
+        }
+        buttons |= bindings.wheel_held;
         bindings.toggled ^= buttons & ~bindings.held_before & bindings.toggles;
         bindings.held_before = buttons;
         player_input.buttons = (buttons & ~bindings.toggles) | bindings.toggled;

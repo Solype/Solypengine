@@ -14,7 +14,7 @@
 // system and before the frame's ticks: bound keys and buttons set their
 // bits, bound mouse axes move PlayerInput::axes. A key counts as held if
 // it is down or was pressed since the last tick, so a tap shorter than a
-// frame still reaches the simulation.
+// frame still reaches the simulation; so does a turn of the wheel.
 class PlayerInputSystem : public ecs::BaseSystem<
     ecs::Components<input::PlayerInput, input::InputBindings>,
     ecs::Resources<
@@ -22,7 +22,7 @@ class PlayerInputSystem : public ecs::BaseSystem<
         input::ButtonInput<input::MouseButton>,
         ecs::EngineState
     >,
-    ecs::Events<input::CursorMovedEvent>
+    ecs::Events<input::CursorMovedEvent, input::MouseWheelEvent>
 > {
 public:
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Input; }

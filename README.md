@@ -402,7 +402,7 @@ Input for the simulation:
   `buttons` into `previous_buttons` after every tick, which is what
   `PlayerInput::just_pressed` compares against.
 - Add `input::InputBindings` next to it to drive it from this machine's
-  keyboard and mouse: key/button → bits, mouse motion (added) or cursor
+  keyboard and mouse: key/button/turn of the wheel → bits, mouse motion (added) or cursor
   position (set) → axis with a scale, a clamp range per axis, and
   `enabled` (off on menus). bullethell binds motion to a yaw and a pitch
   axis; a top-down game would bind the cursor position instead. The engine's
