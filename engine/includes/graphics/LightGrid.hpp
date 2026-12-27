@@ -22,6 +22,10 @@ struct LightGrid {
     // Anything between: something thinner than its cell. It counts for that much,
     // and stops the Lights that walls do (Light::stopped), but for what it is
     // itself: the back of a chair isn't in the shadow of its front.
+    // From `kHalf` to `kHalf` + 3: a wall at 45 degrees through it, along z. Solid is
+    // the half on the side of a corner, x + 2 * y of it (each 0 or 1) over `kHalf`; the
+    // Lights go through the other half.
+    static constexpr std::uint8_t kHalf = 2;
     struct Cell {
         std::uint8_t r = 0, g = 0, b = 0, open = 0;
     };

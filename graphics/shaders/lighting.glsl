@@ -112,7 +112,8 @@ ivec2 solyGridTexel(ivec3 cell)
 }
 
 // Nothing solid in the grid between a surface and a light, from cell to cell. What
-// the surface is itself, if thinner than its cells, doesn't count.
+// the surface is itself, if thinner than its cells, doesn't count. Of a cell cut in
+// two (LightGrid::kHalf), only its solid half stops it.
 bool solyReached(vec3 position, vec3 normal, vec3 light)
 {
     ivec3 most = ivec3(gridSize) - 1;
@@ -138,14 +139,25 @@ bool solyReached(vec3 position, vec3 normal, vec3 light)
     vec3 next = (vec3(cell) + max(sign(way), 0.0) - from)/way;
     ivec2 texel = solyGridTexel(cell);
     bool itself = start <= 0.0;
+    float since = start;
     for (int i = 0; i < 256; ++i) {
         float until = min(next.x, min(next.y, next.z));
         // Not the last one: a lamp may be in what holds it.
         if (until >= end)
             return true;
         float open = texelFetch(lightGrid, texel, 0).a;
-        if (open <= 0.0 || (open < 0.999 && !itself))
+        int cut = int(open*255.0 + 0.5) - 2;
+        if (cut >= 0 && cut < 4) {
+            // How far from the corner of what is solid, where it comes in and out.
+            vec2 corner = floor(from.xy + way.xy*(since + until)*0.5) + vec2(cut & 1, cut >> 1);
+            vec2 into = abs(from.xy + way.xy*since - corner);
+            vec2 out_ = abs(from.xy + way.xy*until - corner);
+            if (min(into.x + into.y, out_.x + out_.y) < 0.98)
+                return false;
+        } else if (open <= 0.0 || (open < 0.999 && !itself)) {
             return false;
+        }
+        since = until;
         itself = itself && open < 0.999;
         if (next.x <= until) {
             texel.x += turn.x;
