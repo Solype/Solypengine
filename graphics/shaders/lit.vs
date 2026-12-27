@@ -23,7 +23,7 @@ out vec3 fragPosition;
 out vec3 fragNormal;
 out vec2 fragTexCoord;
 out vec4 fragColor;
-out vec3 fragLocal; // in the model's own axes, at its size (surface.glsl)
+out vec3 fragLocal; // in the model's own axes, at rest, at its size (surface.glsl)
 flat out vec3 fragHalf; // see lit_instanced.vs
 void main()
 {
@@ -40,7 +40,7 @@ void main()
     }
     fragPosition = vec3(matModel*position);
     fragNormal = vec3(matNormal*normal);
-    fragLocal = position.xyz*vec3(length(matModel[0].xyz), length(matModel[1].xyz), length(matModel[2].xyz));
+    fragLocal = vertexPosition*vec3(length(matModel[0].xyz), length(matModel[1].xyz), length(matModel[2].xyz));
     fragHalf = vec3(0.0);
     fragTexCoord = vertexTexCoord;
     fragColor = vertexColor;

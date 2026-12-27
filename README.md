@@ -627,6 +627,10 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   collisions stay separate (`physics::Collider3D` entities). bullethell
   draws its dungeon walls this way, by squares of 8 cells
   (`dungeon_wall_chunks`).
+- The shadows of those chunks, and of the models that haven't moved for 30 frames, are
+  drawn once and kept: each frame copies them, then adds those of what moves.
+- `MeshRenderer::shadow = false`: a model that casts none. `draw_distance`: not drawn from
+  further. `ModelAsset(path, degrees)`: the faces that meet at less than that angle are smoothed.
 - What the opaque boxes of those chunks hide isn't drawn, nor put in the shadow
   map when it is the sun they hide it from (`renderer::HiddenBoxes`, a small
   depth picture made on the CPU). So chunks the size of a room, not of the level;

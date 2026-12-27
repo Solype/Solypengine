@@ -11,6 +11,8 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -241,6 +243,40 @@ void merge_meshes_by_material(Model &model)
     std::copy(materials.begin(), materials.end(), model.meshMaterial);
 }
 
+// The normal of each corner: that of the faces around its place that turn from
+// its own by less than the angle of that cosine, the large ones counting more.
+void smooth_normals(Mesh &mesh, float least)
+{
+    if (mesh.vertices == nullptr || mesh.normals == nullptr)
+        return;
+    auto const place = [&](int v) { return Vector3{ mesh.vertices[v * 3], mesh.vertices[v * 3 + 1], mesh.vertices[v * 3 + 2] }; };
+    // To the bit: what a file splits at an edge is written twice the same.
+    std::map<std::array<float, 3>, std::vector<Vector3>> around;
+    auto const key = [](Vector3 at) { return std::array<float, 3>{ at.x, at.y, at.z }; };
+    for (int t = 0; t < mesh.triangleCount; ++t) {
+        int const corner[3] = { mesh.indices ? mesh.indices[t * 3] : t * 3, mesh.indices ? mesh.indices[t * 3 + 1] : t * 3 + 1, mesh.indices ? mesh.indices[t * 3 + 2] : t * 3 + 2 };
+        Vector3 const a = place(corner[0]), b = place(corner[1]), c = place(corner[2]);
+        // As long as twice the face is large.
+        Vector3 const face = Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(c, a));
+        for (Vector3 const at : { a, b, c })
+            around[key(at)].push_back(face);
+    }
+    for (int v = 0; v < mesh.vertexCount; ++v) {
+        Vector3 const own{ mesh.normals[v * 3], mesh.normals[v * 3 + 1], mesh.normals[v * 3 + 2] };
+        Vector3 sum{};
+        for (Vector3 const face : around[key(place(v))])
+            if (Vector3DotProduct(face, own) > least * Vector3Length(face))
+                sum = Vector3Add(sum, face);
+        if (Vector3Length(sum) <= 0.0f)
+            continue;
+        sum = Vector3Normalize(sum);
+        std::memcpy(mesh.normals + v * 3, &sum, sizeof(sum));
+    }
+    if (mesh.animNormals != nullptr)
+        std::memcpy(mesh.animNormals, mesh.normals, static_cast<std::size_t>(mesh.vertexCount) * sizeof(Vector3));
+    UpdateMeshBuffer(mesh, 2, mesh.normals, mesh.vertexCount * static_cast<int>(sizeof(Vector3)), 0);
+}
+
 // One bone's skinning matrix (bind-pose inverse, then the animated pose)
 // for one frame — the exact math of raylib's UpdateModelAnimationBones,
 // which however redoes it for every mesh of the model on every call.
@@ -387,7 +423,7 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
             }
             else if constexpr (std::is_same_v<T, assets::ModelAsset>)
             {
-                load_model(id, asset.get_path());
+                load_model(id, asset.get_path(), asset.get_smooth());
             }
             else if constexpr (std::is_same_v<T, assets::RenderTargetAsset>)
             {
@@ -400,7 +436,7 @@ void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVar
     }
 }
 
-void RaylibRenderer::load_model(AssetId id, std::string const& path)
+void RaylibRenderer::load_model(AssetId id, std::string const& path, float smooth)
 {
     LoadedModel loaded;
     loaded.model = LoadModel(path.c_str());
@@ -411,6 +447,9 @@ void RaylibRenderer::load_model(AssetId id, std::string const& path)
     }
 
     int const meshes_in_file = loaded.model.meshCount;
+    if (smooth > 0.0f)
+        for (int m = 0; m < loaded.model.meshCount; ++m)
+            smooth_normals(loaded.model.meshes[m], std::cos(smooth * DEG2RAD));
     merge_meshes_by_material(loaded.model);
     TraceLog(LOG_INFO, "MODEL: [%s] %d meshes merged into %d (one per material where possible)",
         path.c_str(), meshes_in_file, loaded.model.meshCount);
@@ -916,8 +955,40 @@ void RaylibRenderer::reload_shaders_if_changed() const
 
 bool RaylibRenderer::ensure_shadow_target() const
 {
-    if (_shadow_target.id != 0)
-        return true;
+    return _shadow_target.id != 0 || make_shadow_target(_shadow_target);
+}
+
+bool RaylibRenderer::begin_still_shadows() const
+{
+    if (!_depth_pass || (_still_shadows.id == 0 && !make_shadow_target(_still_shadows)))
+        return false;
+    // The same size and the same camera: only where it goes changes.
+    rlDrawRenderBatchActive();
+    rlEnableFramebuffer(_still_shadows.id);
+    rlClearScreenBuffers();
+    return true;
+}
+
+void RaylibRenderer::end_still_shadows() const
+{
+    rlDrawRenderBatchActive();
+    rlEnableFramebuffer(_shadow_target.id);
+}
+
+bool RaylibRenderer::put_still_shadows() const
+{
+    if (_still_shadows.id == 0)
+        return false;
+    constexpr int kDepth = 0x00000100; // GL_DEPTH_BUFFER_BIT
+    rlBindFramebuffer(RL_READ_FRAMEBUFFER, _still_shadows.id);
+    rlBindFramebuffer(RL_DRAW_FRAMEBUFFER, _shadow_target.id);
+    rlBlitFramebuffer(0, 0, kShadowMapSize, kShadowMapSize, 0, 0, kShadowMapSize, kShadowMapSize, kDepth);
+    rlEnableFramebuffer(_shadow_target.id);
+    return true;
+}
+
+bool RaylibRenderer::make_shadow_target(RenderTexture2D& made)
+{
 
     // A depth-only render target (raylib's RenderTexture2D, with just the
     // depth attachment set): its width/height still have to be filled in,
@@ -945,7 +1016,7 @@ bool RaylibRenderer::ensure_shadow_target() const
         rlUnloadTexture(target.depth.id);
         return false;
     }
-    _shadow_target = target;
+    made = target;
     return true;
 }
 
@@ -1182,11 +1253,12 @@ void RaylibRenderer::close_window()
         _cutout_shader = Shader{};
         _meshes_loaded = false;
     }
-    if (_shadow_target.id != 0) {
-        rlUnloadTexture(_shadow_target.depth.id);
-        rlUnloadFramebuffer(_shadow_target.id);
-        _shadow_target = RenderTexture2D{};
-    }
+    for (RenderTexture2D* target : { &_shadow_target, &_still_shadows })
+        if (target->id != 0) {
+            rlUnloadTexture(target->depth.id);
+            rlUnloadFramebuffer(target->id);
+            *target = RenderTexture2D{};
+        }
     _effects.shutdown();
     _library.shutdown();
     CloseAudioDevice();

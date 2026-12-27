@@ -129,6 +129,21 @@ private:
     // make, as it is of the whole level.
     InView _in_sun;
     std::vector<InView::Chunk> _chunks_around;
+    // The shadows of what doesn't move (RaylibRenderer::begin_still_shadows): what
+    // makes them, and what the ones kept were made for.
+    struct Resting {
+        std::size_t model;
+        glm::mat4 placement;
+        std::uint32_t since;
+        std::uint32_t seen;
+    };
+    std::unordered_map<std::size_t, Resting> _resting;
+    std::vector<Matrix> _still_cubes;
+    std::map<std::size_t, std::vector<RaylibRenderer::ModelInstance>> _still_models;
+    std::vector<ecs::entity> _alone;
+    bool _still_made = false;
+    glm::mat4 _still_to_clip{ 0.0f };
+    std::uint64_t _still_for = 0;
     BatchMap _sphere_batches;
     // Models waiting for their instanced draw, by model and specular
     // (its bits).

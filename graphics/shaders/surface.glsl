@@ -5,6 +5,10 @@
 //   void solySurface(int kind, vec3 at, vec3 facing, inout vec3 color,
 //                    inout vec3 normal, inout float shine)
 //       `at`: where on it, in world units; `facing`: its flat normal.
+// lighting.glsl's; the sky has none.
+#ifndef SOLY_DETAILED
+#define SOLY_DETAILED 0
+#endif
 #define SOLY_BRICK 1
 #define SOLY_CONCRETE 2
 #define SOLY_WOOD 3
@@ -368,11 +372,27 @@ void solySurface(int kind, vec3 at, vec3 facing, inout vec3 color, inout vec3 no
     float near = 1.0 - clamp(pixel/0.9, 0.0, 1.0);
     if (near <= 0.0)
         return;
-    vec3 ignored;
-    float unused;
-    vec4 none;
-    float d = max(pixel, 0.25);
-    float right = solyRelief(kind, p + vec2(d, 0.0), pixel, wall, false, ignored, unused, none);
-    float above = solyRelief(kind, p + vec2(0.0, d), pixel, wall, false, ignored, unused, none);
-    normal = normalize(normal - (across*(right - height) + up*(above - height))*(0.35/d)*near);
+    // From the pixels beside it: the height is worked out once, not three times.
+    vec2 stepX = dFdx(p), stepY = dFdy(p);
+    float whole = stepX.x*stepY.y - stepX.y*stepY.x;
+    if (abs(whole) < 1e-8)
+        return;
+    float riseX = dFdx(height), riseY = dFdy(height);
+    vec2 slope = vec2(riseX*stepY.y - riseY*stepX.y, riseY*stepX.x - riseX*stepY.x)/whole;
+    slope *= min(1.0, 3.0/max(length(slope), 0.001));
+    normal = normalize(normal - (across*slope.x + up*slope.y)*(SOLY_DETAILED == 1 ? 0.6 : 0.35)*near);
+    // What is lower gets less light.
+    if (SOLY_DETAILED == 1)
+        color *= mix(1.0, 0.80 + 0.26*height, near);
+}
+
+// What a model has besides its flat colors: it isn't the same everywhere, up close it
+// has a grain. `at`: on the model at rest, in world units, for it to stay in place.
+void solyModel(vec3 at, vec3 side, inout vec3 color)
+{
+    vec3 facing = abs(side);
+    vec2 p = facing.x > max(facing.y, facing.z) ? at.yz : (facing.y > facing.z ? at.xz : at.xy);
+    vec2 steps = fwidth(p);
+    float pixel = max(max(steps.x, steps.y), 0.0001);
+    color *= 0.945 + 0.05*solyNoise(p*0.11) + 0.08*(solyGrain(p, vec2(0.16, 0.10), pixel) - 0.25);
 }

@@ -24,7 +24,7 @@ float raysTo(vec2 at, float depth, float turn)
     vec3 way = viewForward + viewRight*(at.x*2.0 - 1.0) + viewUp*(at.y*2.0 - 1.0);
     float longer = length(way);
     float whole = min(depth, raysReach/longer);
-    const int kSteps = 14;
+    const int kSteps = 9;
     vec4 from = lightViewProj*vec4(eye, 1.0);
     vec4 each = lightViewProj*vec4(way*whole/float(kSteps), 0.0);
     float lit = 0.0;

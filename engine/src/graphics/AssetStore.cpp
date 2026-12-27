@@ -71,8 +71,8 @@ const std::string& ShaderAsset::get_fragment_path() const
 
 // ----- ModelAsset -----
 
-ModelAsset::ModelAsset(std::string path)
-    : _path(std::move(path))
+ModelAsset::ModelAsset(std::string path, float smooth)
+    : _path(std::move(path)), _smooth(smooth)
 {
 }
 

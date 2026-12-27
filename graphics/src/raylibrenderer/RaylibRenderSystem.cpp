@@ -786,12 +786,15 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     _cube_batches[shadow_pass ? 0 : batch_key(to_raylib_color(cuboid.color), cuboid.specular, cuboid.surface)].push_back(to_raylib_matrix(box));
             }
             // Static chunks: those in view, less what the others hide.
+            // In the shadow pass, apart: see draw_still below.
+            _still_cubes.clear();
             for (InView::Chunk const& chunk : in_view.chunks) {
                 for (auto const& [key, matrices] : chunk.boxes->looks) {
-                    std::vector<Matrix>& batch = _cube_batches[shadow_pass ? 0 : key];
+                    std::vector<Matrix>& batch = shadow_pass ? _still_cubes : _cube_batches[key];
                     batch.insert(batch.end(), matrices.begin(), matrices.end());
                 }
             }
+            std::uint64_t made_for_still = made_for;
             for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
                 if (!is_visible(entity) || !global)
@@ -808,7 +811,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             }
             for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
                 auto &global = sys_con.get<ecs::GlobalTransform>(entity);
-                if (!is_visible(entity) || !global)
+                if (!is_visible(entity) || !global || (shadow_pass && !mesh.shadow))
+                    continue;
+                if (mesh.draw_distance > 0.0f && glm::distance(swap_yz(global->get_position()), view.eye) > mesh.draw_distance)
                     continue;
                 glm::vec3 low;
                 glm::vec3 high;
@@ -844,7 +849,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     continue;
                 // Its pose or its colors are its own: drawn alone.
                 if (pose_of(entity) || colors_of(entity)) {
-                    draw_mesh(entity, mesh, *global, nullptr);
+                    // Once what stays still is there.
+                    if (shadow_pass)
+                        _alone.push_back(entity);
+                    else
+                        draw_mesh(entity, mesh, *global, nullptr);
                     continue;
                 }
                 // Batched by model, drawn instanced below (robots: posed on
@@ -854,6 +863,20 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     instance.clip = anim->clip;
                     instance.time = anim->time;
                     instance.looping = anim->looping;
+                }
+                if (shadow_pass && instance.clip < 0) {
+                    // Where it was half a second ago: still. Moved, it is drawn
+                    // each time, and what was kept with it is made again.
+                    Resting& resting = _resting[static_cast<std::size_t>(entity)];
+                    if (resting.model != mesh.model.value() || resting.placement != placement)
+                        resting = { mesh.model.value(), placement, _frames_drawn, _frames_drawn };
+                    resting.seen = _frames_drawn;
+                    if (_frames_drawn - resting.since >= 30) {
+                        made_for_still = (made_for_still ^ (static_cast<std::uint64_t>(entity) * 31 + mesh.model.value())) * 1099511628211ull;
+                        made_for_still = (made_for_still ^ resting.since) * 1099511628211ull;
+                        _still_models[mesh.model.value()].push_back(instance);
+                        continue;
+                    }
                 }
                 std::uint32_t specular_bits = 0;
                 std::memcpy(&specular_bits, &mesh.specular, sizeof(specular_bits));
@@ -900,15 +923,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                         _solid_cubes.insert(_solid_cubes.end(), matrices.begin(), matrices.end());
                 _renderer.draw_cubes_depth(_solid_cubes.data(), static_cast<int>(_solid_cubes.size()));
             }
-            flush(_cube_batches, true);
-            flush(_sphere_batches, false);
-
-            for (auto& [key, instances] : _model_batches) {
+            auto draw_models = [&](AssetId model, std::vector<RaylibRenderer::ModelInstance>& instances, float specular) {
                 if (instances.empty())
-                    continue;
-                AssetId const model(key.first);
-                float specular = 0.0f;
-                std::memcpy(&specular, &key.second, sizeof(specular));
+                    return;
                 int const count = static_cast<int>(instances.size());
                 if (count < 2 || !_renderer.draw_models_instanced(model, instances.data(), count, specular)) {
                     for (RaylibRenderer::ModelInstance const& instance : instances)
@@ -916,6 +933,58 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                             instance.looping, specular);
                 }
                 instances.clear();
+            };
+            if (shadow_pass) {
+                // Most of the level doesn't move, nor does the sun: its shadows
+                // are made once, then copied under those of what does.
+                auto draw_still = [&] {
+                    std::swap(_cube_batches[0], _still_cubes);
+                    flush(_cube_batches, true);
+                    for (auto& [model, instances] : _still_models)
+                        draw_models(AssetId(model), instances, 0.0f);
+                };
+                std::vector<Matrix> moving;
+                std::swap(moving, _cube_batches[0]);
+                if (!_still_made || _still_to_clip != to_clip || _still_for != made_for_still) {
+                    bool const kept = _renderer.begin_still_shadows();
+                    draw_still();
+                    if (kept)
+                        _renderer.end_still_shadows();
+                    _still_made = kept;
+                    _still_to_clip = to_clip;
+                    _still_for = made_for_still;
+                }
+                if (_still_made)
+                    _renderer.put_still_shadows();
+                for (auto& [model, instances] : _still_models)
+                    instances.clear();
+                _cube_batches[0] = std::move(moving);
+                std::erase_if(_resting, [&](auto const& one) { return _frames_drawn - one.second.seen > 600; });
+            }
+            // What isn't see-through, from the closest: it hides the rest, and what
+            // the boxes behind it would cost.
+            if (!shadow_pass)
+                for (auto& [key, instances] : _model_batches) {
+                    if (std::ranges::any_of(instances, [](auto const& one) { return one.tint.a < 255; }))
+                        continue;
+                    auto const away = [&view](RaylibRenderer::ModelInstance const& one) {
+                        glm::vec3 const to = glm::vec3(one.transform.m12, one.transform.m13, one.transform.m14) - view.eye;
+                        return glm::dot(to, to);
+                    };
+                    std::ranges::sort(instances, {}, away);
+                    float specular = 0.0f;
+                    std::memcpy(&specular, &key.second, sizeof(specular));
+                    draw_models(AssetId(key.first), instances, specular);
+                }
+            flush(_cube_batches, true);
+            flush(_sphere_batches, false);
+            for (ecs::entity const entity : _alone)
+                draw_mesh(entity, *sys_con.get<components3d::MeshRenderer>(entity), *sys_con.get<ecs::GlobalTransform>(entity), nullptr);
+            _alone.clear();
+            for (auto& [key, instances] : _model_batches) {
+                float specular = 0.0f;
+                std::memcpy(&specular, &key.second, sizeof(specular));
+                draw_models(AssetId(key.first), instances, specular);
             }
             if (_model_batches.size() > 256)
                 _model_batches.clear();

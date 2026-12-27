@@ -160,6 +160,12 @@ public:
     // everything that should cast a shadow with the draw_* functions
     // above, then end_shadow_pass. False (nothing to end) if shadows
     // can't be rendered.
+    // Within a shadow pass, before anything is drawn. What is drawn between the
+    // first two is kept; the third puts what was kept in the shadow map. False:
+    // nothing can be kept.
+    bool begin_still_shadows() const;
+    void end_still_shadows() const;
+    bool put_still_shadows() const;
     bool begin_shadow_pass(Vector3 focus, Vector3 light_direction, float area) const;
     // `shadow_light`: index of the casting light in scene.lights.
     void end_shadow_pass(SceneUniforms& scene, int shadow_light) const;
@@ -207,7 +213,7 @@ private:
     };
 
     void unload_all();
-    void load_model(AssetId id, std::string const& path);
+    void load_model(AssetId id, std::string const& path, float smooth);
 
     // The program a draw should use (see the 3D drawing section above);
     // nullptr: skip the draw (shadow pass without a depth shader).
@@ -221,6 +227,7 @@ private:
     // into pose_cache, in matrices); -1: the bind pose.
     static int pose_offset(LoadedModel const& loaded, int clip, float time, bool looping);
     bool ensure_shadow_target() const;
+    static bool make_shadow_target(RenderTexture2D& target);
     // The texture `material` puts on a surface; nullptr for none (or one
     // not loaded yet, or the target being rendered into).
     Texture2D const* material_texture(components3d::Material const* material) const;
@@ -262,6 +269,7 @@ private:
 #endif
 
     mutable RenderTexture2D _shadow_target{};
+    mutable RenderTexture2D _still_shadows{}; // of what doesn't move, kept from one frame to the next
     mutable Matrix _light_view_projection{};
     mutable bool _depth_pass = false;
     mutable bool _highlight_pass = false;

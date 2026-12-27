@@ -54,6 +54,8 @@ void main()
         normal = normalize(normal);
         solyBox(surfaceKind, fragLocal, fragHalf, side, fragPosition, base.rgb, normal);
     }
+    if (detailed == 1 && surfaceKind == 0 && fragHalf.x <= 0.0)
+        solyModel(fragLocal, side, base.rgb);
     vec3 color = solyShade(base.rgb, normal, fragPosition, shine, solySmooth(surfaceKind));
     finalColor = vec4(solyFog(color, fragPosition), base.a);
 }

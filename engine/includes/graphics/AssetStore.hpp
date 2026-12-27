@@ -71,15 +71,19 @@ private:
 // loader supports), static or skinned. Any animations the file carries
 // are loaded along with it; see components3d::MeshRenderer and
 // components3d::SkeletalAnimation.
+// `smooth`: the faces that meet at less than that many degrees are lit as one
+// round surface, worked out once, as it is read. 0: as in the file.
 class ModelAsset {
 public:
     ModelAsset() = default;
-    explicit ModelAsset(std::string path);
+    explicit ModelAsset(std::string path, float smooth = 0.0f);
 
     const std::string& get_path() const;
+    float get_smooth() const { return _smooth; }
 
 private:
     std::string _path;
+    float _smooth = 0.0f;
 };
 
 // A texture the renderer draws into every frame, instead of one loaded

@@ -37,6 +37,10 @@ struct MeshRenderer {
     // Scales renderer::Environment's specular highlights on this surface:
     // 0 = matte, 1 = the scene default.
     float specular = 1.0f;
+    // Whether it is drawn a second time, for its shadow (Environment::shadows).
+    bool shadow = true;
+    // Not drawn from further than that, world units. 0: from anywhere.
+    float draw_distance = 0.0f;
 };
 
 // Next to a MeshRenderer: other colors for the first materials of its glTF

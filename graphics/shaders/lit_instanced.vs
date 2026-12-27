@@ -76,9 +76,11 @@ void main()
     }
     vec4 world = model*position;
     fragPosition = world.xyz;
-    fragLocal = position.xyz*vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
+    fragLocal = vertexPosition*vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
     fragHalf = instanceExtras == 1 ? vec3(0.0) : 0.5*vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
-    fragNormal = transpose(inverse(mat3(model)))*normal.xyz;
+    // The transposed inverse, of what turns and stretches along its own axes only.
+    mat3 turned = mat3(model);
+    fragNormal = turned*(normal.xyz/max(vec3(dot(turned[0], turned[0]), dot(turned[1], turned[1]), dot(turned[2], turned[2])), 1e-12));
     fragTexCoord = vertexTexCoord;
     fragColor = vertexColor*tint;
     gl_Position = mvp*world;

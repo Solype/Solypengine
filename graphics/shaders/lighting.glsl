@@ -62,6 +62,7 @@ uniform float gridMost;    // 0: none
 uniform int gridSky;       // 1: the ambient light is in it (LightGrid::sky)
 
 uniform int detailed;      // Environment::detailed
+#define SOLY_DETAILED detailed
 uniform float reflections; // Environment::reflections
 
 // 1 = fully lit, 0 = fully in shadow. Surfaces facing away from the light
@@ -85,12 +86,19 @@ float solyShadow(vec3 position, vec3 normal, vec3 toLight)
     ivec2 first = ivec2(floor(at)) - 1;
     vec2 part = fract(at);
     float lit = 0.0;
+    // Its corners and its middle first: nearly everywhere, all in the light or none.
+    float depth = coords.z - bias;
+    float some = step(depth, texelFetch(shadowMap, first, 0).r) + step(depth, texelFetch(shadowMap, first + ivec2(3, 0), 0).r)
+        + step(depth, texelFetch(shadowMap, first + ivec2(0, 3), 0).r) + step(depth, texelFetch(shadowMap, first + 3, 0).r)
+        + step(depth, texelFetch(shadowMap, first + 1, 0).r);
+    if (some == 0.0 || some == 5.0)
+        return some*0.2;
     for (int x = 0; x < 4; ++x) {
         float across = x == 0 ? 1.0 - part.x : (x == 3 ? part.x : 1.0);
         for (int y = 0; y < 4; ++y) {
             float down = y == 0 ? 1.0 - part.y : (y == 3 ? part.y : 1.0);
             float closest = texelFetch(shadowMap, first + ivec2(x, y), 0).r;
-            lit += (coords.z - bias > closest) ? 0.0 : across*down;
+            lit += (depth > closest) ? 0.0 : across*down;
         }
     }
     return lit/9.0;
