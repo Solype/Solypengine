@@ -10,5 +10,5 @@ out vec4 finalColor;
 void main()
 {
     float facing = abs(dot(normalize(fragNormal), normalize(viewPosition - fragPosition)));
-    finalColor = vec4(highlightColor.rgb, highlightColor.a*mix(1.0, 0.35, smoothstep(0.1, 0.8, facing)));
+    finalColor = vec4(highlightColor.rgb, highlightColor.a*mix(1.0, 0.45, smoothstep(0.1, 0.8, facing)));
 }
