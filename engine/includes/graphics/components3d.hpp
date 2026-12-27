@@ -47,6 +47,13 @@ struct MaterialColors {
     std::vector<renderer::Color> colors;
 };
 
+// Next to a MeshRenderer: its shape over everything, walls included, in one
+// color whatever the light. No alpha: not shown. Seen with the raylib renderer
+// only.
+struct Highlight {
+    renderer::Color color = renderer::Color::White;
+};
+
 // Plays animation `clip` (index into the model file's animations) of the
 // entity's MeshRenderer. SkeletalAnimationSystem advances `time` by
 // dt * speed while `playing`; the renderer turns it into a frame, looping

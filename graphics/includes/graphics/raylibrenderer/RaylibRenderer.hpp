@@ -88,6 +88,8 @@ public:
     void draw_model(AssetId id, Matrix const& transform, ::Color tint, int clip, float time, bool looping,
         float specular = 1.0f, components3d::Material const* material = nullptr, components3d::Pose const* pose = nullptr,
         components3d::MaterialColors const* colors = nullptr) const;
+    // The same over all that is drawn, in one color (components3d::Highlight).
+    void draw_highlight(AssetId id, Matrix const& transform, Color const& color, int clip, float time, bool looping, components3d::Pose const* pose) const;
 
     // Half the model's footprint on the ground plane (model space, before
     // any scaling) — 0 if it isn't loaded (yet). For blob shadows.
@@ -262,6 +264,7 @@ private:
     mutable RenderTexture2D _shadow_target{};
     mutable Matrix _light_view_projection{};
     mutable bool _depth_pass = false;
+    mutable bool _highlight_pass = false;
 
     std::unordered_map<AssetId, LoadedModel> _models;
 

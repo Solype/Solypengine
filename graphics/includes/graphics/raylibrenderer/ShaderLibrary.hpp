@@ -160,6 +160,7 @@ public:
 
     Program &lit() { return _lit; }
     Program &depth() { return _depth; }
+    Program &highlight() { return _highlight; }
     // The same two for instanced draws (lit_instanced.vs). Check ok: when
     // they didn't compile, draw one by one with the ones above.
     Program &lit_instanced() { return _lit_instanced; }
@@ -213,6 +214,7 @@ private:
     std::string _dir;
     Program _lit;
     Program _depth;
+    Program _highlight;
     Program _lit_instanced;
     Program _depth_instanced;
     std::unordered_map<AssetId, Program> _custom;

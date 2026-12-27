@@ -71,6 +71,7 @@ set(GRAPHICS_SHADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit_instanced.vs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lit.fs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth.fs
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/highlight.fs
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/lighting.glsl
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/surface.glsl
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.fs

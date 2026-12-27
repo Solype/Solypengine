@@ -48,6 +48,8 @@ char const *embedded_file(std::string const &name)
         return embedded_shaders::lit_fs;
     if (name == "depth.fs")
         return embedded_shaders::depth_fs;
+    if (name == "highlight.fs")
+        return embedded_shaders::highlight_fs;
     if (name == "surface.glsl")
         return embedded_shaders::surface_glsl;
     if (name == "sky.fs")
@@ -236,6 +238,13 @@ bool ShaderLibrary::init(std::string shader_dir)
     _depth.shader = build(_depth, _dir, true);
     _depth.ok = compiled(_depth.shader);
 
+    _highlight.vertex_path = _dir + "/lit.vs";
+    _highlight.fragment_path = _dir + "/highlight.fs";
+    _highlight.fallback_vertex = embedded_shaders::lit_vs;
+    _highlight.fallback_fragment = embedded_shaders::highlight_fs;
+    _highlight.shader = build(_highlight, _dir, true);
+    _highlight.ok = compiled(_highlight.shader);
+
     // Optional: without them, everything is drawn one by one.
     _lit_instanced.instanced = true;
     _lit_instanced.vertex_path = _dir + "/lit_instanced.vs";
@@ -253,7 +262,7 @@ bool ShaderLibrary::init(std::string shader_dir)
     _depth_instanced.shader = build(_depth_instanced, _dir, true);
     _depth_instanced.ok = compiled(_depth_instanced.shader);
 
-    for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
+    for (Program *program : { &_lit, &_depth, &_highlight, &_lit_instanced, &_depth_instanced }) {
         if (program->ok) {
             find_locations(*program);
             upload_scene(*program);
@@ -264,7 +273,7 @@ bool ShaderLibrary::init(std::string shader_dir)
 
 void ShaderLibrary::shutdown()
 {
-    for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
+    for (Program *program : { &_lit, &_depth, &_highlight, &_lit_instanced, &_depth_instanced }) {
         if (program->ok)
             UnloadShader(program->shader);
         program->ok = false;
@@ -395,7 +404,7 @@ void ShaderLibrary::set_scene(SceneUniforms const &scene)
         rlEnableTexture(_scene.grid_texture);
         rlActiveTextureSlot(0);
     }
-    for (Program *program : { &_lit, &_depth, &_lit_instanced, &_depth_instanced }) {
+    for (Program *program : { &_lit, &_depth, &_highlight, &_lit_instanced, &_depth_instanced }) {
         if (program->ok)
             upload_scene(*program);
     }
@@ -565,6 +574,7 @@ void ShaderLibrary::reload_if_changed(std::function<void(Shader const &, Shader 
 
     reload(_lit, true);
     reload(_depth, false);
+    reload(_highlight, false);
     reload(_lit_instanced, false);
     reload(_depth_instanced, false);
     for (auto &[id, program] : _custom)

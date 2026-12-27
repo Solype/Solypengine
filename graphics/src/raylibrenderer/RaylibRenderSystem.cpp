@@ -1051,6 +1051,15 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
         draw_billboards(view, target_id);
 
+        for (auto [entity, mesh, highlight] : sys_con.query<components3d::MeshRenderer, components3d::Highlight>()) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global || highlight.color.a() <= 0.0f)
+                continue;
+            auto &anim = sys_con.get<components3d::SkeletalAnimation>(entity);
+            _renderer.draw_highlight(mesh.model, raylib_mesh_matrix(*global, mesh), highlight.color, anim ? anim->clip : -1, anim ? anim->time : 0.0f,
+                !anim || anim->looping, pose_of(entity));
+        }
+
         EndMode3D();
         rlSetClipPlanes(RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
         if (target != nullptr) {

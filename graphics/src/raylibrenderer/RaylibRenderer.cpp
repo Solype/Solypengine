@@ -608,6 +608,22 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
     }
 }
 
+void RaylibRenderer::draw_highlight(AssetId id, Matrix const& transform, Color const& color, int clip, float time, bool looping, components3d::Pose const* pose) const
+{
+    if (!_library.ok() || !_library.highlight().ok)
+        return;
+    components3d::Material material;
+    material.set("highlightColor", glm::vec4(color.r(), color.g(), color.b(), color.a()));
+    rlDrawRenderBatchActive();
+    rlDisableDepthTest();
+    rlDisableDepthMask();
+    _highlight_pass = true;
+    draw_model(id, transform, ::WHITE, clip, time, looping, 0.0f, &material, pose);
+    _highlight_pass = false;
+    rlEnableDepthMask();
+    rlEnableDepthTest();
+}
+
 int RaylibRenderer::pose_offset(LoadedModel const& loaded, int clip, float time, bool looping)
 {
     if (clip < 0 || clip >= loaded.animation_count || loaded.bone_count <= 0)
@@ -690,6 +706,8 @@ ShaderLibrary::Program* RaylibRenderer::program_for(components3d::Material const
 {
     if (_depth_pass)
         return _library.depth().ok ? &_library.depth() : nullptr;
+    if (_highlight_pass)
+        return &_library.highlight();
     if (material != nullptr && material->shader.value() != 0)
         return &_library.resolve(material->shader);
     return &_library.lit();

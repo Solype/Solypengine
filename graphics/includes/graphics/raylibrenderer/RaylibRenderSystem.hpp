@@ -48,6 +48,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components3d::SkeletalAnimation,
         components3d::Pose,
         components3d::MaterialColors,
+        components3d::Highlight,
         components3d::Light,
         components3d::Plane,
         components3d::Material,
