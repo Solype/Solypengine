@@ -3,6 +3,7 @@
 #include "graphics/RenderId.hpp"
 #include "graphics/components3d.hpp"
 #include <raylib.h>
+#include <array>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -141,6 +142,8 @@ public:
             int reflections = -1;
             int shadow_world_texel = -1;
             int surface = -1;
+            int surface_wide = -1;
+            int surface_deep = -1;
             int light_grid = -1;
             int grid_corner = -1;
             int grid_size = -1;
@@ -197,6 +200,9 @@ public:
     // them too.
     void set_scene(SceneUniforms const &scene);
 
+    // Environment::surface_pictures. Does nothing for the directory it has.
+    void load_pictures(std::string const &dir);
+
     // Per-draw state on `program` before a draw with it.
     // specular_scale: the surface's highlight strength (0 = matte).
     void prepare(Program &program, bool skinning, float checker_tile, ::Color checker_color,
@@ -227,6 +233,17 @@ private:
     std::unordered_map<AssetId, Program> _custom;
     SceneUniforms _scene;
     double _next_check = 0.0;
+
+    void unload_pictures();
+    struct SurfacePicture {
+        Texture2D tone{};
+        Texture2D relief{};
+        float wide = 0.0f; // 0: none, computed
+        float deep = 0.0f;
+    };
+    std::array<SurfacePicture, 16> _pictures; // by components3d::Surface
+    std::string _pictures_from;
+    int _bound_picture = -1;
 };
 
 }

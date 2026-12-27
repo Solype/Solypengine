@@ -937,6 +937,12 @@ void RaylibRenderer::set_scene(SceneUniforms const& scene) const
         _library.set_scene(scene);
 }
 
+void RaylibRenderer::load_surface_pictures(std::string const& dir) const
+{
+    if (_library.ok())
+        _library.load_pictures(dir);
+}
+
 void RaylibRenderer::reload_shaders_if_changed() const
 {
     if (!_library.ok())

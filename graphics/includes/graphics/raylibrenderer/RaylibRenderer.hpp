@@ -147,6 +147,7 @@ public:
     // every shader. Call once per frame, after the shadow pass (it fills
     // in the shadow part) and before the main 3D pass.
     void set_scene(SceneUniforms const& scene) const;
+    void load_surface_pictures(std::string const& dir) const;
 
     ScreenEffects& effects() const { return _effects; }
 

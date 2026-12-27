@@ -1,6 +1,7 @@
 #pragma once
 
 #include "graphics/Color.hpp"
+#include <string>
 
 namespace renderer {
 
@@ -59,6 +60,12 @@ struct Environment {
     // Up close: the edges of the boxes worn round, each surface as smooth or as
     // rough as it is under the lights. For filmic light only.
     bool detailed = false;
+    // A directory with photos of the surfaces, to use instead of the computed ones:
+    // surfaces.txt has a line for each, "<name> <how wide, in world units> <how deep
+    // its relief is>", its pictures are <name>.jpg (what the color is multiplied by,
+    // halved) and <name>_relief.jpg (slope to the right, up, height). Names: those of
+    // Surface, in lower case. Read once. Their relief shows with `detailed`.
+    std::string surface_pictures;
     // How much what shines sends back of the LightGrid's light (0 to 1).
     float reflections = 0.0f;
     // What is nearly white glows around it (0 to 1).

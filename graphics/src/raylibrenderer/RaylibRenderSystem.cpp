@@ -362,6 +362,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     base_scene.exposure = environment.filmic && any_light ? environment.exposure : 0.0f;
     base_scene.ground_light = { environment.ground_light.r(), environment.ground_light.g(), environment.ground_light.b() };
     base_scene.detailed = environment.detailed;
+    _renderer.load_surface_pictures(environment.surface_pictures);
     base_scene.reflections = environment.reflections;
     base_scene.fog = environment.fog;
     base_scene.fog_color = { environment.fog_color.r(), environment.fog_color.g(), environment.fog_color.b() };

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace renderer {
 
@@ -20,6 +21,11 @@ constexpr double kCheckInterval = 0.5;
 constexpr int kShadowMapSlot = 15;
 // The same, of the light grid.
 constexpr int kLightGridSlot = 13;
+// Those of a surface: above what DrawMesh binds for our materials.
+constexpr int kSurfaceSlot = 11, kReliefSlot = 12;
+// components3d::Surface's, in the same order.
+constexpr std::array<std::string_view, 16> kSurfaceNames{ "flat", "brick", "concrete", "wood", "fabric", "metal", "tiles", "planks", "grass", "asphalt",
+    "carpet", "plaster", "panels", "stone", "rubble", "glow" };
 
 // File contents; `found` is false if it doesn't exist.
 std::string read_text(std::string const &path, bool &found)
@@ -275,6 +281,7 @@ bool ShaderLibrary::init(std::string shader_dir)
 
 void ShaderLibrary::shutdown()
 {
+    unload_pictures();
     for (Program *program : { &_lit, &_depth, &_highlight, &_lit_instanced, &_depth_instanced }) {
         if (program->ok)
             UnloadShader(program->shader);
@@ -385,6 +392,10 @@ void ShaderLibrary::find_locations(Program &program)
     // Set once: nothing else ever binds a texture to that unit.
     set_int(s, loc.bone_texture, kBoneTextureSlot);
     set_int(s, loc.light_grid, kLightGridSlot);
+    set_int(s, GetShaderLocation(s, "surfacePicture"), kSurfaceSlot);
+    set_int(s, GetShaderLocation(s, "surfaceRelief"), kReliefSlot);
+    loc.surface_wide = GetShaderLocation(s, "surfaceWide");
+    loc.surface_deep = GetShaderLocation(s, "surfaceDeep");
 
     // A fresh program starts with every uniform at 0: forget what the
     // per-draw caches think is set.
@@ -394,6 +405,60 @@ void ShaderLibrary::find_locations(Program &program)
     program.current_instance_extras = -1;
     program.current_surface = -1;
     program.param_locations.clear();
+}
+
+void ShaderLibrary::load_pictures(std::string const &dir)
+{
+    if (dir == _pictures_from)
+        return;
+    unload_pictures();
+    _pictures_from = dir;
+    if (dir.empty())
+        return;
+    char *const text = LoadFileText((dir + "/surfaces.txt").c_str());
+    std::istringstream lines(text != nullptr ? text : "");
+    UnloadFileText(text);
+    std::string name;
+    SurfacePicture picture;
+    while (lines >> name >> picture.wide >> picture.deep) {
+        auto const at = std::ranges::find(kSurfaceNames, name);
+        if (at == kSurfaceNames.end() || picture.wide <= 0.0f) {
+            TraceLog(LOG_WARNING, "SURFACE: [%s] no such surface, or no size", name.c_str());
+            continue;
+        }
+        picture.tone = LoadTexture((dir + "/" + name + ".jpg").c_str());
+        picture.relief = LoadTexture((dir + "/" + name + "_relief.jpg").c_str());
+        // Without its two pictures: computed.
+        if (picture.tone.id == 0 || picture.relief.id == 0) {
+            UnloadTexture(picture.tone);
+            UnloadTexture(picture.relief);
+            continue;
+        }
+        for (Texture2D *texture : { &picture.tone, &picture.relief }) {
+            GenTextureMipmaps(texture);
+            SetTextureFilter(*texture, TEXTURE_FILTER_TRILINEAR);
+            SetTextureFilter(*texture, TEXTURE_FILTER_ANISOTROPIC_4X);
+            SetTextureWrap(*texture, TEXTURE_WRAP_REPEAT);
+        }
+        _pictures[static_cast<std::size_t>(at - kSurfaceNames.begin())] = picture;
+    }
+    for (Program *program : { &_lit, &_lit_instanced })
+        program->current_surface = -1;
+    for (auto &[id, program] : _custom)
+        program.current_surface = -1;
+}
+
+void ShaderLibrary::unload_pictures()
+{
+    for (SurfacePicture &picture : _pictures) {
+        if (picture.wide > 0.0f) {
+            UnloadTexture(picture.tone);
+            UnloadTexture(picture.relief);
+        }
+        picture = {};
+    }
+    _bound_picture = -1;
+    _pictures_from.clear();
 }
 
 void ShaderLibrary::set_scene(SceneUniforms const &scene)
@@ -526,6 +591,18 @@ void ShaderLibrary::prepare(Program &program, bool skinning, float checker_tile,
     if (program.loc.surface >= 0 && kind != program.current_surface) {
         set_int(s, program.loc.surface, kind);
         program.current_surface = kind;
+        set_float(s, program.loc.surface_wide, _pictures[static_cast<std::size_t>(kind)].wide);
+        set_float(s, program.loc.surface_deep, _pictures[static_cast<std::size_t>(kind)].deep);
+    }
+    // The same units for every program.
+    if (SurfacePicture const &picture = _pictures[static_cast<std::size_t>(kind)]; picture.wide > 0.0f && kind != _bound_picture) {
+        _bound_picture = kind;
+        rlDrawRenderBatchActive();
+        rlActiveTextureSlot(kSurfaceSlot);
+        rlEnableTexture(picture.tone.id);
+        rlActiveTextureSlot(kReliefSlot);
+        rlEnableTexture(picture.relief.id);
+        rlActiveTextureSlot(0);
     }
 
     if (material == nullptr)
