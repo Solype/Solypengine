@@ -286,6 +286,23 @@ private:
     std::uint64_t _revision = 14695981039346656037ull;
 };
 
+// A surface of triangles of any shape, for what no box looks like: a hill, a
+// cave. In the entity's space, gameplay axes. Drawn as one, so cut a large one
+// in pieces for those out of view to cost nothing. It hides nothing from
+// SceneOccluders, and is not for what changes at every frame: the renderer
+// keeps its copy until `revision` is another.
+struct Relief {
+    std::vector<glm::vec3> points;
+    std::vector<glm::vec3> normals; // one a point, 1 long
+    std::vector<renderer::Color> tints; // times `color`, one a point; or none
+    // Three a triangle, counterclockwise from where it is seen: from one side only.
+    std::vector<std::uint16_t> corners;
+    renderer::Color color = renderer::Color::White;
+    float specular = 1.0f; // see MeshRenderer::specular
+    Surface surface = Surface::Flat;
+    std::uint32_t revision = 0;
+};
+
 // A sphere, same convention as Cuboid: it sits on the entity's position,
 // lifted by its radius along the entity's own up axis (so a rolling ball,
 // with a physics::Collider3D offset of {0, 0, radius}, stays in place).

@@ -1104,6 +1104,11 @@ void RaylibRenderer::draw_cube(Matrix const& transform, ::Color color, float spe
     draw_primitive(_cube_mesh, transform, color, ::WHITE, 0.0f, specular, material, surface);
 }
 
+void RaylibRenderer::draw_relief(Mesh const& mesh, Matrix const& transform, ::Color color, float specular, components3d::Surface surface) const
+{
+    draw_primitive(mesh, transform, color, ::WHITE, 0.0f, specular, nullptr, surface);
+}
+
 bool RaylibRenderer::draw_instanced(Mesh const& mesh, Matrix const* transforms, int count, ::Color color,
     float specular, components3d::Surface surface) const
 {

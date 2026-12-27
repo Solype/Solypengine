@@ -76,6 +76,32 @@ void solyPhoto(vec3 at, vec3 facing, vec3 toEye, inout vec3 color, inout vec3 no
         color *= 0.80 + 0.26*relief.b;
 }
 
+// The same on what is round: from the three sides at once, as it faces each.
+void solyRound(vec3 at, inout vec3 color, inout vec3 normal, inout float shine)
+{
+    vec3 much = pow(abs(normal), vec3(5.0));
+    much /= much.x + much.y + much.z;
+    vec3 tone = vec3(0.0), turned = vec3(0.0);
+    float high = 0.0;
+    for (int axis = 0; axis < 3; ++axis) {
+        vec3 across = axis == 0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+        vec3 up = axis == 1 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+        vec2 uv = vec2(dot(at, across), -dot(at, up))/surfaceWide;
+        vec2 stepX = dFdx(uv), stepY = dFdy(uv);
+        if (much[axis] < 0.02)
+            continue;
+        vec3 relief = textureGrad(surfaceRelief, uv, stepX, stepY).rgb;
+        tone += much[axis]*textureGrad(surfacePicture, uv, stepX, stepY).rgb*2.0;
+        turned += much[axis]*(across*(relief.r*2.0 - 1.0) + up*(relief.g*2.0 - 1.0));
+        high += much[axis]*relief.b;
+    }
+    color *= tone*(0.70 + 0.34*solyNoise(at.xz*0.009 + at.y*0.004));
+    shine *= 0.35 + 0.9*high*min(tone.g, 1.3);
+    normal = normalize(normal + turned);
+    if (detailed == 1)
+        color *= 0.80 + 0.26*high;
+}
+
 void main()
 {
     vec4 base = texture(texture0, fragTexCoord)*colDiffuse*fragColor;
@@ -102,7 +128,10 @@ void main()
             solySurface(surfaceKind, fragLocal, side, base.rgb, side, shine);
     } else if (surfaceKind > 0) {
         normal = normalize(normal);
-        if (surfaceWide > 0.0)
+        vec3 square = abs(normal);
+        if (surfaceWide > 0.0 && fragHalf.x <= 0.0 && max(square.x, max(square.y, square.z)) < 0.9999)
+            solyRound(fragPosition, base.rgb, normal, shine);
+        else if (surfaceWide > 0.0)
             solyPhoto(fragPosition, normal, viewPosition - fragPosition, base.rgb, normal, shine);
         else
             solySurface(surfaceKind, fragPosition, normal, base.rgb, normal, shine);

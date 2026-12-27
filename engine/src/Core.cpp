@@ -233,6 +233,7 @@ void Core::register_native_components()
     _reg.register_component<components2d::CanvasTarget>();
     _reg.register_component<components3d::Cuboid>();
     _reg.register_component<components3d::CuboidChunk>();
+    _reg.register_component<components3d::Relief>();
     _reg.register_component<ecs::DrawnRotation>();
     _reg.register_component<components3d::Sphere3D>();
     _reg.register_component<components3d::Camera>();

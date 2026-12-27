@@ -209,6 +209,44 @@ void RaylibRenderSystem::show_light_grid(LightGrid const& grid, SceneUniforms& s
     scene.grid_sky = grid.sky;
 }
 
+void RaylibRenderSystem::load_relief(ReliefMesh& ready, components3d::Relief const& relief)
+{
+    if (ready.mesh.vaoId != 0)
+        UnloadMesh(ready.mesh);
+    ready.mesh = Mesh{};
+    ready.revision = relief.revision;
+    std::size_t const points = std::min(relief.points.size(), relief.normals.size());
+    ready.mesh.vertexCount = static_cast<int>(points);
+    ready.mesh.triangleCount = static_cast<int>(relief.corners.size() / 3);
+    ready.mesh.vertices = static_cast<float*>(MemAlloc(static_cast<unsigned int>(points * 3 * sizeof(float))));
+    ready.mesh.normals = static_cast<float*>(MemAlloc(static_cast<unsigned int>(points * 3 * sizeof(float))));
+    ready.mesh.texcoords = static_cast<float*>(MemAlloc(static_cast<unsigned int>(points * 2 * sizeof(float))));
+    ready.mesh.indices = static_cast<unsigned short*>(MemAlloc(static_cast<unsigned int>(relief.corners.size() * sizeof(unsigned short))));
+    if (relief.tints.size() >= points && points > 0)
+        ready.mesh.colors = static_cast<unsigned char*>(MemAlloc(static_cast<unsigned int>(points * 4)));
+    ready.low = ready.high = points == 0 ? glm::vec3(0.0f) : swap_yz(relief.points.front());
+    for (std::size_t i = 0; i < points; ++i) {
+        glm::vec3 const at = swap_yz(relief.points[i]), normal = swap_yz(relief.normals[i]);
+        ready.low = glm::min(ready.low, at);
+        ready.high = glm::max(ready.high, at);
+        for (int axis = 0; axis < 3; ++axis) {
+            ready.mesh.vertices[i * 3 + static_cast<std::size_t>(axis)] = at[axis];
+            ready.mesh.normals[i * 3 + static_cast<std::size_t>(axis)] = normal[axis];
+        }
+        if (ready.mesh.colors != nullptr) {
+            ::Color const tint = to_raylib_color(relief.tints[i]);
+            std::memcpy(ready.mesh.colors + i * 4, &tint, 4);
+        }
+    }
+    // Swapping two axes turns them the other way around.
+    for (std::size_t i = 0; i + 2 < relief.corners.size(); i += 3) {
+        ready.mesh.indices[i] = relief.corners[i];
+        ready.mesh.indices[i + 1] = relief.corners[i + 2];
+        ready.mesh.indices[i + 2] = relief.corners[i + 1];
+    }
+    UploadMesh(&ready.mesh, false);
+}
+
 void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 {
     (void)command;
@@ -786,6 +824,35 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 if (!defer(entity, material, 1))
                     _cube_batches[shadow_pass ? 0 : batch_key(to_raylib_color(cuboid.color), cuboid.specular, cuboid.surface)].push_back(to_raylib_matrix(box));
             }
+            _reliefs.clear();
+            for (auto [entity, relief] : sys_con.query<components3d::Relief>()) {
+                auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+                if (relief.corners.empty() || !is_visible(entity) || !global)
+                    continue;
+                ReliefMesh& ready = _relief_meshes[static_cast<std::size_t>(entity)];
+                ready.last_drawn = _frames_drawn;
+                if (ready.mesh.vaoId == 0 || ready.revision != relief.revision)
+                    load_relief(ready, relief);
+                glm::mat4 const placement = entity_render_matrix(*global);
+                glm::vec3 const center(placement * glm::vec4((ready.low + ready.high) * 0.5f, 1.0f));
+                float const scale = std::max({ glm::length(glm::vec3(placement[0])), glm::length(glm::vec3(placement[1])), glm::length(glm::vec3(placement[2])) });
+                float const radius = 0.5f * glm::length(ready.high - ready.low) * scale;
+                if (shadow_pass ? glm::length(glm::vec2(center.x - shadow_focus.x, center.z - shadow_focus.z)) > shadow_reach + radius
+                                : !frustum.sees_sphere(center, radius) || hidden.hides(box_between(placement, ready.low, ready.high)))
+                    continue;
+                _reliefs.push_back({ glm::distance(center, view.eye) - radius, entity, &ready, placement });
+                made_for = (made_for ^ (static_cast<std::uint64_t>(entity) * 31 + relief.revision)) * 1099511628211ull;
+                for (int i = 0; i < 16; ++i)
+                    made_for = (made_for ^ std::hash<float>{}(placement[i / 4][i % 4])) * 1099511628211ull;
+            }
+            // The nearest first: they hide the others.
+            std::ranges::sort(_reliefs, {}, &ReliefInView::away);
+            auto draw_reliefs = [&] {
+                for (ReliefInView const& one : _reliefs) {
+                    components3d::Relief const& relief = *sys_con.get<components3d::Relief>(one.entity);
+                    _renderer.draw_relief(one.ready->mesh, to_raylib_matrix(one.placement), to_raylib_color(relief.color), relief.specular, relief.surface);
+                }
+            };
             // Static chunks: those in view, less what the others hide.
             // In the shadow pass, apart: see draw_still below.
             _still_cubes.clear();
@@ -941,6 +1008,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 auto draw_still = [&] {
                     std::swap(_cube_batches[0], _still_cubes);
                     flush(_cube_batches, true);
+                    draw_reliefs();
                     for (auto& [model, instances] : _still_models)
                         draw_models(AssetId(model), instances, 0.0f);
                 };
@@ -977,6 +1045,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     std::memcpy(&specular, &key.second, sizeof(specular));
                     draw_models(AssetId(key.first), instances, specular);
                 }
+            if (!shadow_pass)
+                draw_reliefs();
             flush(_cube_batches, true);
             flush(_sphere_batches, false);
             for (ecs::entity const entity : _alone)
@@ -1470,6 +1540,12 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     // Those of the chunks gone, or long out of sight.
     if (++_frames_drawn % 600 == 0)
+        std::erase_if(_relief_meshes, [this](auto const& one) {
+            if (_frames_drawn - one.second.last_drawn <= 600)
+                return false;
+            UnloadMesh(one.second.mesh);
+            return true;
+        });
         std::erase_if(_chunk_boxes, [this](auto const& ready) { return _frames_drawn - ready.second.last_drawn > 600; });
     EndDrawing();
 

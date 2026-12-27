@@ -167,6 +167,8 @@ public:
     bool begin_still_shadows() const;
     void end_still_shadows() const;
     bool put_still_shadows() const;
+    // A mesh of the caller's (components3d::Relief).
+    void draw_relief(Mesh const& mesh, Matrix const& transform, ::Color color, float specular, components3d::Surface surface) const;
     bool begin_shadow_pass(Vector3 focus, Vector3 light_direction, float area) const;
     // `shadow_light`: index of the casting light in scene.lights.
     void end_shadow_pass(SceneUniforms& scene, int shadow_light) const;

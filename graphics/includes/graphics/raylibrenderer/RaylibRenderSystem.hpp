@@ -42,6 +42,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::CanvasTarget,
         components3d::Cuboid,
         components3d::CuboidChunk,
+        components3d::Relief,
         components3d::Sphere3D,
         components3d::Camera,
         components3d::MeshRenderer,
@@ -109,6 +110,22 @@ private:
         std::vector<std::pair<std::uint64_t, std::vector<Matrix>>> looks;
     };
     std::unordered_map<std::size_t, ChunkBoxes> _chunk_boxes;
+    // Each Relief on the graphics card, by entity, and the ones in view.
+    struct ReliefMesh {
+        Mesh mesh{};
+        std::uint32_t revision = 0;
+        std::uint32_t last_drawn = 0;
+        glm::vec3 low{ 0.0f }, high{ 0.0f }; // render axes, of the entity's space
+    };
+    std::unordered_map<std::size_t, ReliefMesh> _relief_meshes;
+    struct ReliefInView {
+        float away;
+        ecs::entity entity;
+        ReliefMesh const* ready;
+        glm::mat4 placement;
+    };
+    std::vector<ReliefInView> _reliefs;
+    static void load_relief(ReliefMesh& ready, components3d::Relief const& relief);
     std::uint32_t _frames_drawn = 0;
     std::uint64_t _chunks_made = 0;
     // What the walls hide from a view, and the chunks they don't.
