@@ -21,6 +21,8 @@ constexpr double kCheckInterval = 0.5;
 constexpr int kShadowMapSlot = 15;
 // The same, of the light grid.
 constexpr int kLightGridSlot = 13;
+// The same, of the lamps' shadow map.
+constexpr int kLampShadowSlot = 16;
 // Those of a surface: above what DrawMesh binds for our materials.
 constexpr int kSurfaceSlot = 11, kReliefSlot = 12;
 // components3d::Surface's, in the same order.
@@ -361,6 +363,9 @@ void ShaderLibrary::find_locations(Program &program)
     loc.light_inner_cos = GetShaderLocation(s, "lightInnerCos");
     loc.light_outer_cos = GetShaderLocation(s, "lightOuterCos");
     loc.light_stopped = GetShaderLocation(s, "lightStopped");
+    loc.light_shadow = GetShaderLocation(s, "lightShadow");
+    loc.lamp_shadow_map = GetShaderLocation(s, "lampShadowMap");
+    set_int(s, loc.lamp_shadow_map, kLampShadowSlot);
     loc.view_position = GetShaderLocation(s, "viewPosition");
     loc.time = GetShaderLocation(s, "time");
     loc.specular_strength = GetShaderLocation(s, "specularStrength");
@@ -469,6 +474,11 @@ void ShaderLibrary::set_scene(SceneUniforms const &scene)
         rlEnableTexture(_scene.shadow_map);
         rlActiveTextureSlot(0);
     }
+    if (_scene.lamp_shadow_map != 0) {
+        rlActiveTextureSlot(kLampShadowSlot);
+        rlEnableTexture(_scene.lamp_shadow_map);
+        rlActiveTextureSlot(0);
+    }
     if (_scene.grid_texture != 0) {
         rlActiveTextureSlot(kLightGridSlot);
         rlEnableTexture(_scene.grid_texture);
@@ -497,6 +507,7 @@ void ShaderLibrary::upload_scene(Program &program)
     float inner_cos[SceneUniforms::kMaxLights]{};
     float outer_cos[SceneUniforms::kMaxLights]{};
     int stopped[SceneUniforms::kMaxLights]{};
+    int shadow_row[SceneUniforms::kMaxLights]{};
     int const count = static_cast<int>(std::min<std::size_t>(_scene.lights.size(), SceneUniforms::kMaxLights));
     for (int i = 0; i < count; ++i) {
         SceneUniforms::Light const &light = _scene.lights[static_cast<std::size_t>(i)];
@@ -508,6 +519,7 @@ void ShaderLibrary::upload_scene(Program &program)
         inner_cos[i] = light.inner_cos;
         outer_cos[i] = light.outer_cos;
         stopped[i] = light.stopped ? 1 : 0;
+        shadow_row[i] = _scene.lamp_shadow_map != 0 ? light.shadow_row : -1;
     }
 
     set_vec3(s, loc.ambient, _scene.ambient);
@@ -527,6 +539,7 @@ void ShaderLibrary::upload_scene(Program &program)
         set_array(loc.light_inner_cos, inner_cos, SHADER_UNIFORM_FLOAT);
         set_array(loc.light_outer_cos, outer_cos, SHADER_UNIFORM_FLOAT);
         set_array(loc.light_stopped, stopped, SHADER_UNIFORM_INT);
+        set_array(loc.light_shadow, shadow_row, SHADER_UNIFORM_INT);
     }
 
     set_vec3(s, loc.view_position, _scene.view_position);

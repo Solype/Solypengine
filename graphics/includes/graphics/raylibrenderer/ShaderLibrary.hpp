@@ -16,6 +16,8 @@ namespace renderer {
 // space (Y up).
 struct SceneUniforms {
     static constexpr int kMaxLights = 8;
+    // Of the lamps with shadows (Light::shadows), one row each in their map, six sides across.
+    static constexpr int kMaxLampShadows = kMaxLights;
 
     // Matches LIGHT_* in lit.fs.
     enum class LightType { Directional = 0, Point = 1, Spot = 2 };
@@ -28,6 +30,7 @@ struct SceneUniforms {
         float inner_cos = 1.0f; // spot: full strength inside this cone
         float outer_cos = 0.0f; // spot: nothing outside this one
         bool stopped = false;   // point/spot: by what is solid in the grid
+        int shadow_row = -1;    // point/spot: its row in the lamps' shadow map, -1 without
     };
 
     Vector3 ambient{ 1.0f, 1.0f, 1.0f };
@@ -51,6 +54,9 @@ struct SceneUniforms {
     unsigned int shadow_map = 0;
     float shadow_texel = 0.0f;
     float shadow_world_texel = 0.0f; // in world units
+
+    // The lamps' shadow map, 0: none.
+    unsigned int lamp_shadow_map = 0;
 
     // renderer::LightGrid, its layers side by side in a picture, `grid_columns`
     // in a row. 0: none.
@@ -120,6 +126,8 @@ public:
             int light_inner_cos = -1;
             int light_outer_cos = -1;
             int light_stopped = -1;
+            int light_shadow = -1;
+            int lamp_shadow_map = -1;
             int view_position = -1;
             int time = -1;
             int specular_strength = -1;

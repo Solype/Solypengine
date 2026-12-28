@@ -32,6 +32,8 @@ uniform float lightRange[SOLY_MAX_LIGHTS];
 uniform float lightInnerCos[SOLY_MAX_LIGHTS];
 uniform float lightOuterCos[SOLY_MAX_LIGHTS];
 uniform int lightStopped[SOLY_MAX_LIGHTS]; // Light::stopped
+uniform int lightShadow[SOLY_MAX_LIGHTS];  // its row in lampShadowMap, -1: none (Light::shadows)
+uniform sampler2D lampShadowMap;
 
 uniform vec3 viewPosition;
 uniform float specularStrength;
@@ -99,6 +101,55 @@ float solyShadow(vec3 position, vec3 normal, vec3 toLight)
             float down = y == 0 ? 1.0 - part.y : (y == 3 ? part.y : 1.0);
             float closest = texelFetch(shadowMap, first + ivec2(x, y), 0).r;
             lit += (depth > closest) ? 0.0 : across*down;
+        }
+    }
+    return lit/9.0;
+}
+
+// The same as solyShadow, of a lamp: what it sees all around it, in six squares side by
+// side (RaylibRenderer::begin_lamp_side, whose axes and numbers these are).
+float solyLampShadow(int row, vec3 position, vec3 normal, vec3 lamp, float range)
+{
+    float side = float(textureSize(lampShadowMap, 0).x/6);
+    vec3 way = position - lamp;
+    // From a little off the surface: more where a texel is wider, or the light grazes it.
+    float away = max(abs(way.x), max(abs(way.y), abs(way.z)));
+    float facing = clamp(dot(normal, -normalize(way)), 0.0, 1.0);
+    way += normal*(away*2.0/side*(1.0 + 2.5*sqrt(1.0 - facing*facing)) + 0.05);
+    vec3 size = abs(way);
+    int face;
+    vec3 ahead, up;
+    if (size.x >= size.y && size.x >= size.z) {
+        face = way.x > 0.0 ? 0 : 1;
+        ahead = vec3(sign(way.x), 0.0, 0.0);
+        up = vec3(0.0, 1.0, 0.0);
+    } else if (size.y >= size.z) {
+        face = way.y > 0.0 ? 2 : 3;
+        ahead = vec3(0.0, sign(way.y), 0.0);
+        up = vec3(0.0, 0.0, 1.0);
+    } else {
+        face = way.z > 0.0 ? 4 : 5;
+        ahead = vec3(0.0, 0.0, sign(way.z));
+        up = vec3(0.0, 1.0, 0.0);
+    }
+    float deep = max(dot(way, ahead), 1e-3);
+    // A little wider than a quarter turn: room for the texels around.
+    float wide = 1.0 - 8.0/side;
+    vec2 at = (vec2(dot(way, cross(ahead, up)), dot(way, up))/deep*wide*0.5 + 0.5)*side - 0.5;
+    const float near = 2.0;
+    float far = max(range, near*2.0);
+    float depth = ((far + near)/(far - near) - 2.0*far*near/((far - near)*deep))*0.5 + 0.5;
+
+    ivec2 from = ivec2(face, row)*int(side);
+    ivec2 first = ivec2(floor(at)) - 1;
+    vec2 part = fract(at);
+    float lit = 0.0;
+    for (int x = 0; x < 4; ++x) {
+        float across = x == 0 ? 1.0 - part.x : (x == 3 ? part.x : 1.0);
+        for (int y = 0; y < 4; ++y) {
+            float down = y == 0 ? 1.0 - part.y : (y == 3 ? part.y : 1.0);
+            ivec2 texel = from + clamp(first + ivec2(x, y), ivec2(0), ivec2(int(side) - 1));
+            lit += depth > texelFetch(lampShadowMap, texel, 0).r ? 0.0 : across*down;
         }
     }
     return lit/9.0;
@@ -273,6 +324,10 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine, float sm
             continue;
         if (i == shadowLight)
             strength *= solyShadow(position, n, toLight);
+        else if (lightShadow[i] >= 0)
+            strength *= solyLampShadow(lightShadow[i], position, n, lightPosition[i], lightRange[i]);
+        if (strength <= 0.0)
+            continue;
 
         diffuse += lightColor[i]*facing*strength;
         vec3 halfway = normalize(toLight + toView);

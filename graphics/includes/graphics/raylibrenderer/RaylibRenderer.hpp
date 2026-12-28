@@ -11,6 +11,7 @@
 #include "graphics/raylibrenderer/ScreenEffects.hpp"
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
 #include "ecs/ISystem.hpp"
+#include <array>
 #include <raylib.h>
 #include <cstdint>
 #include <unordered_map>
@@ -107,8 +108,12 @@ public:
     // (measured at 500 spheres: 34.5ms/frame for DrawSphere vs 1.8ms).
     // tile_size > 0 on the plane paints a world-space checkerboard.
     // `specular` scales the scene's highlights on that surface (0 = matte).
+    // `detail`: 0 to kBallDetails - 1, twice as many sides each time (ball_detail).
+    static constexpr int kBallDetails = 5;
+    // The fewest sides for its edge to be off by less than a quarter of a pixel.
+    static int ball_detail(float radius_in_pixels);
     void draw_sphere(Vector3 center, float radius, ::Color color, float specular = 1.0f,
-        components3d::Material const* material = nullptr) const;
+        components3d::Material const* material = nullptr, int detail = 0) const;
     void draw_cube(Matrix const& transform, ::Color color, float specular = 1.0f,
         components3d::Material const* material = nullptr, components3d::Surface surface = components3d::Surface::Flat) const;
     void draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
@@ -125,7 +130,7 @@ public:
         components3d::Surface surface = components3d::Surface::Flat) const;
     // Cubes again, their depth only, before they are drawn for real.
     void draw_cubes_depth(Matrix const* transforms, int count) const;
-    bool draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f) const;
+    bool draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular = 1.0f, int detail = 0) const;
 
     // One entity's draw of a model, as draw_model takes it.
     struct ModelInstance {
@@ -176,6 +181,16 @@ public:
     // which then cast where their texture times color has an alpha over
     // one half. False (draw nothing) if that shader couldn't be built.
     bool begin_shadow_cutout() const;
+
+    // The shadows of the lamps (Light::shadows), kept from one frame to the next. First
+    // room for that many lamps: false if what was kept is lost. Then, between begin and
+    // end, for each lamp (`row`) and each of its six sides to make again, what is
+    // around it, with the draw_* functions. begin: false if not possible.
+    bool room_for_lamp_shadows(int lamps) const;
+    bool begin_lamp_shadows() const;
+    void begin_lamp_side(int row, int side, Vector3 lamp, float range) const;
+    void end_lamp_shadows() const;
+    unsigned int lamp_shadow_map() const { return _lamp_shadows.depth.id; } // SceneUniforms::lamp_shadow_map
     void end_shadow_cutout() const;
 
     // Recompiles any shader whose files changed on disk (checked at most
@@ -230,7 +245,7 @@ private:
     // into pose_cache, in matrices); -1: the bind pose.
     static int pose_offset(LoadedModel const& loaded, int clip, float time, bool looping);
     bool ensure_shadow_target() const;
-    static bool make_shadow_target(RenderTexture2D& target);
+    static bool make_shadow_target(RenderTexture2D& target, int width, int height);
     // The texture `material` puts on a surface; nullptr for none (or one
     // not loaded yet, or the target being rendered into).
     Texture2D const* material_texture(components3d::Material const* material) const;
@@ -244,13 +259,13 @@ private:
     // released in close_window. mutable because init_window and the draw
     // calls are const, like the rest of this class's hooks the render
     // systems reach through a const reference.
-    mutable Mesh _sphere_mesh{};
+    mutable std::array<Mesh, kBallDetails> _sphere_meshes{};
     mutable Mesh _cube_mesh{};
     mutable Mesh _plane_mesh{};
     // The same sphere and cube again, for instanced draws only: those
     // leave the per-instance attribute enabled on the mesh's vertex array,
     // which one-by-one draws mustn't see.
-    mutable Mesh _sphere_mesh_instanced{};
+    mutable std::array<Mesh, kBallDetails> _sphere_meshes_instanced{};
     mutable Mesh _cube_mesh_instanced{};
     // draw_models_instanced's per-instance matrices, kept for their storage.
     mutable std::vector<Matrix> _instance_matrices;
@@ -272,6 +287,8 @@ private:
 #endif
 
     mutable RenderTexture2D _shadow_target{};
+    mutable RenderTexture2D _lamp_shadows{};
+    mutable Matrix _before_lamps_view{}, _before_lamps_projection{};
     mutable RenderTexture2D _still_shadows{}; // of what doesn't move, kept from one frame to the next
     mutable Matrix _light_view_projection{};
     mutable bool _depth_pass = false;

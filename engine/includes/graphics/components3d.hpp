@@ -113,6 +113,14 @@ struct Light {
     // Of a point or a spot: what is solid in the renderer::LightGrid stops it.
     // Else, or without a grid, it goes through walls.
     bool stopped = false;
+
+    // Of a point or a spot: everything drawn casts its true shadow, whatever its
+    // shape, nothing asked of the game. Costs little while nothing moves around it,
+    // up to six drawings of what is in its range when the lamp itself does. At most
+    // 8 at once (the closest to what the camera looks at; the others shine through).
+    // A model around the lamp itself: MeshRenderer::shadow off, or it is in the
+    // dark. Surface::Glow casts none.
+    bool shadows = false;
 };
 
 // Draws the entity's 3d component (Cuboid, Sphere3D, Plane or

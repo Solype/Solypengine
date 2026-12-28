@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -368,6 +369,8 @@ Font load_font(std::string const& path)
 }
 
 constexpr int kShadowMapSize = 2048;
+// One side of a lamp's, a quarter turn wide: 24 MB for the six of a lamp.
+constexpr int kLampSide = 1024;
 // How far back along the light's direction the shadow camera sits from
 // the point it's centered on — must clear the tallest thing that should
 // cast a shadow (enemies drop in from 450 up), and what is at the edge of a
@@ -908,13 +911,14 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     InitWindow(width, height, title.c_str());
     InitAudioDevice();
 
-    // 8x8 is plenty for the small, distant spheres this draws (bullets
-    // seen from a chase camera) — and it's a one-time GPU upload, so
-    // tessellation no longer costs anything per frame anyway.
-    _sphere_mesh = GenMeshSphere(1.0f, 8, 8);
+    // 8x8 is plenty for a bullet seen from a chase camera, not for a ball up
+    // close: one mesh for each size on the screen (ball_detail).
+    for (int i = 0; i < kBallDetails; ++i) {
+        _sphere_meshes[static_cast<std::size_t>(i)] = GenMeshSphere(1.0f, 8 << std::max(i - 1, 0), 8 << i);
+        _sphere_meshes_instanced[static_cast<std::size_t>(i)] = GenMeshSphere(1.0f, 8 << std::max(i - 1, 0), 8 << i);
+    }
     _cube_mesh = gen_unit_cube();
     _plane_mesh = GenMeshPlane(1.0f, 1.0f, 1, 1);
-    _sphere_mesh_instanced = GenMeshSphere(1.0f, 8, 8);
     _cube_mesh_instanced = gen_unit_cube();
     _mesh_material = LoadMaterialDefault();
     _meshes_loaded = true;
@@ -961,12 +965,12 @@ void RaylibRenderer::reload_shaders_if_changed() const
 
 bool RaylibRenderer::ensure_shadow_target() const
 {
-    return _shadow_target.id != 0 || make_shadow_target(_shadow_target);
+    return _shadow_target.id != 0 || make_shadow_target(_shadow_target, kShadowMapSize, kShadowMapSize);
 }
 
 bool RaylibRenderer::begin_still_shadows() const
 {
-    if (!_depth_pass || (_still_shadows.id == 0 && !make_shadow_target(_still_shadows)))
+    if (!_depth_pass || (_still_shadows.id == 0 && !make_shadow_target(_still_shadows, kShadowMapSize, kShadowMapSize)))
         return false;
     // The same size and the same camera: only where it goes changes.
     rlDrawRenderBatchActive();
@@ -993,7 +997,7 @@ bool RaylibRenderer::put_still_shadows() const
     return true;
 }
 
-bool RaylibRenderer::make_shadow_target(RenderTexture2D& made)
+bool RaylibRenderer::make_shadow_target(RenderTexture2D& made, int width, int height)
 {
 
     // A depth-only render target (raylib's RenderTexture2D, with just the
@@ -1001,15 +1005,15 @@ bool RaylibRenderer::make_shadow_target(RenderTexture2D& made)
     // BeginTextureMode sizes the viewport from them.
     RenderTexture2D target{};
     target.id = rlLoadFramebuffer();
-    target.texture.width = kShadowMapSize;
-    target.texture.height = kShadowMapSize;
+    target.texture.width = width;
+    target.texture.height = height;
     if (target.id == 0)
         return false;
 
     rlEnableFramebuffer(target.id);
-    target.depth.id = rlLoadTextureDepth(kShadowMapSize, kShadowMapSize, false);
-    target.depth.width = kShadowMapSize;
-    target.depth.height = kShadowMapSize;
+    target.depth.id = rlLoadTextureDepth(width, height, false);
+    target.depth.width = width;
+    target.depth.height = height;
     target.depth.format = 19; // DEPTH_COMPONENT_24BIT, as in raylib's own shadowmap example
     target.depth.mipmaps = 1;
     rlFramebufferAttach(target.id, target.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
@@ -1069,6 +1073,64 @@ void RaylibRenderer::end_shadow_pass(SceneUniforms& scene, int shadow_light) con
     scene.shadow_world_texel = _shadow_area * scene.shadow_texel;
 }
 
+bool RaylibRenderer::room_for_lamp_shadows(int lamps) const
+{
+    if (_lamp_shadows.id != 0 && _lamp_shadows.texture.height >= lamps * kLampSide)
+        return true;
+    if (_lamp_shadows.id != 0) {
+        rlUnloadTexture(_lamp_shadows.depth.id);
+        rlUnloadFramebuffer(_lamp_shadows.id);
+        _lamp_shadows = RenderTexture2D{};
+    }
+    int rows = 1;
+    while (rows < lamps)
+        rows *= 2;
+    make_shadow_target(_lamp_shadows, kLampSide * 6, kLampSide * rows);
+    return false;
+}
+
+bool RaylibRenderer::begin_lamp_shadows() const
+{
+    if (!_library.ok() || !_library.depth().ok || _lamp_shadows.id == 0)
+        return false;
+    // Not sampled while it is drawn.
+    rlActiveTextureSlot(16);
+    rlDisableTexture();
+    rlActiveTextureSlot(0);
+    BeginTextureMode(_lamp_shadows);
+    rlEnableScissorTest();
+    _before_lamps_view = rlGetMatrixModelview();
+    _before_lamps_projection = rlGetMatrixProjection();
+    rlEnableDepthTest();
+    _depth_pass = true;
+    return true;
+}
+
+// The six ways and what is up for each: as in solyLampShadow (lighting.glsl).
+void RaylibRenderer::begin_lamp_side(int row, int side, Vector3 lamp, float range) const
+{
+    static constexpr std::array<Vector3, 6> kWays{ { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } } };
+    Vector3 const up = side == 2 || side == 3 ? Vector3{ 0.0f, 0.0f, 1.0f } : Vector3{ 0.0f, 1.0f, 0.0f };
+    rlDrawRenderBatchActive();
+    rlViewport(side * kLampSide, row * kLampSide, kLampSide, kLampSide);
+    rlScissor(side * kLampSide, row * kLampSide, kLampSide, kLampSide);
+    rlClearScreenBuffers();
+    rlSetMatrixModelview(MatrixLookAt(lamp, Vector3Add(lamp, kWays[static_cast<std::size_t>(side)]), up));
+    double const near = 2.0, wide = 1.0 / (1.0 - 8.0 / kLampSide);
+    rlSetMatrixProjection(MatrixPerspective(2.0 * std::atan(wide), 1.0, near, std::max(static_cast<double>(range), near * 2.0)));
+}
+
+void RaylibRenderer::end_lamp_shadows() const
+{
+    rlDrawRenderBatchActive();
+    rlDisableScissorTest();
+    rlDisableDepthTest();
+    rlSetMatrixModelview(_before_lamps_view);
+    rlSetMatrixProjection(_before_lamps_projection);
+    EndTextureMode();
+    _depth_pass = false;
+}
+
 bool RaylibRenderer::begin_shadow_cutout() const
 {
     if (!_depth_pass || _cutout_shader.id == 0)
@@ -1089,13 +1151,23 @@ void RaylibRenderer::set_close_on_escape(bool enabled) const
     SetExitKey(enabled ? KEY_ESCAPE : KEY_NULL);
 }
 
+int RaylibRenderer::ball_detail(float radius_in_pixels)
+{
+    // Between two corners, a side is that far inside the circle: r (1 - cos(pi / n)).
+    float const sides = 3.1416f * std::sqrt(std::max(radius_in_pixels, 0.0f) * 2.0f);
+    int detail = 0;
+    while (detail + 1 < kBallDetails && static_cast<float>(8 << detail) < sides)
+        ++detail;
+    return detail;
+}
+
 void RaylibRenderer::draw_sphere(Vector3 center, float radius, ::Color color, float specular,
-    components3d::Material const* material) const
+    components3d::Material const* material, int detail) const
 {
     Matrix const transform = MatrixMultiply(
         MatrixScale(radius, radius, radius),
         MatrixTranslate(center.x, center.y, center.z));
-    draw_primitive(_sphere_mesh, transform, color, ::WHITE, 0.0f, specular, material);
+    draw_primitive(_sphere_meshes[static_cast<std::size_t>(detail)], transform, color, ::WHITE, 0.0f, specular, material);
 }
 
 void RaylibRenderer::draw_cube(Matrix const& transform, ::Color color, float specular,
@@ -1146,9 +1218,9 @@ bool RaylibRenderer::draw_cubes_instanced(Matrix const* transforms, int count, :
     return draw_instanced(_cube_mesh_instanced, transforms, count, color, specular, surface);
 }
 
-bool RaylibRenderer::draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular) const
+bool RaylibRenderer::draw_spheres_instanced(Matrix const* transforms, int count, ::Color color, float specular, int detail) const
 {
-    return draw_instanced(_sphere_mesh_instanced, transforms, count, color, specular);
+    return draw_instanced(_sphere_meshes_instanced[static_cast<std::size_t>(detail)], transforms, count, color, specular);
 }
 
 void RaylibRenderer::draw_plane(Matrix const& transform, ::Color color, ::Color checker_color, float tile_size,
@@ -1251,10 +1323,11 @@ void RaylibRenderer::close_window()
     }
 #endif
     if (_meshes_loaded) {
-        UnloadMesh(_sphere_mesh);
+        for (std::array<Mesh, kBallDetails>* meshes : { &_sphere_meshes, &_sphere_meshes_instanced })
+            for (Mesh& mesh : *meshes)
+                UnloadMesh(mesh);
         UnloadMesh(_cube_mesh);
         UnloadMesh(_plane_mesh);
-        UnloadMesh(_sphere_mesh_instanced);
         UnloadMesh(_cube_mesh_instanced);
         // Not UnloadMaterial: it would also unload the material's shader
         // (a ShaderLibrary one), which the library releases itself — once.
@@ -1264,7 +1337,7 @@ void RaylibRenderer::close_window()
         _cutout_shader = Shader{};
         _meshes_loaded = false;
     }
-    for (RenderTexture2D* target : { &_shadow_target, &_still_shadows })
+    for (RenderTexture2D* target : { &_shadow_target, &_still_shadows, &_lamp_shadows })
         if (target->id != 0) {
             rlUnloadTexture(target->depth.id);
             rlUnloadFramebuffer(target->id);

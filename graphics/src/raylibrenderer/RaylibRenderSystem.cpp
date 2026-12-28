@@ -333,6 +333,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     std::vector<SceneUniforms::Light>& all_lights = _all_lights;
     all_lights.clear();
     int shadow_light = -1; // in all_lights
+    std::vector<std::pair<std::size_t, std::size_t>> shadow_lamps; // the same, of those with Light::shadows, and their entity
     bool any_light = false;
     for (auto [entity, light] : sys_con.query<components3d::Light>())
     {
@@ -361,6 +362,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         out.direction = { direction.x, direction.z, direction.y };
         out.range = light.range;
         out.stopped = light.stopped;
+        if (light.shadows && global && (light.type == components3d::Light::Type::Point || light.type == components3d::Light::Type::Spot))
+            shadow_lamps.emplace_back(all_lights.size(), static_cast<std::size_t>(entity));
         if (global) {
             Vec3 const pos = global->get_position();
             out.position = { pos.x, pos.z, pos.y };
@@ -621,6 +624,190 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         rlEnableBackfaceCulling();
     };
 
+    // What is around each lamp with shadows, from it, once a frame: the closest lamps
+    // to what the first view looks at. Only the sides where something changed.
+    // shortcut: one thing moving, and all of what is on that side is drawn again.
+    // Keep what is still apart (as for the sun) if a game has large levels of them.
+    bool lamps_done = false;
+    auto draw_lamp_shadows = [&](CameraView const& view) {
+        if (std::exchange(lamps_done, true) || shadow_lamps.empty())
+            return;
+        auto const place_of = [&](std::size_t i) { return glm::vec3(all_lights[i].position.x, all_lights[i].position.y, all_lights[i].position.z); };
+        std::ranges::sort(shadow_lamps, {}, [&](auto const& one) { return glm::distance(place_of(one.first), view.target) - all_lights[one.first].range; });
+        if (shadow_lamps.size() > _lamp_rows.size())
+            shadow_lamps.resize(_lamp_rows.size());
+        if (!_renderer.room_for_lamp_shadows(static_cast<int>(shadow_lamps.size())))
+            _lamp_rows = {};
+        if (_renderer.lamp_shadow_map() == 0)
+            return;
+
+        constexpr std::uint64_t kStart = 14695981039346656037ull;
+        auto const add = [](std::uint64_t& to, std::uint64_t what) { to = (to ^ what) * 1099511628211ull; to ^= to >> 29; };
+        auto const add_placement = [&](std::uint64_t& to, glm::mat4 const& m) {
+            std::array<std::uint64_t, 8> parts;
+            static_assert(sizeof(parts) == sizeof(m));
+            std::memcpy(parts.data(), &m, sizeof(m));
+            for (std::uint64_t const part : parts)
+                add(to, part);
+        };
+        auto const longest = [](glm::mat4 const& m) { return std::max({ glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])) }); };
+        auto const casts = [](::Color color, components3d::Surface surface) { return color.a == 255 && surface != components3d::Surface::Glow; };
+        auto const may_cast = [&](Caster::Kind kind, ecs::entity entity, glm::vec3 center, float radius, glm::mat4 const& placement, std::uint64_t more) {
+            std::uint64_t look = kStart;
+            add(look, static_cast<std::uint64_t>(static_cast<std::size_t>(entity)) * 8 + static_cast<std::uint64_t>(kind));
+            add(look, more);
+            add_placement(look, placement);
+            _casters.push_back({ kind, entity, center, radius, to_raylib_matrix(placement), look });
+        };
+        _casters.clear();
+        for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
+            auto& global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global || !casts(to_raylib_color(cuboid.color), cuboid.surface))
+                continue;
+            glm::mat4 const box = cuboid_render_matrix(*global, cuboid);
+            may_cast(Caster::Kind::Box, entity, glm::vec3(box[3]), 0.5f * (glm::length(glm::vec3(box[0])) + glm::length(glm::vec3(box[1])) + glm::length(glm::vec3(box[2]))), box, 0);
+        }
+        for (auto [entity, chunk] : sys_con.query<components3d::CuboidChunk>()) {
+            auto& global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (chunk.boxes().empty() || !is_visible(entity) || !global)
+                continue;
+            // Flames and the like: all of it shines.
+            if (std::ranges::none_of(chunk.boxes(), [&](auto const& box) { return casts(to_raylib_color(box.color), box.surface); }))
+                continue;
+            RenderSphere const bounds = chunk_render_bounds(*global, chunk);
+            may_cast(Caster::Kind::Chunk, entity, bounds.center, bounds.radius, entity_render_matrix(*global), chunk.revision());
+        }
+        for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
+            auto& global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global || sphere.color.a() < 1.0f)
+                continue;
+            float const radius = sphere_render_radius(sphere, *global);
+            glm::vec3 const center = sphere_render_center(sphere, *global);
+            may_cast(Caster::Kind::Ball, entity, center, radius, glm::scale(glm::translate(glm::mat4(1.0f), center), glm::vec3(radius)), 0);
+        }
+        for (auto [entity, relief] : sys_con.query<components3d::Relief>()) {
+            auto& global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (relief.corners.empty() || !is_visible(entity) || !global || !casts(to_raylib_color(relief.color), relief.surface))
+                continue;
+            ReliefMesh& ready = _relief_meshes[static_cast<std::size_t>(entity)];
+            ready.last_drawn = _frames_drawn;
+            if (ready.mesh.vaoId == 0 || ready.revision != relief.revision)
+                load_relief(ready, relief);
+            glm::mat4 const placement = entity_render_matrix(*global);
+            may_cast(Caster::Kind::Relief, entity, glm::vec3(placement * glm::vec4((ready.low + ready.high) * 0.5f, 1.0f)),
+                0.5f * glm::length(ready.high - ready.low) * longest(placement), placement, relief.revision);
+        }
+        for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
+            auto& global = sys_con.get<ecs::GlobalTransform>(entity);
+            glm::vec3 low, high;
+            if (!is_visible(entity) || !global || !mesh.shadow || mesh.tint.a() < 1.0f || !_renderer.model_bounds(mesh.model, low, high))
+                continue;
+            glm::mat4 const placement = mesh_render_matrix(*global, mesh);
+            std::uint64_t more = mesh.model.value();
+            float reach = 0.5f * glm::length(high - low) * longest(placement);
+            auto& animation = sys_con.get<components3d::SkeletalAnimation>(entity);
+            bool const posed = static_cast<bool>(sys_con.get<components3d::Pose>(entity));
+            // Its arms may be out of its box at rest. A Pose: another each frame.
+            if (animation || posed)
+                reach *= 1.5f;
+            if (animation) {
+                std::uint32_t time = 0;
+                std::memcpy(&time, &animation->time, sizeof(time));
+                add(more, (static_cast<std::uint64_t>(static_cast<std::uint32_t>(animation->clip)) << 32) | time);
+            }
+            if (posed)
+                add(more, _frames_drawn + 1);
+            may_cast(Caster::Kind::Model, entity, glm::vec3(placement * glm::vec4((low + high) * 0.5f, 1.0f)), reach, placement, more);
+        }
+
+        // The same row as before for a lamp that had one.
+        std::array<bool, std::tuple_size_v<decltype(_lamp_rows)>> used{};
+        std::vector<int> rows(shadow_lamps.size(), -1);
+        for (std::size_t i = 0; i < shadow_lamps.size(); ++i)
+            for (std::size_t row = 0; row < _lamp_rows.size(); ++row)
+                if (_lamp_rows[row].taken && _lamp_rows[row].lamp == shadow_lamps[i].second) {
+                    rows[i] = static_cast<int>(row);
+                    used[row] = true;
+                }
+        int next = 0;
+        for (std::size_t i = 0; i < shadow_lamps.size(); ++i)
+            if (rows[i] < 0) {
+                while (used[static_cast<std::size_t>(next)])
+                    ++next;
+                rows[i] = next;
+                used[static_cast<std::size_t>(next)] = true;
+                _lamp_rows[static_cast<std::size_t>(next)] = { shadow_lamps[i].second, true, {} };
+            }
+
+        bool drawing = false;
+        std::vector<Caster const*> around;
+        std::vector<Matrix> cubes, balls;
+        for (std::size_t i = 0; i < shadow_lamps.size(); ++i) {
+            SceneUniforms::Light& lamp = all_lights[shadow_lamps[i].first];
+            LampRow& row = _lamp_rows[static_cast<std::size_t>(rows[i])];
+            glm::vec3 const from = place_of(shadow_lamps[i].first);
+            for (int side = 0; side < 6; ++side) {
+                int const axis = side / 2;
+                float const sign = side % 2 == 0 ? 1.0f : -1.0f;
+                std::uint64_t made_of = kStart;
+                glm::vec4 const seen_from(from, lamp.range);
+                std::array<std::uint64_t, 2> parts;
+                std::memcpy(parts.data(), &seen_from, sizeof(parts));
+                add(made_of, parts[0]);
+                add(made_of, parts[1]);
+                around.clear();
+                for (Caster const& one : _casters) {
+                    glm::vec3 const way = one.center - from;
+                    float const ahead = way[axis] * sign, margin = one.radius * 1.5f;
+                    if (ahead < -one.radius || ahead > lamp.range + one.radius || std::abs(way[(axis + 1) % 3]) > std::max(ahead, 0.0f) * 1.02f + margin
+                        || std::abs(way[(axis + 2) % 3]) > std::max(ahead, 0.0f) * 1.02f + margin)
+                        continue;
+                    around.push_back(&one);
+                    add(made_of, one.look);
+                }
+                if (row.made_of[static_cast<std::size_t>(side)] == made_of)
+                    continue;
+                if (!drawing && !_renderer.begin_lamp_shadows())
+                    return;
+                drawing = true;
+                row.made_of[static_cast<std::size_t>(side)] = made_of;
+                _renderer.begin_lamp_side(rows[i], side, lamp.position, lamp.range);
+                cubes.clear();
+                balls.clear();
+                for (Caster const* one : around) {
+                    if (one->kind == Caster::Kind::Box) {
+                        cubes.push_back(one->placement);
+                    } else if (one->kind == Caster::Kind::Ball) {
+                        balls.push_back(one->placement);
+                    } else if (one->kind == Caster::Kind::Chunk) {
+                        glm::mat4 const placement = entity_render_matrix(*sys_con.get<ecs::GlobalTransform>(one->entity));
+                        for (components3d::CuboidChunk::Box const& box : sys_con.get<components3d::CuboidChunk>(one->entity)->boxes())
+                            if (casts(to_raylib_color(box.color), box.surface))
+                                cubes.push_back(to_raylib_matrix(chunk_box_render_matrix(placement, box)));
+                    } else if (one->kind == Caster::Kind::Relief) {
+                        _renderer.draw_relief(_relief_meshes[static_cast<std::size_t>(one->entity)].mesh, one->placement, ::WHITE, 0.0f, components3d::Surface::Flat);
+                    } else {
+                        components3d::MeshRenderer const& mesh = *sys_con.get<components3d::MeshRenderer>(one->entity);
+                        auto& animation = sys_con.get<components3d::SkeletalAnimation>(one->entity);
+                        auto& pose = sys_con.get<components3d::Pose>(one->entity);
+                        _renderer.draw_model(mesh.model, one->placement, ::WHITE, animation ? animation->clip : -1, animation ? animation->time : 0.0f,
+                            animation ? animation->looping : true, 0.0f, nullptr, pose ? &*pose : nullptr, nullptr);
+                    }
+                }
+                if (!cubes.empty() && !_renderer.draw_cubes_instanced(cubes.data(), static_cast<int>(cubes.size()), ::WHITE, 0.0f))
+                    for (Matrix const& cube : cubes)
+                        _renderer.draw_cube(cube, ::WHITE, 0.0f);
+                constexpr int kDetail = 3;
+                if (!balls.empty() && !_renderer.draw_spheres_instanced(balls.data(), static_cast<int>(balls.size()), ::WHITE, 0.0f, kDetail))
+                    for (Matrix const& m : balls)
+                        _renderer.draw_sphere({ m.m12, m.m13, m.m14 }, m.m0, ::WHITE, 0.0f, nullptr, kDetail);
+            }
+            lamp.shadow_row = rows[i];
+        }
+        if (drawing)
+            _renderer.end_lamp_shadows();
+    };
+
     // The 3D world as `view` sees it, into `target` (nullptr: the screen,
     // already cleared). The first call of the frame also renders the
     // shared shadow map (depth only, nothing outside the shadow area, no
@@ -643,6 +830,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
         SceneUniforms scene = base_scene;
         scene.view_position = to_vector3(view.eye);
+        draw_lamp_shadows(view);
+        scene.lamp_shadow_map = _renderer.lamp_shadow_map();
         int const view_shadow_light = select_lights(scene, view.target);
         Frustum const frustum(view);
 
@@ -676,6 +865,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Vec3 const scale = global.get_scale();
             return sphere.radius * (scale.x + scale.y + scale.z) / 3.0f;
         };
+        // As large as the screen shows it.
+        auto ball_detail = [&](glm::vec3 center, float radius) {
+            float const away = std::max(glm::distance(center, view.eye) - radius, view.near_plane);
+            return RaylibRenderer::ball_detail(radius / away * view.height * 0.5f / std::tan(glm::radians(view.fov) * 0.5f));
+        };
         auto draw_sphere = [&](components3d::Sphere3D const& sphere, ecs::GlobalTransform const& global,
             components3d::Material const* material) {
             // Resting on the entity's position, lifted along its own up
@@ -684,7 +878,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             float const radius = sphere_radius(sphere, global);
             glm::vec3 const up = glm::normalize(glm::vec3(global.matrix[2]));
             Vec3 const pos = global.get_position() + up * radius;
-            _renderer.draw_sphere({ pos.x, pos.z, pos.y }, radius, to_raylib_color(sphere.color), sphere.specular, material);
+            _renderer.draw_sphere({ pos.x, pos.z, pos.y }, radius, to_raylib_color(sphere.color), sphere.specular, material,
+                ball_detail({ pos.x, pos.z, pos.y }, radius));
         };
         auto pose_of = [&](ecs::entity entity) -> components3d::Pose const* {
             auto &pose = sys_con.get<components3d::Pose>(entity);
@@ -874,7 +1069,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     continue;
                 components3d::Material const* material = material_of(entity);
                 if (!defer(entity, material, 2))
-                    _sphere_batches[batch_key(to_raylib_color(sphere.color), sphere.specular)].push_back(
+                    _sphere_batches[static_cast<std::size_t>(ball_detail(center, radius))][batch_key(to_raylib_color(sphere.color), sphere.specular)].push_back(
                         MatrixMultiply(MatrixScale(radius, radius, radius), MatrixTranslate(center.x, center.y, center.z)));
             }
             for (auto [entity, mesh] : sys_con.query<components3d::MeshRenderer>()) {
@@ -953,7 +1148,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
             // The batches: one instanced draw each (one by one for a
             // single item, or without instanced shaders).
-            auto flush = [&](BatchMap& batches, bool cubes) {
+            auto flush = [&](BatchMap& batches, bool cubes, int detail = 0) {
                 for (auto& [key, matrices] : batches) {
                     if (matrices.empty())
                         continue;
@@ -966,13 +1161,13 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     int const count = static_cast<int>(matrices.size());
                     bool const instanced = count > 1 && (cubes
                         ? _renderer.draw_cubes_instanced(matrices.data(), count, color, specular, surface)
-                        : _renderer.draw_spheres_instanced(matrices.data(), count, color, specular));
+                        : _renderer.draw_spheres_instanced(matrices.data(), count, color, specular, detail));
                     if (!instanced) {
                         for (Matrix const& m : matrices) {
                             if (cubes)
                                 _renderer.draw_cube(m, color, specular, nullptr, surface);
                             else
-                                _renderer.draw_sphere({ m.m12, m.m13, m.m14 }, m.m0, color, specular);
+                                _renderer.draw_sphere({ m.m12, m.m13, m.m14 }, m.m0, color, specular, nullptr, detail);
                         }
                     }
                     matrices.clear();
@@ -1048,7 +1243,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             if (!shadow_pass)
                 draw_reliefs();
             flush(_cube_batches, true);
-            flush(_sphere_batches, false);
+            for (int detail = 0; detail < RaylibRenderer::kBallDetails; ++detail)
+                flush(_sphere_batches[static_cast<std::size_t>(detail)], false, detail);
             for (ecs::entity const entity : _alone)
                 draw_mesh(entity, *sys_con.get<components3d::MeshRenderer>(entity), *sys_con.get<ecs::GlobalTransform>(entity), nullptr);
             _alone.clear();
@@ -1162,9 +1358,9 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         }
 
         // Blob shadows under anything off the ground — only a stand-in for
-        // when real shadows aren't being rendered.
+        // when real shadows aren't being rendered, the sun's nor a lamp's.
         // Only those whose disc is in view.
-        if (!real_shadows) {
+        if (!real_shadows && shadow_lamps.empty()) {
             auto blob = [&](Vec3 const& pos, float radius) {
                 // The disc is at most 1.6 x radius wide, see draw_ground_shadow.
                 if (frustum.sees_sphere({ pos.x, 0.05f, pos.y }, radius * 1.6f))

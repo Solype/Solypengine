@@ -15,6 +15,7 @@
 #include "graphics/UiOverlay.hpp"
 #include "graphics/DrawOrder.hpp"
 #include "graphics/WindowInfo.hpp"
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -158,10 +159,27 @@ private:
     std::vector<Matrix> _still_cubes;
     std::map<std::size_t, std::vector<RaylibRenderer::ModelInstance>> _still_models;
     std::vector<ecs::entity> _alone;
+    // The lamps' shadows (RaylibRenderer::begin_lamp_shadows): whose each row is, and
+    // what each of its sides was made of. What may cast some, kept for its storage.
+    struct LampRow {
+        std::size_t lamp = 0;
+        bool taken = false;
+        std::array<std::uint64_t, 6> made_of{};
+    };
+    std::array<LampRow, static_cast<std::size_t>(SceneUniforms::kMaxLampShadows)> _lamp_rows{};
+    struct Caster {
+        enum class Kind { Box, Chunk, Ball, Relief, Model } kind;
+        ecs::entity entity;
+        glm::vec3 center;
+        float radius;
+        Matrix placement;
+        std::uint64_t look; // another number when it changes in any way
+    };
+    std::vector<Caster> _casters;
     bool _still_made = false;
     glm::mat4 _still_to_clip{ 0.0f };
     std::uint64_t _still_for = 0;
-    BatchMap _sphere_batches;
+    std::array<BatchMap, RaylibRenderer::kBallDetails> _sphere_batches; // one for each ball_detail
     // Models waiting for their instanced draw, by model and specular
     // (its bits).
     std::map<std::pair<std::size_t, std::uint32_t>, std::vector<RaylibRenderer::ModelInstance>> _model_batches;
