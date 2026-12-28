@@ -631,6 +631,9 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   collisions stay separate (`physics::Collider3D` entities). bullethell
   draws its dungeon walls this way, by squares of 8 cells
   (`dungeon_wall_chunks`).
+- `components3d::Relief`: a surface of any shape (points, normals, a tint each, triangles), a
+  cave's rock for one. Drawn like the rest, with shadows; it hides nothing from the view and
+  stops nothing: collisions are the game's.
 - `Environment::surface_pictures`: photos in place of the computed surfaces, a directory
   with `surfaces.txt`. With `detailed`, the eye sees into their relief (parallax) within 6 m.
 - The shadows of those chunks, and of the models that haven't moved for 30 frames, are
