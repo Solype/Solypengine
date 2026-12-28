@@ -261,7 +261,10 @@ vec3 solyShade(vec3 baseColor, vec3 normal, vec3 position, float shine, float sm
                 float along = dot(-toLight, normalize(lightDirection[i]));
                 strength *= smoothstep(lightOuterCos[i], lightInnerCos[i], along);
             }
-            if (lightStopped[i] == 1 && gridMost > 0.0 && strength > 0.0 && dot(n, toLight) > 0.0 && !solyReached(position, n, lightPosition[i]))
+            // Out of its cone: most of what is around, for a narrow one that goes far.
+            if (strength <= 0.0)
+                continue;
+            if (lightStopped[i] == 1 && gridMost > 0.0 && dot(n, toLight) > 0.0 && !solyReached(position, n, lightPosition[i]))
                 continue;
         }
         // Neither light nor shine on a side it doesn't reach.

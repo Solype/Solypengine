@@ -290,7 +290,8 @@ private:
 // cave. In the entity's space, gameplay axes. Drawn as one, so cut a large one
 // in pieces for those out of view to cost nothing. It hides nothing from
 // SceneOccluders, and is not for what changes at every frame: the renderer
-// keeps its copy until `revision` is another.
+// keeps its copy until `revision` is another: one that no surface had before, even on a new
+// entity, that may have the number of one deleted.
 struct Relief {
     std::vector<glm::vec3> points;
     std::vector<glm::vec3> normals; // one a point, 1 long
