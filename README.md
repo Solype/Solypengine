@@ -287,6 +287,26 @@ reaches it (5 s), comes back to the main menu with the reason. Each of
 these restarts `net::Network` (`Network::restart`) and reloads the game,
 which builds the world for its new role.
 
+## Playing crypt
+
+A game of a minute, to show the lamps: a knight takes the gold of a crypt and
+gets out. In the light, skeletons see it from afar; in the dark, only from close
+by. One that knows nothing falls in one blow, and a cracked wall breaks, but is
+heard. `./solypengine --renderer=graphics --game=crypt`
+
+| Input | Action |
+|---|---|
+| ZQSD on AZERTY (WASD on QWERTY, physical keys), arrows | Move |
+| Left Shift (hold) | Run (heard from close by) |
+| Space, E, left mouse button | Strike, break a cracked wall |
+| H, F | Torch on / off |
+| Enter, R | Again, once won or lost |
+| Escape | Quit |
+
+`CRYPT_DEMO=1`: it plays by itself, then closes. `CRYPT_TALL=1`: an upright
+picture. The rules (`crypt/src/Rules.hpp`) know nothing of the pictures:
+`crypt/tests/crypt_tests.cpp` checks them, and that the game can be won.
+
 ---
 
 ## Repository layout
@@ -308,6 +328,7 @@ graphics/     Renderer plugin (raylib): render, input, audio, asset loading syst
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post.fs (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
+crypt/        Game plugin: a short game to show the lamps, its models (KayKit, CC0) and tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
@@ -615,6 +636,10 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   each surface as smooth as it is) and `reflections` (of the `LightGrid`) are for filmic light.
   With `LightGrid::sky`, the grid has the ambient light too. A `Cuboid` or a `Plane` can have a `Surface` (brick,
   concrete, wood, fabric, metal, tiles, planks, plaster, panels, stone...), computed, no texture.
+- Lamps: `Light::shadows` on a point or a spot makes all that is drawn cast its
+  true shadow, whatever its shape, for up to 8 lamps at once. Only the sides where
+  something moved are drawn again. `Light::stopped` is the other way, without a
+  drawing: the solid cells of the `LightGrid`, for a world made of cubes.
 - Engine shaders: `graphics/shaders/` is the single source. CMake copies it
   to `./renderers/shaders` and embeds it as a fallback header. Debug builds
   read the source files directly and hot-reload them; a broken shader keeps

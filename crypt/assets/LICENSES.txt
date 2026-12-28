@@ -1,0 +1,4 @@
+*.glb: KayKit, by Kay Lousberg (kaylousberg.com): Adventurers, Skeletons, Dungeon
+Remastered. CC0. The two characters with fewer clips, the chest cut in two.
+*.wav: made by a script for this engine. CC0.
+Inter-Bold.ttf: Inter, by Rasmus Andersson. SIL Open Font License 1.1.

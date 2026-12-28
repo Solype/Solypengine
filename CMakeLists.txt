@@ -213,6 +213,7 @@ if(SOLYPENGINE_PACKAGE)
     add_subdirectory(${SOLYPENGINE_PACKAGE_GAME})
 else()
     add_subdirectory(bullethell)
+    add_subdirectory(crypt)
     # A game with a repository of its own, cloned here or not.
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tactical/CMakeLists.txt)
         add_subdirectory(tactical)
