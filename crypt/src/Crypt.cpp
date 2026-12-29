@@ -1,7 +1,9 @@
 #include "Rules.hpp"
 #include "animation/Pose.hpp"
 #include "audio/SoundQueue.hpp"
+#include "components/Collider3D.hpp"
 #include "components/GlobalTransform.hpp"
+#include "components/RigidBody3D.hpp"
 #include "components/Transform.hpp"
 #include "components/components2d.hpp"
 #include "ecs/Declare.hpp"
@@ -14,6 +16,7 @@
 #include "input/ButtonInput.hpp"
 #include "input/KeyCode.hpp"
 #include "input/MouseButton.hpp"
+#include "physics/Contact3DEvent.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -41,6 +44,25 @@ float dice(int i, int j = 0)
     return x - std::floor(x);
 }
 
+// Who touches whom (Collider3D::channels). The walls stop the two of them in
+// Rules.hpp already: they only push what lies around.
+namespace channel {
+constexpr std::uint32_t kSolid = 1, kBodies = 2;
+}
+
+// What the physics moves, and where it was at first.
+struct Loose {
+    ecs::entity entity;
+    glm::vec3 at;
+    glm::quat turned;
+};
+// A block of a cracked wall, not there until the wall breaks.
+struct Block {
+    ecs::entity entity;
+    std::size_t wall;
+    glm::vec3 at; // where it was in it
+};
+
 struct Bit {
     glm::vec3 at, speed;
     float size, left;
@@ -55,7 +77,10 @@ struct Crypt {
     glm::vec2 look{ 0.0f };
     std::vector<Bit> bits;
     ecs::entity knight{ 0, 0 }, hand{ 0, 0 }, torch{ 0, 0 }, light{ 0, 0 }, glow{ 0, 0 }, camera{ 0, 0 }, lid{ 0, 0 }, coins{ 0, 0 };
-    std::vector<ecs::entity> skeletons, walls, rubble, lamps;
+    std::vector<ecs::entity> skeletons, walls, lamps;
+    std::vector<Loose> loose;
+    std::vector<Block> blocks;
+    float knocked = 0.0f; // since something was last heard to fall
     ecs::entity plate{ 0, 0 }, goal{ 0, 0 }, keys{ 0, 0 }, health{ 0, 0 }, title{ 0, 0 }, below{ 0, 0 };
     std::map<std::string, renderer::AssetId> sounds;
 };
@@ -73,8 +98,9 @@ void burst(std::vector<Bit>& bits, glm::vec3 at, int many, float strength, Color
 }
 
 SYSTEM(CryptSystem,
-    ecs::Components<ecs::Transform, ecs::GlobalTransform, components3d::SkeletalAnimation, components3d::BoneRotations, components3d::Camera, Light, CuboidChunk, components2d::Text, components2d::Visibility>,
-    ecs::Resources<ecs::EngineState, Crypt, audio::SoundQueue, renderer::WindowInfo, renderer::Environment, input::ButtonInput<input::KeyCode>, input::ButtonInput<input::MouseButton>>)
+    ecs::Components<ecs::Transform, ecs::GlobalTransform, components3d::SkeletalAnimation, components3d::BoneRotations, components3d::Camera, Light, CuboidChunk, components2d::Text, components2d::Visibility, physics::Collider3D, physics::RigidBody3D>,
+    ecs::Resources<ecs::EngineState, Crypt, audio::SoundQueue, renderer::WindowInfo, renderer::Environment, input::ButtonInput<input::KeyCode>, input::ButtonInput<input::MouseButton>>,
+    ecs::Events<physics::Contact3DEvent>)
 {
     void execute(float dt, Accessor sys, ecs::Command&) override
     {
@@ -109,8 +135,22 @@ SYSTEM(CryptSystem,
                 game.over = 0.0f;
                 game.bits.clear();
                 game.look = world.knight.at;
+                for (Loose const& one : game.loose)
+                    lay(sys, one.entity, one.at, one.turned);
+                for (std::size_t i = 0; i < world.walls.size(); ++i)
+                    sys.get<physics::Collider3D>(game.walls[i])->channels = channel::kSolid;
+                for (Block const& block : game.blocks) {
+                    sys.get<physics::Collider3D>(block.entity)->channels = 0;
+                    sys.get<physics::RigidBody3D>(block.entity)->type = physics::RigidBody3D::Type::Static;
+                    sys.get<components2d::Visibility>(block.entity)->visible = false;
+                }
+                for (ecs::entity const one : game.skeletons) {
+                    sys.get<physics::RigidBody3D>(one)->type = physics::RigidBody3D::Type::Kinematic;
+                    sys.get<physics::Collider3D>(one)->channels = channel::kBodies;
+                }
             }
         }
+        glm::vec2 const before = world.knight.at;
         world.step(input, dt);
 
         // ---- what happened
@@ -132,12 +172,18 @@ SYSTEM(CryptSystem,
                 play("bones" + std::to_string(any % 3), event.at, 1.0f);
                 game.shake = 0.6f;
                 burst(game.bits, place(event.at, 1.0f), 18, 220.0f, Color(0.9f, 0.88f, 0.78f), Color(0.6f, 0.58f, 0.5f));
+                for (std::size_t i = 0; i < world.skeletons.size(); ++i)
+                    if (world.skeletons[i].at == event.at)
+                        knock_down(sys, game.skeletons[i], event.at - world.knight.at);
                 break;
             case What::Break:
                 play("wall_down", event.at, 1.0f);
                 play("blast0", event.at, 0.6f);
                 game.shake = 1.0f;
-                burst(game.bits, place(event.at, 0.8f), 60, 330.0f, Color(0.5f, 0.5f, 0.56f), Color(0.34f, 0.34f, 0.42f));
+                burst(game.bits, place(event.at, 0.8f), 40, 330.0f, Color(0.5f, 0.5f, 0.56f), Color(0.34f, 0.34f, 0.42f));
+                for (std::size_t i = 0; i < world.walls.size(); ++i)
+                    if (world.walls[i].center == event.at)
+                        crumble(sys, game, i);
                 break;
             case What::Seen: play("error", event.at, 0.9f); break;
             case What::Hurt:
@@ -162,6 +208,16 @@ SYSTEM(CryptSystem,
             play("step" + std::to_string(static_cast<int>(world.time * 10.0f) % 5), knight.at, knight.speed > 3.0f ? 0.8f : 0.3f);
         }
 
+        // ---- what falls is heard
+        game.knocked += dt;
+        if (auto contacts = sys.event<physics::Contact3DEvent>(); contacts.is_valid() && game.knocked > 0.07f)
+            for (physics::Contact3DEvent const& contact : contacts->read())
+                if (contact.impulse > 260.0f) {
+                    game.knocked = 0.0f;
+                    play(static_cast<int>(contact.impulse) % 2 ? "crate0" : "crate1", glm::vec2(contact.point) / kMeter, std::clamp(contact.impulse / 1800.0f, 0.12f, 0.7f));
+                    break;
+                }
+
         // ---- the knight and its torch
         float const t = static_cast<float>(sys.resource<ecs::EngineState>()->tick) / 60.0f;
         auto const put = [&](ecs::entity what, glm::vec3 where, glm::quat turned) {
@@ -180,6 +236,7 @@ SYSTEM(CryptSystem,
         };
         bool const striking = knight.strike < 0.45f;
         put(game.knight, place(knight.at), facing(knight.way));
+        sys.get<physics::RigidBody3D>(game.knight)->linear_velocity = dt > 0.0f ? place(knight.at - before) / dt : glm::vec3(0.0f);
         if (world.phase == crypt::Phase::Won)
             act(game.knight, Cheer, 1.2f);
         else if (striking)
@@ -204,8 +261,6 @@ SYSTEM(CryptSystem,
         // ---- the walls, the gold
         for (std::size_t i = 0; i < world.walls.size(); ++i) {
             show(game.walls[i], !world.walls[i].broken);
-            if (game.rubble[i] != game.camera)
-                show(game.rubble[i], world.walls[i].broken);
         }
         put(game.lid, place(world.gold + glm::vec2(0.0f, -0.56f), 0.5f), glm::angleAxis(knight.gold ? 1.7f : 0.0f, across));
         show(game.coins, !knight.gold);
@@ -219,19 +274,19 @@ SYSTEM(CryptSystem,
             crypt::Skeleton const& one = world.skeletons[i];
             glm::quat turned = facing(one.way);
             using crypt::Mind;
+            // Down, it is the physics' (knock_down).
             if (one.mind == Mind::Down) {
-                float const k = std::min(one.since / 0.45f, 1.0f);
-                turned = turned * glm::angleAxis(k * k * 1.5f, across);
                 act(game.skeletons[i], Calm, 0.0f);
-            } else if (one.mind == Mind::Stunned) {
+                continue;
+            }
+            if (one.mind == Mind::Stunned) {
                 turned = turned * glm::angleAxis(0.25f * std::sin(one.since * 18.0f) * std::exp(-one.since * 2.0f), glm::vec3(0.0f, 1.0f, 0.0f));
                 act(game.skeletons[i], Idle, 0.4f);
             } else {
                 act(game.skeletons[i], one.speed > 3.0f ? Run : one.speed > 0.0f ? Walk : Calm, one.speed > 3.0f ? 1.0f : one.speed > 0.0f ? one.speed * 0.75f : 1.0f);
             }
-            put(game.skeletons[i], place(one.at, one.mind == Mind::Down ? 0.25f : 0.0f), turned);
-            if (one.mind == Mind::Down)
-                continue;
+            put(game.skeletons[i], place(one.at), turned);
+            sys.get<physics::RigidBody3D>(game.skeletons[i])->linear_velocity = glm::vec3(one.way * one.speed, 0.0f) * kMeter;
             glm::vec2 const side{ one.way.y, -one.way.x };
             Color const eyes = one.mind == Mind::Chase ? Color(1.0f, 0.25f, 0.2f) : Color(0.5f, 0.9f, 1.0f);
             for (float const k : { -1.0f, 1.0f })
@@ -310,6 +365,52 @@ SYSTEM(CryptSystem,
         say(game.title, playing ? "" : world.phase == crypt::Phase::Won ? "You made it" : "Caught", { 0.5f, 0.36f }, 11.0f, world.phase == crypt::Phase::Won ? gold : red);
         say(game.below, playing ? "" : std::string(line) + (game.demo ? "" : "    Enter: again"), { 0.5f, 0.5f }, 3.6f, white);
     }
+
+private:
+    // Somewhere else, and still.
+    static void lay(Accessor& sys, ecs::entity what, glm::vec3 where, glm::quat turned)
+    {
+        auto& transform = sys.get<ecs::Transform>(what);
+        transform->set_local_position(where);
+        transform->set_local_rotation(turned);
+        auto& body = sys.get<physics::RigidBody3D>(what);
+        body->linear_velocity = body->angular_velocity = glm::vec3(0.0f);
+        body->wake_up();
+    }
+
+    // From then on it falls like any other thing.
+    static void knock_down(Accessor& sys, ecs::entity who, glm::vec2 away)
+    {
+        glm::vec2 const way = glm::normalize(away + glm::vec2(1e-4f));
+        auto& body = sys.get<physics::RigidBody3D>(who);
+        body->type = physics::RigidBody3D::Type::Dynamic;
+        body->linear_velocity = glm::vec3(way * 230.0f, 150.0f);
+        body->angular_velocity = glm::cross(kUp, glm::vec3(way, 0.0f)) * 4.5f;
+        body->wake_up();
+        sys.get<physics::Collider3D>(who)->channels = channel::kSolid;
+    }
+
+    // The wall is no more; its blocks are, where they were in it, thrown away
+    // from the knight.
+    static void crumble(Accessor& sys, Crypt& game, std::size_t wall)
+    {
+        sys.get<physics::Collider3D>(game.walls[wall])->channels = 0;
+        glm::vec2 const way = glm::normalize(game.world.walls[wall].center - game.world.knight.at + glm::vec2(1e-4f));
+        int i = 0;
+        for (Block const& block : game.blocks) {
+            if (block.wall != wall)
+                continue;
+            ++i;
+            sys.get<components2d::Visibility>(block.entity)->visible = true;
+            sys.get<physics::Collider3D>(block.entity)->channels = channel::kSolid | channel::kBodies;
+            auto& body = sys.get<physics::RigidBody3D>(block.entity);
+            body->type = physics::RigidBody3D::Type::Dynamic;
+            lay(sys, block.entity, block.at, facing(game.world.walls[wall].along_x ? glm::vec2(0.0f, 1.0f) : glm::vec2(1.0f, 0.0f)));
+            float const near = 1.0f - std::min(glm::distance(glm::vec2(block.at), game.world.walls[wall].center * kMeter) / (2.0f * kMeter), 1.0f);
+            body->linear_velocity = glm::vec3(way * (120.0f + 380.0f * near), 60.0f + 160.0f * dice(i, 3));
+            body->angular_velocity = glm::vec3(dice(i, 4) - 0.5f, dice(i, 5) - 0.5f, dice(i, 6) - 0.5f) * 8.0f;
+        }
+    }
 };
 
 struct CryptGame : GameInterface {
@@ -377,6 +478,31 @@ struct CryptGame : GameInterface {
             return entity;
         };
 
+        // Solid for the physics: `half` of its size, in meters; standing on its place.
+        auto const solid = [&](ecs::entity what, glm::vec3 half, std::uint32_t channels) -> physics::Collider3D& {
+            auto& collider = reg.emplace_component<physics::Collider3D>(what, physics::Collider3D::box(half * kMeter));
+            collider.offset = { 0.0f, 0.0f, half.z * kMeter };
+            collider.channels = channels;
+            return collider;
+        };
+        auto const loose = [&](std::string const& name, glm::vec3 where, glm::vec3 half, float mass, glm::vec2 way = { 0.0f, 1.0f }) {
+            ecs::entity const entity = piece(name, where, way);
+            solid(entity, half, channel::kSolid | channel::kBodies);
+            reg.emplace_component<physics::RigidBody3D>(entity).mass = mass;
+            game.loose.push_back({ entity, where, facing(way) });
+        };
+        auto const body = [&](ecs::entity who) {
+            auto& collider = reg.emplace_component<physics::Collider3D>(who, physics::Collider3D::box(glm::vec3(0.38f, 0.28f, 0.95f) * kMeter));
+            collider.offset = { 0.0f, 0.0f, 0.95f * kMeter };
+            collider.channels = channel::kBodies;
+            collider.friction = 0.6f;
+            reg.emplace_component<physics::RigidBody3D>(who).type = physics::RigidBody3D::Type::Kinematic;
+        };
+        {
+            ecs::entity const ground = thing({ 0.0f, 0.0f, 0.0f });
+            reg.emplace_component<physics::Collider3D>(ground, physics::Collider3D::plane()).channels = channel::kSolid;
+        }
+
         // The room: its ground, its walls, a pillar where they meet.
         for (int y = 0; y < crypt::kDeep; ++y)
             for (int x = 0; x < crypt::kWide; ++x)
@@ -387,31 +513,49 @@ struct CryptGame : GameInterface {
         for (crypt::Wall const& wall : world.walls) {
             glm::vec2 const way = wall.along_x ? glm::vec2(0.0f, 1.0f) : glm::vec2(1.0f, 0.0f);
             game.walls.push_back(piece(wall.cracked ? "wall_cracked" : "wall", place(wall.center), way, { 1.0f, 1.0f, kHigh }));
-            // The camera itself where there is none.
-            game.rubble.push_back(wall.cracked ? piece("rubble_large", place(wall.center), way, glm::vec3(0.42f, 0.42f, 0.16f)) : ecs::entity(0, 0));
+            solid(game.walls.back(), { 2.0f, 0.5f, 2.0f * kHigh }, channel::kSolid);
+            if (!wall.cracked)
+                continue;
+            // The blocks it falls in: six wide, four high.
+            glm::vec3 const half = glm::vec3(3.0f / 6.0f, 0.7f, 4.0f * kHigh / 4.0f) * 0.5f;
+            for (int i = 0; i < 24; ++i) {
+                float const along = (static_cast<float>(i % 6) - 2.5f) * half.x * 2.0f;
+                glm::vec3 const at = place(wall.center + (wall.along_x ? glm::vec2(along, 0.0f) : glm::vec2(0.0f, along)), static_cast<float>(i / 6) * half.z * 2.0f);
+                ecs::entity const block = thing(at, facing(way));
+                float const grey = 0.34f + 0.12f * dice(i, 11);
+                reg.emplace_component<components3d::Cuboid>(block, components3d::Cuboid{ .size = glm::vec3(half.x, half.z, half.y) * 1.94f * kMeter, .color = Color(grey, grey, grey * 1.12f), .specular = 0.2f, .surface = Surface::Rubble });
+                solid(block, half * 0.97f, 0);
+                auto& moved = reg.emplace_component<physics::RigidBody3D>(block);
+                moved.type = physics::RigidBody3D::Type::Static;
+                moved.mass = 1.5f;
+                reg.get_components<components2d::Visibility>()[block]->visible = false;
+                game.blocks.push_back({ block, game.walls.size() - 1, at });
+            }
         }
         for (glm::vec2 const at : world.lamps) {
             piece("torch_mounted", place(at - glm::vec2(0.0f, 0.88f), 1.25f), { 0.0f, 1.0f }, glm::vec3(1.0f), false);
             game.lamps.push_back(lamp(place(at, 2.2f), 7.5f));
         }
         using glm::vec2;
-        piece("barrel_large_decorated", place({ 6.9f, 18.8f }));
-        piece("crates_stacked", place({ 22.3f, 18.5f }));
-        piece("box_large", place({ 1.6f, 1.6f }), { 0.5f, 1.0f });
-        piece("barrel_large_decorated", place({ 14.4f, 5.5f }));
+        glm::vec3 const barrel{ 0.8f, 0.8f, 1.22f };
+        loose("barrel_large_decorated", place({ 6.9f, 18.6f }), barrel, 2.0f);
+        loose("crates_stacked", place({ 22.3f, 18.3f }), { 1.0f, 1.05f, 1.07f }, 4.0f);
+        loose("box_large", place({ 1.8f, 1.9f }), glm::vec3(0.75f), 1.5f, { 0.5f, 1.0f });
+        loose("barrel_large_decorated", place({ 14.4f, 5.7f }), barrel, 2.0f);
         piece("banner_patternA_red", place({ 10.0f, 0.02f }, -0.4f), { 0.0f, 1.0f }, glm::vec3(1.0f, 1.0f, 0.7f));
         piece("chest_box", place(world.gold));
         game.lid = piece("chest_lid", place(world.gold));
         game.coins = piece("coin_stack_large", place(world.gold, 0.15f), { 0.0f, 1.0f }, glm::vec3(0.75f), false);
 
         game.knight = actor("knight_free", world.knight.at);
+        body(game.knight);
         game.hand = thing({ 0.0f, 0.0f, 0.0f });
         reg.emplace_component<components3d::AttachToBone>(game.hand).bone = "handslot.r";
         reg.get_components<ecs::GlobalTransform>()[game.hand]->_parent = game.knight;
         game.torch = piece("torch_lit", place(world.knight.at), { 0.0f, 1.0f }, glm::vec3(0.85f), false);
         game.light = lamp(place(world.knight.at, 2.0f), 8.5f);
         for (crypt::Skeleton const& one : world.skeletons)
-            game.skeletons.push_back(actor("skeleton_warrior", one.at));
+            body(game.skeletons.emplace_back(actor("skeleton_warrior", one.at)));
         game.glow = thing({ 0.0f, 0.0f, 0.0f });
         reg.emplace_component<CuboidChunk>(game.glow);
         reg.emplace_component<components3d::NotOccluding>(game.glow);
@@ -423,9 +567,6 @@ struct CryptGame : GameInterface {
         camera.fov = game.tall ? 50.0f : 45.0f;
         camera.near_plane = 20.0f;
         camera.far_plane = 6000.0f;
-        for (ecs::entity& one : game.rubble)
-            if (one == ecs::entity(0, 0))
-                one = game.camera;
 
         renderer::AssetId const font = store->register_asset<assets::FontAsset>(folder + "Inter-Bold.ttf");
         for (ecs::entity *one : { &game.plate, &game.goal, &game.keys, &game.health, &game.title, &game.below }) {
@@ -441,5 +582,6 @@ extern "C" std::unique_ptr<GameInterface> starter()
 {
     auto game = std::make_unique<CryptGame>();
     game->name = "Crypt";
+    game->plugins = { "physics" };
     return game;
 }
