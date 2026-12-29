@@ -8,6 +8,7 @@
 #include "ecs/BaseSystem.hpp"
 #include "ecs/Command.hpp"
 #include "ecs/Declare.hpp"
+#include "ecs/LongTask.hpp"
 #include "ecs/Registry.hpp"
 #include "ecs/SystemContext.hpp"
 #include "ecs/TypeId.hpp"
@@ -853,6 +854,84 @@ void test_component_descriptions()
 
 }
 
+namespace {
+
+ecs::LongTask count_to(int end, int& reached)
+{
+    for (int i = 1; i <= end; ++i) {
+        reached = i;
+        co_yield 10;
+    }
+}
+ecs::LongTask twice(int end, int& reached)
+{
+    for (int i = 0; i < 2; ++i)
+        for (ecs::LongTask part = count_to(end, reached); !part.advance(1);)
+            co_yield part.last();
+}
+ecs::LongTask throws_after(int parts)
+{
+    for (int i = 0; i < parts; ++i)
+        co_yield 1;
+    throw std::runtime_error("no");
+}
+struct Gone {
+    int& count;
+    ~Gone() { ++count; }
+};
+ecs::LongTask holds(int& gone)
+{
+    Gone const one{ gone };
+    for (;;)
+        co_yield 0;
+}
+
+void test_long_task()
+{
+    ecs::LongTask none;
+    CHECK(none.done() && !none.advance(100) && !none.finish(), "nothing to do, and it ends");
+
+    int reached = 0;
+    ecs::LongTask task = count_to(5, reached);
+    CHECK(!task.done() && reached == 0, "it began by itself");
+    CHECK(!task.advance(20) && reached == 2, "20 took it to %d", reached);
+    CHECK(!task.advance(1) && reached == 3, "a part is the least: %d", reached);
+    CHECK(!task.advance(15) && reached == 5, "15 is two parts: %d", reached);
+    CHECK(task.advance(1) && task.done() && !task.advance(1), "it ends once");
+
+    int inner = 0, ticks = 0;
+    task = twice(3, inner);
+    while (!task.advance(20))
+        ++ticks;
+    CHECK(ticks == 3 && inner == 3, "%d ticks for 60", ticks);
+
+    // Moved, dropped half way, and one that says it does nothing.
+    int gone = 0;
+    {
+        ecs::LongTask first = holds(gone);
+        CHECK(!first.advance(3) && gone == 0, "gone too soon");
+        ecs::LongTask second = std::move(first);
+        CHECK(first.done() && !second.done() && gone == 0, "moved, not gone");
+        second = count_to(1, reached);
+        CHECK(gone == 1, "replaced: gone %d times", gone);
+        first = holds(gone);
+        first.advance(1);
+    }
+    CHECK(gone == 2, "gone %d times", gone);
+
+    task = throws_after(2);
+    CHECK(!task.advance(2), "it ends before it throws");
+    bool threw = false;
+    try {
+        task.advance(1);
+    } catch (std::runtime_error const&) {
+        threw = true;
+    }
+    CHECK(threw && task.done(), "what it throws is lost");
+}
+
+}
+
 int main()
 {
     struct Test {
@@ -873,6 +952,7 @@ int main()
         { "event scopes", test_event_scopes },
         { "commands flush per tick", test_commands_flush_per_tick },
         { "tick behavior", test_tick_behavior },
+        { "long task", test_long_task },
         { "unload owner", test_unload_owner },
         { "unload features", test_unload_features },
         { "component descriptions", test_component_descriptions },

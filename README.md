@@ -513,6 +513,32 @@ component or resource. Creating, deleting, adding and removing still go
 through `command`. It isn't saved in scenes nor replicated. Many entities
 doing the same: write a system, it runs in parallel.
 
+### A calculation over several ticks (`ecs::LongTask`)
+
+For what would make a tick late if it were done at once. It's written as it
+would be otherwise, as a C++20 coroutine that says now and then how much it
+did, in any unit:
+
+```cpp
+ecs::LongTask Map::rework(std::vector<int> rows)
+{
+    for (int const row : rows) {
+        work_out(row);
+        co_yield width; // cells
+    }
+}
+
+_task = map.rework(changed);      // nothing is done yet
+if (_task.advance(60000))         // each tick: 60000 cells, or a bit more
+    show(map);                    // once, the tick it ends
+```
+
+The work is counted, not timed: it ends at the same tick on every machine.
+A part isn't cut, so the longest one is the least a tick takes. What the task
+takes by reference (a member function's object too) must stay where it is
+until it ends. Dropping or replacing it stops it; `finish()` does all that is
+left at once.
+
 ### Coordinates
 
 Gameplay space is **z-up**: `(x, y)` is the ground plane and

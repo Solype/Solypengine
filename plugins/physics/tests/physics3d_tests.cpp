@@ -3,6 +3,7 @@
 // Run with `ctest --test-dir build` or ./build/engine/physics3d_tests.
 #include "physics/Narrowphase3D.hpp"
 #include "physics/PhysicsWorld3D.hpp"
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -766,6 +767,47 @@ void test_oversized_static_platform()
 
 }
 
+void test_squeezed()
+{
+    // Three that don't give way squeeze one from all sides, then one of them slides
+    // along it: it isn't shot off by all they pushed meanwhile.
+    PhysicsWorld3D world;
+    Body3D one = capsule(1, {0, 0, 90}, 30, 90);
+    one.mass = 10.0f;
+    one.friction = 0.0f;
+    one.lock_rotation = true;
+    world.bodies = { ground(), one };
+    std::array<glm::vec3, 3> const around{ glm::vec3{-36, 40, 90}, {57, 10, 36}, {0, -59, 36} };
+    for (std::size_t i = 0; i < around.size(); ++i) {
+        Body3D other = capsule(10 + i, around[i], 30, around[i].z);
+        other.type = Body3D::Type::Static;
+        world.bodies.push_back(other);
+    }
+    float fastest = 0.0f;
+    // It holds its place, as a player who stands still.
+    auto const hold = [&] {
+        glm::vec3& velocity = find(world, 1).linear_velocity;
+        fastest = std::max(fastest, glm::length(velocity));
+        velocity = { 0.0f, 0.0f, velocity.z };
+    };
+    // They keep coming at it; the first one goes round it meanwhile.
+    float aside = 0.0f;
+    auto const press = [&] {
+        hold();
+        for (std::size_t i = 0; i < around.size(); ++i)
+            find(world, 10 + i).position = glm::vec3(glm::vec2(find(world, 1).position) + glm::vec2(around[i]) + glm::vec2(i == 0 ? aside : 0.0f, 0.0f), around[i].z);
+    };
+    run(world, 5.0f, 1.0f / 60.0f, press);
+    run(world, 2.0f, 1.0f / 60.0f, [&] {
+        aside = std::min(aside + 1.0f, 72.0f);
+        press();
+    });
+    find(world, 11).position.x += 1000.0f;
+    run(world, 1.0f, 1.0f / 60.0f, hold);
+    // No more than what each of them pushes, and the ground.
+    CHECK(fastest < static_cast<float>(around.size() + 1) * world.settings.max_correction_speed, "shot off at %.0f", fastest);
+}
+
 int main()
 {
     struct Test {
@@ -802,6 +844,7 @@ int main()
         { "static body the game keeps moving", test_static_body_kept_moving },
         { "support removed", test_support_removed },
         { "oversized static platform", test_oversized_static_platform },
+        { "squeezed", test_squeezed },
     };
     for (auto const& test : tests) {
         int const before = g_failures;

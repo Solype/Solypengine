@@ -501,6 +501,14 @@ void PhysicsWorld3D::substep(float h)
             float const bounce = approach < -settings.restitution_threshold ? -c.restitution * approach : 0.0f;
             p.velocity_bias = std::max(correction, bounce);
 
+            // Squeezed between what doesn't give way, nothing satisfies them all: their
+            // impulses would grow from one step to the next, and all come out at once
+            // when one leaves.
+            if (float const most = settings.max_correction_speed * p.mass[0]; p.impulse[0] > most) {
+                p.impulse[1] *= most / p.impulse[0];
+                p.impulse[2] *= most / p.impulse[0];
+                p.impulse[0] = most;
+            }
             for (int row = 0; row < 3; ++row)
                 apply(a, b, c, p, row, p.impulse[row]);
         }
