@@ -77,6 +77,8 @@ rigid-body physics.
   snapshots, with inputs sent to an authoritative server. `--server` /
   `--connect`. bullethell plays online in coop: the server simulates the
   whole game and replicates it. See "Networking" below.
+- **Steam** (`plugins/steam`): friends join and are invited through it, without
+  an address nor a port to open. Does nothing without Steam. See "Steam" below.
 
 - **In-game editor** (`plugins/editor`, F1, raylib renderer only): the
   entities as a tree, an inspector editing their components live, saved to
@@ -1171,6 +1173,31 @@ scenes->remove("pause_menu");
 Not saved: a component nobody described, `Material::params`, `Environment`
 (fog, shadows). Online, clients draw a crate or a ball from its `PropLook`:
 change its `size` along with the `Cuboid`'s, a new color won't show there.
+
+### Steam (`plugins/steam`)
+
+A game that uses the network plugin needs nothing more. When Steam is there, a
+server is reached by UDP and by the Steam account of its player at once, as
+`steam:<id>` (`--connect=steam:7656...`, or in the address of a game's menu); the
+friends of who hosts, or plays there, see it in their list and have *Join game*,
+and an invitation accepted while the game runs comes out of
+`net::Network::take_asked()`, for the game to join. If the game wasn't running, Steam starts it
+with the right `--connect`.
+
+Nothing of Valve's is in this repository nor needed to build. To use it:
+
+1. take the Steamworks SDK (`partner.steamgames.com`) and put
+   `redistributable_bin/linux64/libsteam_api.so` (Windows:
+   `win64/steam_api64.dll`) next to `solypengine`;
+2. until the game has its own App ID and is started by Steam, write `480` (Valve's
+   test game) in a file `steam_appid.txt` there;
+3. start Steam, then the game: it prints `steam: <name>, reached at steam:<id>`.
+
+`--no-steam` goes without it, `--steam-library=PATH` takes another library.
+`steam::Api` (`includes/steam/Api.hpp`) finds the library's C functions when the
+game starts; `net::Carrier` (`Transport.hpp`) is how a plugin brings another way than
+UDP. The tests (`ctest -R steam`) play against a stand-in,
+`tests/mock_steam.cpp`: between real accounts it is to be tried by hand.
 
 ### Networking (`plugins/network`)
 

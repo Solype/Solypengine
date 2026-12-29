@@ -119,6 +119,37 @@ private:
     std::vector<Delayed> _incoming;
 };
 
+// Another way than UDP to reach players, that a plugin brings (steam). Its
+// addresses are "<scheme>:<what it understands>": "steam:7656...". A server
+// is reached through UDP and through every carrier at once; a client uses
+// the one its server's address names.
+// `open` gives a new transport (`serving`: for a server, that anybody may
+// write to first), or nullptr when it can't be used now.
+using Carrier = std::function<std::unique_ptr<ITransport>(bool serving)>;
+// Main thread only, as all that opens a Network. An empty one takes it away: a
+// plugin does before it is unloaded.
+void set_carrier(std::string const& scheme, Carrier open);
+// The scheme of an address some carrier takes, "" for one of UDP.
+std::string carrier_of(std::string const& address);
+std::unique_ptr<ITransport> open_carrier(std::string const& scheme, bool serving);
+std::vector<std::string> carriers();
+
+// Several transports as one: what goes to "<scheme>:..." through that carrier,
+// the rest through the first.
+class JointTransport : public ITransport {
+public:
+    explicit JointTransport(std::unique_ptr<ITransport> first);
+    void add(std::string const& scheme, std::unique_ptr<ITransport> transport);
+
+    void send(std::string const& to, std::span<std::uint8_t const> data) override;
+    void receive(std::vector<Datagram>& out) override;
+    std::string local_address() const override { return _first->local_address(); }
+
+private:
+    std::unique_ptr<ITransport> _first;
+    std::vector<std::pair<std::string, std::unique_ptr<ITransport>>> _others; // "steam:" and its own
+};
+
 // Real UDP sockets (standalone Asio), IPv4. The socket's I/O runs on a
 // thread of its own: received datagrams wait in a locked queue until the
 // main thread's receive(), and send() hands its copy to that thread. The

@@ -82,6 +82,9 @@ vcpkg_installed/
 Testing/
 .cache/
 
+# Which game Steam takes this for, while it is tried (plugins/steam)
+/steam_appid.txt
+
 # Personal roadmap/notes, not meant to be versioned
 /TODO.md
 

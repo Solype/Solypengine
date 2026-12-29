@@ -36,7 +36,7 @@ struct Options {
 // Reads the network options among the command line arguments (the others
 // are ignored):
 //   --server[=port]         serve on UDP `port` (default kDefaultPort)
-//   --connect=host[:port]   join that server
+//   --connect=host[:port]   join that server (or "steam:<id>", see Carrier)
 //   --max-clients=N         server: refuse past N clients (default 4)
 //   --net-latency=MS        added to each datagram, each way
 //   --net-jitter=MS         +/- that much at random on top
@@ -92,6 +92,10 @@ public:
     // across restart(): a game reloaded on leaving can still show it.
     std::string const& status() const { return _status; }
     void set_status(std::string status) { _status = std::move(status); }
+    // The player accepted an invitation outside of the game (steam): the address
+    // to join, once; "" for none. The game's menu decides what to do of it.
+    void ask_to_join(std::string address) { _asked = std::move(address); }
+    std::string take_asked() { return std::exchange(_asked, {}); }
 
     // Client: to the server. Server: to every client (broadcast).
     bool send(Channel channel, std::span<std::uint8_t const> data);
@@ -114,6 +118,7 @@ private:
     std::unique_ptr<Server> _server;
     std::unique_ptr<Client> _client;
     std::string _status;
+    std::string _asked;
     double _interpolation = -1.0;
 };
 

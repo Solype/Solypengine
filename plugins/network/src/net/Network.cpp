@@ -109,7 +109,21 @@ namespace {
 
 std::unique_ptr<ITransport> make_transport(Options const& options, std::uint16_t port)
 {
-    std::unique_ptr<ITransport> transport = std::make_unique<UdpTransport>(port);
+    std::unique_ptr<ITransport> transport;
+    if (options.mode == Mode::Client && !carrier_of(options.server).empty()) {
+        transport = open_carrier(carrier_of(options.server), false);
+        if (!transport)
+            throw std::runtime_error("no way to reach \"" + options.server + "\" now");
+    } else {
+        transport = std::make_unique<UdpTransport>(port);
+    }
+    if (options.mode == Mode::Server && !carriers().empty()) {
+        auto joint = std::make_unique<JointTransport>(std::move(transport));
+        for (std::string const& scheme : carriers())
+            if (auto other = open_carrier(scheme, true))
+                joint->add(scheme, std::move(other));
+        transport = std::move(joint);
+    }
     if (options.conditions.active())
         transport = std::make_unique<LinkSimulator>(std::move(transport), options.conditions, clock_seconds,
             static_cast<std::uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -127,7 +141,7 @@ Network::Network(Options const& options, double now)
         _server = std::make_unique<Server>(make_transport(options, options.port), config);
         _mode = Mode::Server;
     } else if (options.mode == Mode::Client) {
-        std::string const address = UdpTransport::resolve(options.server);
+        std::string const address = carrier_of(options.server).empty() ? UdpTransport::resolve(options.server) : options.server;
         if (address.empty())
             throw std::runtime_error("can't resolve \"" + options.server + "\"");
         _client = std::make_unique<Client>(make_transport(options, 0), address);
