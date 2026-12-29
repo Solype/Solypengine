@@ -83,6 +83,8 @@ struct Body3D {
     // Moving enough (before this substep's gravity) to wake sleeping
     // bodies it touches.
     bool wakes_others = false;
+    // Where it is in the world's snapshot of those that rest, if it is.
+    std::uint32_t resting_slot = 0;
 
     bool is_dynamic() const { return type == Type::Dynamic; }
     // Moves this step: an awake dynamic body, or any kinematic one.
@@ -319,11 +321,15 @@ private:
     static void fill_grid(std::vector<BoundsEntry> &entries, float inverse_cell,
         std::vector<GridEntry> &grid, std::vector<std::size_t> &oversized);
     void rebuild_resting_grid();
-    // Rotation matrices of every body whose rotation changed.
-    void update_axes();
+    // The rotation matrix of a body whose rotation changed.
+    static void update_axes(Body3D &body);
 
-    void prepare_bodies();
-    void watch_static_bodies(float dt);
+    // The only pass over every body of a step: those that rest and haven't
+    // changed cost nothing after it.
+    void prepare_bodies(float dt);
+    void watch_static_body(Body3D &body, float dt);
+    // Whether the cached grid has it as it is.
+    bool in_snapshot(std::size_t index) const;
     void apply_pending_impulses();
     void substep(float h);
     void find_contacts(std::vector<ContactConstraint> &out);
@@ -347,6 +353,11 @@ private:
     std::vector<RestingSnapshot> _resting_snapshot;
     // Cell size both grids use, chosen when the resting one was built.
     float _resting_cell = 1.0f;
+    // All but the static bodies that rest, by index: what the substeps go through.
+    std::vector<std::size_t> _busy;
+    // Of those that rest: how many the snapshot has as they are, and whether it lacks one.
+    std::size_t _resting_found = 0;
+    bool _resting_changed = false;
     // Within one step only find_contacts itself changes the resting set,
     // by waking bodies: the first substep compares every resting body to
     // the snapshot, later ones only check whether anything woke.

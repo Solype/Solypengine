@@ -134,6 +134,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
     sparse_array<physics::RigidBody3D> &rigid_bodies = sys_con.components<physics::RigidBody3D>();
     sparse_array<ecs::GlobalTransform> &globals = sys_con.components<ecs::GlobalTransform>();
     sparse_array<components3d::AttachToBone> &on_bones = sys_con.components<components3d::AttachToBone>();
+    physics::Body3D const defaults;
     for (auto [entity, transform, collider] : sys_con.query<ecs::Transform, physics::Collider3D>()) {
         std::size_t const id = static_cast<std::size_t>(entity);
         if (id >= _body_of.size())
@@ -170,7 +171,8 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
             body.rotation = glm::normalize(rotation_of(attachment->parent) * body.rotation);
             body.position = Vec3(attachment->parent * glm::vec4(body.position, 1.0f));
         }
-        body.position += body.rotation * collider.offset;
+        if (collider.offset != Vec3(0.0f))
+            body.position += body.rotation * collider.offset;
         if (attachment) {
             attachment->position = body.position;
             attachment->rotation = body.rotation;
@@ -183,7 +185,6 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
         if (!rigid_body) {
             // Static. Also resets what a RigidBody3D removed since last
             // frame left behind.
-            physics::Body3D const defaults;
             body.type = physics::Body3D::Type::Static;
             body.mass = defaults.mass;
             body.linear_velocity = defaults.linear_velocity;
@@ -226,8 +227,10 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
     // What is fixed to a dynamic body moves with it during the step, and
     // pushes the others accordingly.
     for (std::size_t i = 0; i < world.bodies.size(); ++i) {
+        if (_links[i].attachment == kNoBody)
+            continue;
         physics::Body3D &body = world.bodies[i];
-        if (_links[i].attachment == kNoBody || body.is_dynamic())
+        if (body.is_dynamic())
             continue;
         auto const& carrier = _attachments[_links[i].attachment].carrier;
         if (!carrier)
@@ -246,7 +249,7 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
 
     _attached.clear();
     for (std::size_t i = 0; i < world.bodies.size(); ++i) {
-        if (world.bodies[i].type == physics::Body3D::Type::Static || !_links[i].rigid_body)
+        if (!_links[i].rigid_body || world.bodies[i].type == physics::Body3D::Type::Static)
             continue;
         if (_links[i].attachment == kNoBody)
             write_back(world.bodies[i], _links[i], sys_con);

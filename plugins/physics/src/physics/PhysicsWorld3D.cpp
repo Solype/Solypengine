@@ -188,6 +188,15 @@ void wake(Body3D &body)
     body.sleep_timer = 0.0f;
 }
 
+// A sphere around it, however it is turned, and a little more. Not of a plane.
+float around(Body3D const& body)
+{
+    float const reach = body.shape == Body3D::Shape::Sphere ? body.radius
+        : body.shape == Body3D::Shape::Capsule ? std::max(body.half_height, body.radius)
+                                               : glm::length(body.half_extents);
+    return reach * 1.001f + 0.01f;
+}
+
 constexpr int kMaxCellsPerBody = 64;
 
 glm::ivec3 grid_cell(glm::vec3 const& p, float inverse_cell)
@@ -229,13 +238,12 @@ void PhysicsWorld3D::step(float dt)
     if (dt <= 0.0f)
         return;
 
-    prepare_bodies();
-    watch_static_bodies(dt);
+    prepare_bodies(dt);
     apply_pending_impulses();
 
     std::vector<char> &grounded_before = _grounded_before;
     grounded_before.resize(bodies.size());
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t const i : _busy) {
         grounded_before[i] = bodies[i].grounded;
         if (bodies[i].is_dynamic() && !bodies[i].asleep)
             bodies[i].grounded = false;
@@ -248,7 +256,7 @@ void PhysicsWorld3D::step(float dt)
         substep(h);
     update_sleep(h * static_cast<float>(count));
 
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t const i : _busy) {
         if (bodies[i].grounded && !grounded_before[i])
             _landed.push_back(bodies[i].id);
         if (bodies[i].is_dynamic() && !bodies[i].asleep)
@@ -296,7 +304,7 @@ void PhysicsWorld3D::remove_body(std::size_t index)
     bodies.pop_back();
 }
 
-void PhysicsWorld3D::prepare_bodies()
+void PhysicsWorld3D::prepare_bodies(float dt)
 {
     // From one to the next: all that rests, directly or not, on what left.
     for (std::size_t next = 0; next < _left.size(); ++next) {
@@ -316,9 +324,30 @@ void PhysicsWorld3D::prepare_bodies()
     }
     _left.clear();
 
-    for (auto &body : bodies) {
+    _busy.clear();
+    _resting_found = 0;
+    _resting_changed = false;
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        Body3D &body = bodies[i];
         if (body.shape == Body3D::Shape::Plane)
             body.type = Body3D::Type::Static;
+
+        watch_static_body(body, dt);
+        update_axes(body);
+        if (body.type == Body3D::Type::Static) {
+            body.inverse_mass = 0.0f;
+            body.inverse_inertia_local = glm::vec3{0.0f};
+            body.asleep = false;
+            body.wakes_others = false;
+            if (body.shape == Body3D::Shape::Plane || !body.is_resting())
+                _busy.push_back(i);
+            else if (in_snapshot(i))
+                ++_resting_found;
+            else
+                _resting_changed = true;
+            continue;
+        }
+        _busy.push_back(i);
 
         if (!body.is_dynamic() || body.mass <= 0.0f) {
             body.inverse_mass = 0.0f;
@@ -352,42 +381,45 @@ void PhysicsWorld3D::prepare_bodies()
     }
 }
 
-void PhysicsWorld3D::watch_static_bodies(float dt)
+void PhysicsWorld3D::watch_static_body(Body3D &body, float dt)
 {
-    for (auto &body : bodies) {
-        if (body.type != Body3D::Type::Static) {
-            body.unsettled = false;
-            body.settle_timer = 0.0f;
-        } else if (body.position == body.last_position && body.rotation == body.last_rotation) {
-            if (body.settle_timer <= 0.0f)
-                continue;
-            body.settle_timer -= dt;
-            body.unsettled = body.unsettled && body.settle_timer > 0.0f;
-            continue;
-        } else if (body.last_rotation != glm::quat{0.0f, 0.0f, 0.0f, 0.0f}) {
-            // Moved once, it may well stay there: only the next time.
-            body.unsettled = body.settle_timer > 0.0f;
-            body.settle_timer = settings.settle_time;
-        }
-        body.last_position = body.position;
-        body.last_rotation = body.rotation;
+    if (body.type != Body3D::Type::Static) {
+        body.unsettled = false;
+        body.settle_timer = 0.0f;
+    } else if (body.position == body.last_position && body.rotation == body.last_rotation) {
+        if (body.settle_timer <= 0.0f)
+            return;
+        body.settle_timer -= dt;
+        body.unsettled = body.unsettled && body.settle_timer > 0.0f;
+        return;
+    } else if (body.last_rotation != glm::quat{0.0f, 0.0f, 0.0f, 0.0f}) {
+        // Moved once, it may well stay there: only the next time.
+        body.unsettled = body.settle_timer > 0.0f;
+        body.settle_timer = settings.settle_time;
     }
+    body.last_position = body.position;
+    body.last_rotation = body.rotation;
 }
 
-void PhysicsWorld3D::update_axes()
+bool PhysicsWorld3D::in_snapshot(std::size_t index) const
 {
-    for (auto &body : bodies) {
-        if (body.rotation == body.axes_rotation)
-            continue;
-        body.axes = glm::mat3_cast(body.rotation);
-        body.axes_rotation = body.rotation;
-    }
+    Body3D const& body = bodies[index];
+    return body.resting_slot < _resting_snapshot.size() && _resting_snapshot[body.resting_slot].matches(index, body);
+}
+
+void PhysicsWorld3D::update_axes(Body3D &body)
+{
+    if (body.rotation == body.axes_rotation)
+        return;
+    body.axes = glm::mat3_cast(body.rotation);
+    body.axes_rotation = body.rotation;
 }
 
 void PhysicsWorld3D::substep(float h)
 {
-    update_axes();
-    for (auto &body : bodies) {
+    for (std::size_t const i : _busy) {
+        Body3D &body = bodies[i];
+        update_axes(body);
         // Measured before gravity: every resting body gains a substep's
         // worth of fall speed below, which would otherwise be enough to
         // keep waking whatever sleeps next to it.
@@ -413,7 +445,7 @@ void PhysicsWorld3D::substep(float h)
     // but a kinematic one's velocity still counts). The rest, a settled
     // scene's bulk, cost nothing.
     solver.resize(bodies.size());
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t const i : _busy) {
         Body3D const& body = bodies[i];
         if (!body.is_dynamic() || body.asleep)
             continue;
@@ -498,7 +530,7 @@ void PhysicsWorld3D::substep(float h)
         }
     }
 
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t const i : _busy) {
         if (!bodies[i].is_dynamic() || bodies[i].asleep)
             continue;
         bodies[i].linear_velocity = solver[i].linear_velocity;
@@ -521,7 +553,8 @@ void PhysicsWorld3D::substep(float h)
     }
     std::swap(_cache, _next_cache);
 
-    for (auto &body : bodies) {
+    for (std::size_t const i : _busy) {
+        Body3D &body = bodies[i];
         if (!body.is_moving())
             continue;
         body.position += body.linear_velocity * h;
@@ -565,7 +598,7 @@ void PhysicsWorld3D::rebuild_resting_grid()
     float diameter_sum = 0.0f;
     std::size_t count = 0;
     for (std::size_t i = 0; i < bodies.size(); ++i) {
-        Body3D const& body = bodies[i];
+        Body3D &body = bodies[i];
         if (body.shape == Body3D::Shape::Plane)
             continue;
         glm::vec3 const extent = bounds_extent(body);
@@ -573,6 +606,7 @@ void PhysicsWorld3D::rebuild_resting_grid()
         ++count;
         if (!body.is_resting())
             continue;
+        body.resting_slot = static_cast<std::uint32_t>(_resting_snapshot.size());
         _resting_snapshot.push_back({ i, body.shape, body.position, body.rotation, body.half_extents, body.radius,
             body.half_height });
         _resting_bounds.push_back({ body.position - extent, body.position + extent, i, false });
@@ -598,8 +632,9 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
     // - moving bodies (awake, kinematic) go in a small one rebuilt every
     //   substep, tested against itself, then looked up in the resting one.
     //
-    // Between two steps game code may have changed anything, so the first
-    // substep checks every resting body against the snapshot; within a
+    // Between two steps game code may have changed anything, so every resting
+    // body is checked against the snapshot: the static ones by
+    // prepare_bodies, those asleep in the first substep; within a
     // step, only a wake-up here (last substep) can change the resting set.
     bool const full_check = std::exchange(_resting_full_check, false);
     bool const woke = std::exchange(_woke_in_contacts, false);
@@ -609,13 +644,11 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
     planes.clear();
     // Static ones out of the grid only matter to those.
     std::uint32_t moving_channels = 0;
-    for (Body3D const& body : bodies)
-        if (body.is_moving())
-            moving_channels |= body.channels;
+    for (std::size_t const i : _busy)
+        if (bodies[i].is_moving())
+            moving_channels |= bodies[i].channels;
     float moving_diameter_sum = 0.0f;
-    bool resting_changed = false;
-    std::size_t resting_count = 0;
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t const i : _busy) {
         Body3D const& body = bodies[i];
         if (body.shape == Body3D::Shape::Plane) {
             planes.push_back(i);
@@ -632,12 +665,14 @@ void PhysicsWorld3D::find_contacts(std::vector<ContactConstraint> &out)
         // Anything about the resting set that differs from the snapshot —
         // a body fell asleep or woke, came or went, moved while static
         // (game code), changed shape — makes the cached grid stale.
-        if (full_check && !resting_changed)
-            resting_changed = resting_count >= _resting_snapshot.size()
-                || !_resting_snapshot[resting_count].matches(i, body);
-        ++resting_count;
+        if (!full_check)
+            continue;
+        if (in_snapshot(i))
+            ++_resting_found;
+        else
+            _resting_changed = true;
     }
-    if (full_check ? resting_changed || resting_count != _resting_snapshot.size() : woke)
+    if (full_check ? _resting_changed || _resting_found != _resting_snapshot.size() : woke)
         rebuild_resting_grid();
 
     // No resting body to stay consistent with: size cells after the
@@ -823,7 +858,8 @@ void PhysicsWorld3D::report(Body3D const& a, Body3D const& b, glm::vec3 normal, 
 
 void PhysicsWorld3D::update_sleep(float dt)
 {
-    for (auto &body : bodies) {
+    for (std::size_t const i : _busy) {
+        Body3D &body = bodies[i];
         if (!body.is_dynamic() || body.asleep)
             continue;
         if (!body.can_sleep) {
@@ -860,6 +896,14 @@ std::optional<RayHit3D> PhysicsWorld3D::raycast(glm::vec3 origin, glm::vec3 dire
             continue;
         if (ignore && body.id == *ignore)
             continue;
+        // Most are nowhere near it.
+        if (body.shape != Body3D::Shape::Plane) {
+            glm::vec3 const to = body.position - origin;
+            glm::vec3 const off = to - direction * glm::clamp(glm::dot(to, direction), 0.0f, nearest);
+            float const reach = around(body);
+            if (glm::dot(off, off) > reach * reach)
+                continue;
+        }
 
         glm::mat3 const axes = glm::mat3_cast(body.rotation);
         float distance = std::numeric_limits<float>::max();
@@ -946,6 +990,11 @@ std::vector<std::uint64_t> PhysicsWorld3D::overlap_sphere(glm::vec3 center, floa
     for (auto const& body : bodies) {
         if ((body.channels & channels) == 0)
             continue;
+        if (glm::vec3 const off = body.position - center; body.shape != Body3D::Shape::Plane) {
+            float const reach = around(body) + radius;
+            if (glm::dot(off, off) > reach * reach)
+                continue;
+        }
         Body3D copy = body;
         copy.axes = glm::mat3_cast(body.rotation);
         bool hit = false;
