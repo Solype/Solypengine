@@ -174,8 +174,16 @@ private:
         float radius;
         Matrix placement;
         std::uint64_t look; // another number when it changes in any way
+        bool still; // the same as at the frame before
     };
     std::vector<Caster> _casters;
+    // The look of each at the frame before, by entity and kind.
+    std::vector<std::array<std::uint64_t, 5>> _last_looks;
+    // Sides of lamps with only what is still: what they are made of, and when each was last of use.
+    struct LampStill {
+        std::uint64_t made_of = 0, used = 0;
+    };
+    std::array<LampStill, static_cast<std::size_t>(RaylibRenderer::kLampStills)> _lamp_stills{};
     bool _still_made = false;
     glm::mat4 _still_to_clip{ 0.0f };
     std::uint64_t _still_for = 0;

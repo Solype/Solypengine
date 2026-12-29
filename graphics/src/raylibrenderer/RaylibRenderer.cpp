@@ -210,6 +210,25 @@ Mesh merge_group(Model const &model, std::vector<int> const &group)
     return merged;
 }
 
+// All the meshes of a model as one that has no more than a shadow needs: where
+// its vertices are and the bones they follow. Without a vertex if that can't be.
+Mesh whole_of(Model const &model)
+{
+    if (model.meshCount < 2)
+        return {};
+    std::vector<Mesh> bare(model.meshes, model.meshes + model.meshCount);
+    std::vector<int> all;
+    for (Mesh &mesh : bare) {
+        mesh.texcoords = mesh.texcoords2 = mesh.normals = mesh.tangents = nullptr;
+        mesh.colors = nullptr;
+        mesh.animVertices = mesh.animNormals = nullptr;
+        all.push_back(static_cast<int>(all.size()));
+    }
+    Model shadow = model;
+    shadow.meshes = bare.data();
+    return can_merge(shadow, all) ? merge_group(shadow, all) : Mesh{};
+}
+
 void merge_meshes_by_material(Model &model)
 {
     std::map<int, std::vector<int>> groups;
@@ -456,6 +475,10 @@ void RaylibRenderer::load_model(AssetId id, std::string const& path, float smoot
     merge_meshes_by_material(loaded.model);
     TraceLog(LOG_INFO, "MODEL: [%s] %d meshes merged into %d (one per material where possible)",
         path.c_str(), meshes_in_file, loaded.model.meshCount);
+    if (_library.ok()) {
+        loaded.whole = whole_of(loaded.model);
+        loaded.whole_bone_matrices = loaded.whole.boneMatrices;
+    }
 
     loaded.own_bone_matrices.resize(static_cast<std::size_t>(loaded.model.meshCount), nullptr);
     for (int m = 0; m < loaded.model.meshCount; ++m) {
@@ -583,6 +606,17 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
                 skin_from_rest(*pose->model, pose->drawn, _pose_matrices);
                 matrices = _pose_matrices.data();
             }
+            if (_depth_pass && loaded.whole.vertexCount > 0) {
+                if (ShaderLibrary::Program *program = program_for(nullptr)) {
+                    _library.prepare(*program, true, 0.0f, ::WHITE, specular, nullptr);
+                    Mesh whole = loaded.whole;
+                    whole.boneMatrices = const_cast<Matrix *>(matrices);
+                    Material plain = model.materials[0];
+                    plain.shader = program->shader;
+                    DrawMesh(whole, plain, transform);
+                }
+                return;
+            }
             for (int m = 0; m < model.meshCount; ++m) {
                 if (loaded.own_bone_matrices[static_cast<std::size_t>(m)] != nullptr)
                     model.meshes[m].boneMatrices = const_cast<Matrix *>(matrices);
@@ -601,6 +635,15 @@ void RaylibRenderer::draw_model(AssetId id, Matrix const& transform, ::Color tin
 
     if (!_library.ok()) {
         DrawModel(model, { 0.0f, 0.0f, 0.0f }, 1.0f, tint);
+        return;
+    }
+    if (_depth_pass && !loaded.skinned && loaded.whole.vertexCount > 0) {
+        if (ShaderLibrary::Program *program = program_for(nullptr)) {
+            _library.prepare(*program, false, 0.0f, ::WHITE, specular, nullptr);
+            Material plain = model.materials[0];
+            plain.shader = program->shader;
+            DrawMesh(loaded.whole, plain, transform);
+        }
         return;
     }
 
@@ -722,10 +765,11 @@ bool RaylibRenderer::draw_models_instanced(AssetId id, ModelInstance const* inst
         rlEnableTexture(loaded.pose_texture);
         rlActiveTextureSlot(0);
     }
-    for (int m = 0; m < loaded.model.meshCount; ++m) {
-        Mesh const& mesh = loaded.model.meshes[m];
+    bool const whole = _depth_pass && loaded.whole.vertexCount > 0;
+    for (int m = 0; m < (whole ? 1 : loaded.model.meshCount); ++m) {
+        Mesh const& mesh = whole ? loaded.whole : loaded.model.meshes[m];
         // A copy: the model's own materials keep the lit shader.
-        Material material = loaded.model.materials[loaded.model.meshMaterial[m]];
+        Material material = loaded.model.materials[whole ? 0 : loaded.model.meshMaterial[m]];
         material.shader = program.shader;
         DrawMeshInstanced(mesh, material, _instance_matrices.data(), count);
         // DrawMeshInstanced leaves the per-instance attribute enabled on
@@ -884,6 +928,10 @@ void RaylibRenderer::unload_all()
         // alone (they may be shared) — the ShaderLibrary releases them on
         // its own, in close_window.
         UnloadModel(loaded.model);
+        if (loaded.whole.vertexCount > 0) {
+            loaded.whole.boneMatrices = loaded.whole_bone_matrices;
+            UnloadMesh(loaded.whole);
+        }
         UnloadModelAnimations(loaded.animations, loaded.animation_count);
         if (loaded.pose_texture != 0)
             rlUnloadTexture(loaded.pose_texture);
@@ -1120,6 +1168,31 @@ void RaylibRenderer::begin_lamp_side(int row, int side, Vector3 lamp, float rang
     rlSetMatrixProjection(MatrixPerspective(2.0 * std::atan(wide), 1.0, near, std::max(static_cast<double>(range), near * 2.0)));
 }
 
+bool RaylibRenderer::copy_lamp_side(int place, int row, int side, bool keep) const
+{
+    constexpr int kColumns = 4;
+    rlDrawRenderBatchActive();
+    if (_lamp_stills.id == 0) {
+        bool const made = make_shadow_target(_lamp_stills, kLampSide * kColumns, kLampSide * (kLampStills / kColumns));
+        rlEnableFramebuffer(_lamp_shadows.id);
+        if (!made)
+            return false;
+    }
+    int const x = place % kColumns * kLampSide, y = place / kColumns * kLampSide, to_x = side * kLampSide, to_y = row * kLampSide;
+    // It stops a copy too. What rlgl calls the sizes goes as it is to GL, for which they are the other corners.
+    rlDisableScissorTest();
+    rlBindFramebuffer(RL_READ_FRAMEBUFFER, keep ? _lamp_shadows.id : _lamp_stills.id);
+    rlBindFramebuffer(RL_DRAW_FRAMEBUFFER, keep ? _lamp_stills.id : _lamp_shadows.id);
+    constexpr int kDepth = 0x100; // GL_DEPTH_BUFFER_BIT
+    if (keep)
+        rlBlitFramebuffer(to_x, to_y, to_x + kLampSide, to_y + kLampSide, x, y, x + kLampSide, y + kLampSide, kDepth);
+    else
+        rlBlitFramebuffer(x, y, x + kLampSide, y + kLampSide, to_x, to_y, to_x + kLampSide, to_y + kLampSide, kDepth);
+    rlEnableFramebuffer(_lamp_shadows.id);
+    rlEnableScissorTest();
+    return true;
+}
+
 void RaylibRenderer::end_lamp_shadows() const
 {
     rlDrawRenderBatchActive();
@@ -1337,7 +1410,7 @@ void RaylibRenderer::close_window()
         _cutout_shader = Shader{};
         _meshes_loaded = false;
     }
-    for (RenderTexture2D* target : { &_shadow_target, &_still_shadows, &_lamp_shadows })
+    for (RenderTexture2D* target : { &_shadow_target, &_still_shadows, &_lamp_shadows, &_lamp_stills })
         if (target->id != 0) {
             rlUnloadTexture(target->depth.id);
             rlUnloadFramebuffer(target->id);

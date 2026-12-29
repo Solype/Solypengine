@@ -626,8 +626,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     // What is around each lamp with shadows, from it, once a frame: the closest lamps
     // to what the first view looks at. Only the sides where something changed.
-    // shortcut: one thing moving, and all of what is on that side is drawn again.
-    // Keep what is still apart (as for the sun) if a game has large levels of them.
+    // What is still is kept apart, as for the sun: where only a few things move, only
+    // those are drawn again.
     bool lamps_done = false;
     auto draw_lamp_shadows = [&](CameraView const& view) {
         if (std::exchange(lamps_done, true) || shadow_lamps.empty())
@@ -657,7 +657,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             add(look, static_cast<std::uint64_t>(static_cast<std::size_t>(entity)) * 8 + static_cast<std::uint64_t>(kind));
             add(look, more);
             add_placement(look, placement);
-            _casters.push_back({ kind, entity, center, radius, to_raylib_matrix(placement), look });
+            std::size_t const id = static_cast<std::size_t>(entity);
+            if (id >= _last_looks.size())
+                _last_looks.resize(id + 1);
+            bool const still = std::exchange(_last_looks[id][static_cast<std::size_t>(kind)], look) == look;
+            _casters.push_back({ kind, entity, center, radius, to_raylib_matrix(placement), look, still });
         };
         _casters.clear();
         for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
@@ -740,8 +744,39 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             }
 
         bool drawing = false;
-        std::vector<Caster const*> around;
+        std::vector<Caster const*> resting, moving;
         std::vector<Matrix> cubes, balls;
+        auto const draw_casters = [&](std::vector<Caster const*> const& these) {
+            cubes.clear();
+            balls.clear();
+            for (Caster const* one : these) {
+                if (one->kind == Caster::Kind::Box) {
+                    cubes.push_back(one->placement);
+                } else if (one->kind == Caster::Kind::Ball) {
+                    balls.push_back(one->placement);
+                } else if (one->kind == Caster::Kind::Chunk) {
+                    glm::mat4 const placement = entity_render_matrix(*sys_con.get<ecs::GlobalTransform>(one->entity));
+                    for (components3d::CuboidChunk::Box const& box : sys_con.get<components3d::CuboidChunk>(one->entity)->boxes())
+                        if (casts(to_raylib_color(box.color), box.surface))
+                            cubes.push_back(to_raylib_matrix(chunk_box_render_matrix(placement, box)));
+                } else if (one->kind == Caster::Kind::Relief) {
+                    _renderer.draw_relief(_relief_meshes[static_cast<std::size_t>(one->entity)].mesh, one->placement, ::WHITE, 0.0f, components3d::Surface::Flat);
+                } else {
+                    components3d::MeshRenderer const& mesh = *sys_con.get<components3d::MeshRenderer>(one->entity);
+                    auto& animation = sys_con.get<components3d::SkeletalAnimation>(one->entity);
+                    auto& pose = sys_con.get<components3d::Pose>(one->entity);
+                    _renderer.draw_model(mesh.model, one->placement, ::WHITE, animation ? animation->clip : -1, animation ? animation->time : 0.0f,
+                        animation ? animation->looping : true, 0.0f, nullptr, pose ? &*pose : nullptr, nullptr);
+                }
+            }
+            if (!cubes.empty() && !_renderer.draw_cubes_instanced(cubes.data(), static_cast<int>(cubes.size()), ::WHITE, 0.0f))
+                for (Matrix const& cube : cubes)
+                    _renderer.draw_cube(cube, ::WHITE, 0.0f);
+            constexpr int kDetail = 3;
+            if (!balls.empty() && !_renderer.draw_spheres_instanced(balls.data(), static_cast<int>(balls.size()), ::WHITE, 0.0f, kDetail))
+                for (Matrix const& m : balls)
+                    _renderer.draw_sphere({ m.m12, m.m13, m.m14 }, m.m0, ::WHITE, 0.0f, nullptr, kDetail);
+        };
         for (std::size_t i = 0; i < shadow_lamps.size(); ++i) {
             SceneUniforms::Light& lamp = all_lights[shadow_lamps[i].first];
             LampRow& row = _lamp_rows[static_cast<std::size_t>(rows[i])];
@@ -755,15 +790,20 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 std::memcpy(parts.data(), &seen_from, sizeof(parts));
                 add(made_of, parts[0]);
                 add(made_of, parts[1]);
-                around.clear();
+                std::uint64_t still_made_of = made_of;
+                add(still_made_of, static_cast<std::uint64_t>(side));
+                resting.clear();
+                moving.clear();
                 for (Caster const& one : _casters) {
                     glm::vec3 const way = one.center - from;
                     float const ahead = way[axis] * sign, margin = one.radius * 1.5f;
                     if (ahead < -one.radius || ahead > lamp.range + one.radius || std::abs(way[(axis + 1) % 3]) > std::max(ahead, 0.0f) * 1.02f + margin
                         || std::abs(way[(axis + 2) % 3]) > std::max(ahead, 0.0f) * 1.02f + margin)
                         continue;
-                    around.push_back(&one);
+                    (one.still ? resting : moving).push_back(&one);
                     add(made_of, one.look);
+                    if (one.still)
+                        add(still_made_of, one.look);
                 }
                 if (row.made_of[static_cast<std::size_t>(side)] == made_of)
                     continue;
@@ -772,35 +812,22 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 drawing = true;
                 row.made_of[static_cast<std::size_t>(side)] = made_of;
                 _renderer.begin_lamp_side(rows[i], side, lamp.position, lamp.range);
-                cubes.clear();
-                balls.clear();
-                for (Caster const* one : around) {
-                    if (one->kind == Caster::Kind::Box) {
-                        cubes.push_back(one->placement);
-                    } else if (one->kind == Caster::Kind::Ball) {
-                        balls.push_back(one->placement);
-                    } else if (one->kind == Caster::Kind::Chunk) {
-                        glm::mat4 const placement = entity_render_matrix(*sys_con.get<ecs::GlobalTransform>(one->entity));
-                        for (components3d::CuboidChunk::Box const& box : sys_con.get<components3d::CuboidChunk>(one->entity)->boxes())
-                            if (casts(to_raylib_color(box.color), box.surface))
-                                cubes.push_back(to_raylib_matrix(chunk_box_render_matrix(placement, box)));
-                    } else if (one->kind == Caster::Kind::Relief) {
-                        _renderer.draw_relief(_relief_meshes[static_cast<std::size_t>(one->entity)].mesh, one->placement, ::WHITE, 0.0f, components3d::Surface::Flat);
-                    } else {
-                        components3d::MeshRenderer const& mesh = *sys_con.get<components3d::MeshRenderer>(one->entity);
-                        auto& animation = sys_con.get<components3d::SkeletalAnimation>(one->entity);
-                        auto& pose = sys_con.get<components3d::Pose>(one->entity);
-                        _renderer.draw_model(mesh.model, one->placement, ::WHITE, animation ? animation->clip : -1, animation ? animation->time : 0.0f,
-                            animation ? animation->looping : true, 0.0f, nullptr, pose ? &*pose : nullptr, nullptr);
-                    }
+                if (moving.empty() || resting.empty()) {
+                    draw_casters(resting);
+                    draw_casters(moving);
+                    continue;
                 }
-                if (!cubes.empty() && !_renderer.draw_cubes_instanced(cubes.data(), static_cast<int>(cubes.size()), ::WHITE, 0.0f))
-                    for (Matrix const& cube : cubes)
-                        _renderer.draw_cube(cube, ::WHITE, 0.0f);
-                constexpr int kDetail = 3;
-                if (!balls.empty() && !_renderer.draw_spheres_instanced(balls.data(), static_cast<int>(balls.size()), ::WHITE, 0.0f, kDetail))
-                    for (Matrix const& m : balls)
-                        _renderer.draw_sphere({ m.m12, m.m13, m.m14 }, m.m0, ::WHITE, 0.0f, nullptr, kDetail);
+                auto kept = std::ranges::find(_lamp_stills, still_made_of, &LampStill::made_of);
+                bool const known = kept != _lamp_stills.end();
+                if (!known)
+                    kept = std::ranges::min_element(_lamp_stills, {}, &LampStill::used);
+                int const place = static_cast<int>(kept - _lamp_stills.begin());
+                if (!known || !_renderer.put_lamp_side(place, rows[i], side)) {
+                    draw_casters(resting);
+                    kept->made_of = _renderer.keep_lamp_side(place, rows[i], side) ? still_made_of : 0;
+                }
+                kept->used = _frames_drawn + 1;
+                draw_casters(moving);
             }
             lamp.shadow_row = rows[i];
         }

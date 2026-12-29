@@ -190,6 +190,12 @@ public:
     bool begin_lamp_shadows() const;
     void begin_lamp_side(int row, int side, Vector3 lamp, float range) const;
     void end_lamp_shadows() const;
+    // The side being drawn, kept apart in one of kLampStills places, or put back from
+    // there over all of it: what doesn't move, to draw only the rest again. False if
+    // there is no room for them.
+    static constexpr int kLampStills = 12;
+    bool keep_lamp_side(int place, int row, int side) const { return copy_lamp_side(place, row, side, true); }
+    bool put_lamp_side(int place, int row, int side) const { return copy_lamp_side(place, row, side, false); }
     unsigned int lamp_shadow_map() const { return _lamp_shadows.depth.id; } // SceneUniforms::lamp_shadow_map
     void end_shadow_cutout() const;
 
@@ -228,6 +234,10 @@ private:
         // Each mesh's own boneMatrices array (raylib frees it in
         // UnloadMesh), put back before unloading since draws repoint them.
         std::vector<Matrix *> own_bone_matrices;
+        // All its meshes as one, whatever their materials: a shadow has no
+        // color. No vertex: they couldn't be, or there is only one.
+        Mesh whole{};
+        Matrix *whole_bone_matrices = nullptr; // its own, as above
     };
 
     void unload_all();
@@ -288,6 +298,8 @@ private:
 
     mutable RenderTexture2D _shadow_target{};
     mutable RenderTexture2D _lamp_shadows{};
+    mutable RenderTexture2D _lamp_stills{};
+    bool copy_lamp_side(int place, int row, int side, bool keep) const;
     mutable Matrix _before_lamps_view{}, _before_lamps_projection{};
     mutable RenderTexture2D _still_shadows{}; // of what doesn't move, kept from one frame to the next
     mutable Matrix _light_view_projection{};
