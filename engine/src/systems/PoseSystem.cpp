@@ -18,19 +18,24 @@ void PoseSystem::execute(float dt, Accessor sys_con, ecs::Command&)
         }
         if (!pose.model)
             continue;
-        auto const optional = [](auto& component) { return component ? &*component : nullptr; };
-        auto const *layers = optional(sys_con.get<components3d::AnimationLayers>(entity));
-        auto const *rotations = optional(sys_con.get<components3d::BoneRotations>(entity));
-        if (layers)
+        if (auto const& layers = sys_con.get<components3d::AnimationLayers>(entity))
             for (auto const& layer : layers->layers)
                 if (!layer.from_bone.empty() && pose.model->find_bone(layer.from_bone) < 0)
                     warn_missing(*pose.model, layer.from_bone);
-        if (rotations)
+        if (auto const& rotations = sys_con.get<components3d::BoneRotations>(entity))
             for (auto const& turn : rotations->turns)
                 if (pose.model->find_bone(turn.bone) < 0)
                     warn_missing(*pose.model, turn.bone);
-        anim::evaluate(pose, mesh, optional(sys_con.get<components3d::SkeletalAnimation>(entity)), layers, rotations, dt);
     }
+
+    auto const& animations = sys_con.components<components3d::SkeletalAnimation>();
+    auto const& layers = sys_con.components<components3d::AnimationLayers>();
+    auto const& rotations = sys_con.components<components3d::BoneRotations>();
+    sys_con.foreach<components3d::Pose, components3d::MeshRenderer>([&](ecs::entity entity, components3d::Pose& pose, components3d::MeshRenderer const& mesh) {
+        auto const optional = [](auto const& component) { return component ? &*component : nullptr; };
+        if (pose.model)
+            anim::evaluate(pose, mesh, optional(animations[entity]), optional(layers[entity]), optional(rotations[entity]), dt);
+    });
 
     // Several in a row on the same one: its hitboxes.
     std::optional<ecs::entity> last;

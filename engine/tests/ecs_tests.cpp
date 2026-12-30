@@ -22,10 +22,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // --- What ecs/Declare.hpp declares, registered by nobody else ---
@@ -658,6 +661,72 @@ void test_readers_together()
     CHECK(reg.systems().remove_systems_using(typeid(Position)).size() == 1, "a reader stays without its component");
 }
 
+// Each entity once, on several threads, each with a share of the list.
+void test_foreach()
+{
+    for (int const count : { 0, 1, 2, 3, 5, 49, 50, 100, 1003 }) {
+        ecs::registry reg;
+        reg.register_component<Position>();
+        reg.register_component<Health>();
+        std::vector<ecs::entity> all;
+        for (int i = 0; i < count; ++i) {
+            all.push_back(reg.create_entity(Position{ 0.0f }));
+            if (i % 3 != 0)
+                reg.emplace_component<Health>(all.back(), Health{ i });
+        }
+        // Holes, and a list out of order.
+        for (int i = 0; i < count; i += 7)
+            reg.delete_entity(all[static_cast<std::size_t>(i)]);
+        for (int i = 0; i < count; i += 7)
+            reg.create_entity(Position{ 0.0f });
+
+        ecs::SystemContext context(reg);
+        std::vector<std::pair<std::size_t, int>> wanted, found;
+        for (auto [e, position, health] : context.query<Position, Health const>())
+            wanted.emplace_back(e, health.points);
+
+        auto shared = context.query<Position, Health const>();
+        for (std::size_t part = 0; part < 16; ++part)
+            for (auto it = shared.split(part, 16); it != shared.split(part + 1, 16); ++it)
+                found.emplace_back(std::get<0>(*it), std::get<2>(*it).points);
+        CHECK(found == wanted, "the 16 shares of %d aren't the whole", count);
+
+        std::mutex mutex;
+        std::set<std::thread::id> threads;
+        for (int again = 0; again < 50; ++again)
+            context.foreach<Position, Health const>([&](ecs::entity, Position& position, Health const& health) {
+                position.x += static_cast<float>(health.points);
+                std::lock_guard<std::mutex> lock(mutex);
+                threads.insert(std::this_thread::get_id());
+            });
+        bool once = true;
+        for (auto [e, position, health] : context.query<Position, Health const>())
+            once = once && position.x == 50.0f * static_cast<float>(health.points);
+        CHECK(once, "not each of %d once", count);
+        CHECK(count >= 50 ? threads.size() > 1 : threads.empty() || threads == std::set{ std::this_thread::get_id() }, "%zu threads for %d", threads.size(), count);
+    }
+
+    // Two systems at once, each with its own.
+    ecs::registry reg;
+    reg.register_component<Position>();
+    reg.register_component<Health>();
+    for (int i = 0; i < 200; ++i)
+        reg.create_entity(Position{ 0.0f }, Health{ 0 });
+    auto const run = [&reg](auto component, auto change) {
+        ecs::SystemContext context(reg);
+        for (int again = 0; again < 200; ++again)
+            context.foreach<decltype(component)>([&](ecs::entity, auto& one) { change(one); });
+    };
+    {
+        std::jthread first(run, Position{}, [](Position& one) { one.x += 1.0f; });
+        std::jthread second(run, Health{}, [](Health& one) { ++one.points; });
+    }
+    bool both = true;
+    for (auto [e, position, health] : ecs::SystemContext(reg).query<Position, Health>())
+        both = both && position.x == 200.0f && health.points == 200;
+    CHECK(both, "two at once get in each other's way");
+}
+
 void test_unload_owner()
 {
     ecs::registry reg;
@@ -1045,6 +1114,7 @@ int main()
         { "concurrent reserve", test_concurrent_reserve },
         { "readers together", test_readers_together },
         { "reads are const", test_reads_are_const },
+        { "foreach", test_foreach },
         { "resources", test_resources },
         { "events", test_events },
         { "event scopes", test_event_scopes },

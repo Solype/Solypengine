@@ -456,6 +456,8 @@ public:
     void execute(float dt, Accessor sys, ecs::Command &cmd) override
     {
         for (auto [e, transform, body] : sys.query<ecs::Transform, physics::RigidBody3D>()) { ... }
+        // The same on 4 threads (from 50 entities up), for long work that only changes its own:
+        sys.foreach<ecs::Transform, physics::RigidBody3D>([&](ecs::entity e, auto& transform, auto const& body) { ... });
         auto flow = sys.resource<bullethell::GameFlow>();   // check is_valid()
         cmd.create_entity(...);                             // deferred to end of frame
     }

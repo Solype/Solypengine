@@ -28,6 +28,19 @@ Query<Components...>::end()
     return iterator(_containers, _generations, std::get<0>(_containers).used_indices().size());
 }
 
+template<class... Components>
+typename Query<Components...>::iterator
+Query<Components...>::split(std::size_t part, std::size_t parts)
+{
+    return iterator(_containers, _generations, size_hint() * part / parts);
+}
+
+template<class... Components>
+std::size_t Query<Components...>::size_hint() const
+{
+    return std::get<0>(_containers).used_indices().size();
+}
+
 // ============================================================================
 // Iterator
 // ============================================================================

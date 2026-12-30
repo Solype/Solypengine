@@ -16,6 +16,14 @@ auto ecs::SystemAccessor<ecs::Components<ecs::RdComp<Read...>, ecs::RWComp<Write
 }
 
 template <typename... Read, typename... Write, typename... Resources, typename... Events>
+template <typename... SpeComp, typename Func>
+void ecs::SystemAccessor<ecs::Components<ecs::RdComp<Read...>, ecs::RWComp<Write...>>, ecs::Resources<Resources...>, ecs::Events<Events...>>::foreach(Func &&func)
+{
+    static_assert((detail::is_one_of_v<SpeComp, Read..., Write...> && ...), "SystemAccessor::foreach : one of the required components is not declared in this system's component list");
+    _context.template foreach<Granted<SpeComp>...>(std::forward<Func>(func));
+}
+
+template <typename... Read, typename... Write, typename... Resources, typename... Events>
 template <typename T>
 auto &ecs::SystemAccessor<ecs::Components<ecs::RdComp<Read...>, ecs::RWComp<Write...>>, ecs::Resources<Resources...>, ecs::Events<Events...>>::get(ecs::entity e)
 {

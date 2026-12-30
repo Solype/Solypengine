@@ -28,11 +28,15 @@ class SystemAccessor<ecs::Components<ecs::RdComp<Read...>, ecs::RWComp<Write...>
 public:
     explicit SystemAccessor(SystemContext& con);
 
-    // What is only in RdComp is given const by all three: query, get and
-    // components.
+    // What is only in RdComp is given const by all of them: query, foreach,
+    // get and components.
 
     template <typename... SpeComp>
     auto query();
+
+    // query<SpeComp...>(), shared between threads: see SystemContext::foreach.
+    template <typename... SpeComp, typename Func>
+    void foreach(Func &&func);
 
     template <typename T>
     auto &get(ecs::entity e);

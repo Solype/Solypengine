@@ -3,6 +3,7 @@
 #include "ecs/SystemContext.hpp"
 #include "ecs/SystemManager.hpp"
 #include <cstddef>
+#include <condition_variable>
 #include <cstdio>
 #include <atomic>
 #include <mutex>
@@ -67,6 +68,33 @@ void ecs::registry::set_slot(std::vector<void *> &slots, std::size_t id, void *v
 ecs::SystemManager &ecs::registry::systems(void)
 {
     return _systems;
+}
+
+void ecs::registry::share(std::size_t shares, std::function<void(std::size_t)> const &work)
+{
+    std::call_once(_foreach_started, [this] { _foreach_pool.run(kForeachThreads - 1); });
+    std::atomic<std::size_t> next = 0;
+    // The others have references to what is here: it can't be left by an exception.
+    auto const take = [&]() noexcept {
+        for (std::size_t part; (part = next.fetch_add(1, std::memory_order_relaxed)) < shares;)
+            work(part);
+    };
+    std::size_t left = kForeachThreads - 1;
+    std::mutex mutex;
+    std::condition_variable done;
+    // Made here and not in foreach(): a thread keeps its last task, whose code
+    // would go with the plugin that called it.
+    for (std::size_t i = 1; i < kForeachThreads; ++i)
+        _foreach_pool.add_task([&]() noexcept {
+            take();
+            // Told under the lock: past it, these may be gone.
+            std::lock_guard<std::mutex> lock(mutex);
+            if (--left == 0)
+                done.notify_one();
+        });
+    take();
+    std::unique_lock<std::mutex> lock(mutex);
+    done.wait(lock, [&left] { return left == 0; });
 }
 
 void ecs::registry::run_startup_systems()

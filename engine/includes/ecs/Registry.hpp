@@ -9,6 +9,7 @@
 #include "ecs/SystemManager.hpp"
 #include "ecs/SystemRunner.hpp"
 #include "ecs/SystemProfiler.hpp"
+#include "ecs/ThreadPool/ThreadPool.hpp"
 #include "ecs/TypeId.hpp"
 #include <atomic>
 #include <cstdint>
@@ -152,6 +153,14 @@ class registry {
         Resource<Event<T>> event();
 
         SystemManager &systems();
+
+        // work(0) to work(shares - 1), here and on threads of its own, started
+        // at the first call: each takes the next one when it is done with its
+        // last. Back once all are done. Not on the threads of the systems: one
+        // that waits there for its shares would keep the thread they need. For
+        // SystemContext::foreach.
+        void share(std::size_t shares, std::function<void(std::size_t)> const &work);
+        static constexpr std::size_t kForeachThreads = 4;
 
         // Runs all enabled Startup systems once, sequentially, on the
         // calling thread. Call once before the main loop starts.
@@ -321,6 +330,8 @@ class registry {
         // timings, see SystemProfiler.
         SystemProfiler _profiler;
         SystemRunner _runner;
+        std::once_flag _foreach_started;
+        threadpool::ThreadPool _foreach_pool;
         // std::vector<std::unique_ptr<ISystem>> _systems;
 };
 

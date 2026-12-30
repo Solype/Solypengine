@@ -70,6 +70,14 @@ public:
     iterator begin();
     iterator end();
 
+    // Where the part-th of `parts` equal shares of the list starts: the
+    // share goes up to split(part + 1, parts), and split(parts, parts) is
+    // end(). Equal in entities that have the first of Components, some of
+    // which may not have the others: put the rarest first.
+    iterator split(std::size_t part, std::size_t parts);
+    // How many have the first of Components: never less than what the query gives.
+    std::size_t size_hint() const;
+
 private:
 
     std::tuple<detail::array_of<Components>&...> _containers;
