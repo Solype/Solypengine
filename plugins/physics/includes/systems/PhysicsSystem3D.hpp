@@ -40,8 +40,7 @@
 // The world resource stays locked for the whole step, so other systems'
 // queries (raycast, overlap_sphere) always see one complete step.
 class PhysicsSystem3D : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, ecs::GlobalTransform, physics::Collider3D, physics::RigidBody3D,
-        components3d::AttachToBone>,
+    ecs::Components<ecs::RdComp<ecs::GlobalTransform, physics::Collider3D, components3d::AttachToBone>, ecs::RWComp<ecs::Transform, physics::RigidBody3D>>,
     ecs::Resources<physics::PhysicsWorld3D>,
     ecs::Events<physics::Contact3DEvent, physics::LandedEvent>
 > {
@@ -55,7 +54,7 @@ private:
     // valid during execute(): sparse arrays may reallocate between frames.
     struct Link {
         ecs::Transform *transform = nullptr;
-        physics::Collider3D *collider = nullptr;
+        physics::Collider3D const *collider = nullptr;
         physics::RigidBody3D *rigid_body = nullptr;
         std::uint32_t attachment = kNoBody; // in _attachments
     };

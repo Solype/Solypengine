@@ -14,7 +14,7 @@ namespace bullethell {
 // sent, and fires for them (the host's own goes through
 // PlayerControlSystem).
 SYSTEM(RemotePlayerControlSystem,
-    ecs::Components<ecs::Transform, physics::RigidBody3D, input::PlayerInput, net::Owner, PlayerAvatar, Gun>)
+    ecs::Components<ecs::RdComp<input::PlayerInput, net::Owner, PlayerAvatar>, ecs::RWComp<ecs::Transform, physics::RigidBody3D, Gun>>)
 {
     static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys, ecs::Command& command) override;

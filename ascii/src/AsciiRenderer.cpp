@@ -9,7 +9,7 @@ namespace renderer {
 
 namespace {
 
-class OpenTerminalSystem : public ecs::BaseSystem<ecs::Components<>> {
+class OpenTerminalSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>> {
 public:
     explicit OpenTerminalSystem(Terminal& terminal) : _terminal(terminal) {}
     void execute(float, Accessor, ecs::Command&) override { _terminal.open(); }
@@ -19,7 +19,7 @@ private:
     Terminal& _terminal;
 };
 
-class CloseTerminalSystem : public ecs::BaseSystem<ecs::Components<>> {
+class CloseTerminalSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>> {
 public:
     explicit CloseTerminalSystem(Terminal& terminal) : _terminal(terminal) {}
     void execute(float, Accessor, ecs::Command&) override { _terminal.close(); }
@@ -31,7 +31,7 @@ private:
 
 // Loads the models; the other assets (textures, fonts, sounds, shaders)
 // have no use here and are only drained.
-class LoadModelsSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<assets::AssetStore, anim::Models>> {
+class LoadModelsSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<assets::AssetStore, anim::Models>> {
 public:
     explicit LoadModelsSystem(ModelMap& models) : _models(models) {}
     void execute(float, Accessor sys_con, ecs::Command&) override
@@ -54,7 +54,7 @@ private:
 };
 
 // No sound: requests are consumed as if played.
-class SilentAudioSystem : public ecs::BaseSystem<ecs::Components<audio::AudioSource>, ecs::Resources<audio::SoundQueue>> {
+class SilentAudioSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<audio::AudioSource>>, ecs::Resources<audio::SoundQueue>> {
 public:
     void execute(float, Accessor sys_con, ecs::Command&) override
     {

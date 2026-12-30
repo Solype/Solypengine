@@ -20,8 +20,8 @@
 // GameOver); online, that player starts again at its spawn point, healed.
 // Must run after PhysicsSystem3D (see PlayerBulletHitSystem's note).
 SYSTEM(PlayerHitSystem,
-    ecs::Components<bullethell::Health, components3d::Cuboid, bullethell::Enemy, bullethell::Dying, bullethell::EnemyBullet,
-        bullethell::PlayerAvatar, physics::RigidBody3D, ecs::Transform, net::Owner>,
+    ecs::Components<ecs::RdComp<bullethell::Enemy, bullethell::Dying, bullethell::EnemyBullet, bullethell::PlayerAvatar, net::Owner>,
+        ecs::RWComp<bullethell::Health, components3d::Cuboid, physics::RigidBody3D, ecs::Transform>>,
     ecs::Resources<bullethell::GameFlow>,
     ecs::Events<physics::Contact3DEvent>)
 {

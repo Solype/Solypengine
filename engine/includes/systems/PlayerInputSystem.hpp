@@ -16,7 +16,7 @@
 // it is down or was pressed since the last tick, so a tap shorter than a
 // frame still reaches the simulation; so does a turn of the wheel.
 class PlayerInputSystem : public ecs::BaseSystem<
-    ecs::Components<input::PlayerInput, input::InputBindings>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<input::PlayerInput, input::InputBindings>>,
     ecs::Resources<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,

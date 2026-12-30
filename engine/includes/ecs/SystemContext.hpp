@@ -20,6 +20,9 @@ namespace ecs {
         // Get a compoenent of a specific entity
         template<typename T>
         std::optional<T>& get(ecs::entity) ;
+        // The same, only to read it.
+        template<typename T>
+        std::optional<T> const& read(ecs::entity);
 
         // The whole storage of one component type. Each get<T>() looks the
         // array up by type (a hash of the type's name) and checks the

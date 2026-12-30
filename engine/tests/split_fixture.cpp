@@ -37,13 +37,13 @@ COMPONENT(Counter) {
 
 struct ReportSystem;
 
-SYSTEM(CountSystem, ecs::Components<Counter>) {
+SYSTEM(CountSystem, ecs::Components<ecs::RdComp<>, ecs::RWComp<Counter>>) {
     static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys, ecs::Command& command) override;
     int ticks = 0;
 };
 
-SYSTEM(ReportSystem, ecs::Components<Counter>) {
+SYSTEM(ReportSystem, ecs::Components<ecs::RdComp<>, ecs::RWComp<Counter>>) {
     static void setup(ecs::SystemSetup& setup);
     void execute(float dt, Accessor sys, ecs::Command& command) override;
 };

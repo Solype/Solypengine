@@ -13,7 +13,7 @@
 // original). dt-driven, so it freezes along with everything else while the
 // game is paused.
 SYSTEM(EnemyDeathSystem,
-    ecs::Components<bullethell::Dying, components3d::SkeletalAnimation, components3d::Material>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<bullethell::Dying, components3d::SkeletalAnimation, components3d::Material>>,
     ecs::Resources<bullethell::World>)
 {
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;

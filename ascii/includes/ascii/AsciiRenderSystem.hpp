@@ -34,29 +34,11 @@ using ModelMap = std::unordered_map<AssetId, std::shared_ptr<anim::Model const>>
 // the character drawing it. The 2D components are then laid over it, in
 // WindowInfo pixels scaled to cells.
 class AsciiRenderSystem : public ecs::BaseSystem<
-    ecs::Components<
-        ecs::GlobalTransform,
-        components2d::Rect,
-        components2d::Circle,
-        components2d::Text,
-        components2d::Visibility,
-        components2d::Layer,
-        components2d::Camera2D,
-        components2d::WorldAnchor,
-        components2d::CanvasTarget,
-        components3d::Cuboid,
-        components3d::CuboidChunk,
-        components3d::Sphere3D,
-        components3d::Camera,
-        components3d::MeshRenderer,
-        components3d::SkeletalAnimation,
-        components3d::Pose,
-        components3d::Light,
-        components3d::Plane,
-        components3d::Billboard,
-        components3d::Text3D,
-        components3d::NotOccluding
-    >,
+    ecs::Components<ecs::RdComp<ecs::GlobalTransform, components2d::Rect, components2d::Circle, components2d::Text, components2d::Visibility, components2d::Layer,
+        components2d::Camera2D, components2d::WorldAnchor, components2d::CanvasTarget, components3d::Cuboid, components3d::CuboidChunk, components3d::Sphere3D,
+        components3d::Camera, components3d::MeshRenderer, components3d::SkeletalAnimation, components3d::Pose, components3d::Light, components3d::Plane,
+        components3d::Billboard, components3d::Text3D, components3d::NotOccluding>,
+        ecs::RWComp<>>,
     ecs::Resources<ecs::EngineState, WindowInfo, Environment, CameraView, SceneOccluders>
 > {
 public:

@@ -30,7 +30,7 @@
 // (which runs later, after TransformSystem) can just read it instead of
 // rebuilding its own.
 class MovementSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::Velocity, physics::Collider2D>,
+    ecs::Components<ecs::RdComp<physics::Velocity, physics::Collider2D>, ecs::RWComp<ecs::Transform>>,
     ecs::Resources<physics::SpatialGrid>
 > {
 public:

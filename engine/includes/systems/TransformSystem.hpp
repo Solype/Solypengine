@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-class TransformSystem: public ecs::BaseSystem<ecs::Components<ecs::GlobalTransform, ecs::Transform, components3d::AttachToBone>>
+class TransformSystem: public ecs::BaseSystem<ecs::Components<ecs::RdComp<components3d::AttachToBone>, ecs::RWComp<ecs::GlobalTransform, ecs::Transform>>>
 {
 public:
     void execute(float deltatime, Accessor, ecs::Command &command) override;

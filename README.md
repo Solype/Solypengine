@@ -448,7 +448,7 @@ Input for the simulation:
 
 ```cpp
 class MySystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::RigidBody3D>,   // drives parallel layering
+    ecs::Components<ecs::RdComp<physics::RigidBody3D>, ecs::RWComp<ecs::Transform>>, // read, written: drives parallel layering
     ecs::Resources<bullethell::GameFlow>,                    // access only, NOT used for ordering
     ecs::Events<physics::Contact3DEvent>                     // access only, NOT used for ordering
 > {
@@ -472,6 +472,13 @@ Rules worth remembering:
   resource or an event can run in any order, even concurrently. If a system
   consumes what another one produces this frame (events especially), add an
   explicit `depends_on` (`find_system<T>()` gives you native systems).
+- **Reading is shared, writing isn't.** Systems that only read a component
+  (`RdComp`) may run together; one that writes it (`RWComp`) runs apart from
+  all the others that declare it. A reader may then come before a writer
+  added earlier: if it needs what that one wrote this tick, say so
+  (`depends_on`, `setup.after<T>()`).
+- What is in `RdComp` is given `const` by `query`, `get` and `components`:
+  changing it doesn't compile.
 - `SystemAccessor` `static_assert`s that you only touch what you declared.
 - `sys.get<T>(e)` looks the component array up by type (a hash of the type
   name) **on every call**. In a loop over many entities, fetch
@@ -929,7 +936,7 @@ COMPONENT(Gun) {
     int hidden = 0; // works, but the editor and the scenes don't know it
 };
 
-SYSTEM(GunSystem, ecs::Components<Gun>, ecs::Resources<Stats>) {
+SYSTEM(GunSystem, ecs::Components<ecs::RdComp<>, ecs::RWComp<Gun>>, ecs::Resources<Stats>) {
     static void setup(ecs::SystemSetup& setup) { setup.after<PhysicsSystem3D>().only_if(is_server); }
     void execute(float dt, Accessor sys, ecs::Command& command) override;
 };

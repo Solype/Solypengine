@@ -13,7 +13,7 @@
 // (ecs::DrawnRotation). The camera is a child of the player
 // (GlobalTransform::_parent): it turns with it.
 SYSTEM(CameraFollowSystem,
-    ecs::Components<components3d::Camera, input::PlayerInput, ecs::DrawnRotation>,
+    ecs::Components<ecs::RdComp<input::PlayerInput>, ecs::RWComp<components3d::Camera, ecs::DrawnRotation>>,
     ecs::Resources<bullethell::World, bullethell::GameFlow>)
 {
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }

@@ -18,9 +18,9 @@ namespace bullethell {
 // marker, the bullets' spheres, the props' shapes — and takes the scores
 // and the night from the ArenaState copy.
 SYSTEM(WorldVisualSystem,
-    ecs::Components<Enemy, PlayerBullet, EnemyBullet, PropLook, ArenaState, ecs::GlobalTransform,
-        components3d::MeshRenderer, components3d::Sphere3D, components3d::Cuboid, components3d::Material,
-        components3d::NotOccluding, components2d::Text, components2d::WorldAnchor>,
+    ecs::Components<ecs::RdComp<Enemy, PlayerBullet, EnemyBullet, PropLook, ArenaState, ecs::GlobalTransform, components3d::MeshRenderer, components3d::Sphere3D,
+        components3d::Cuboid, components3d::Material, components3d::NotOccluding, components2d::Text, components2d::WorldAnchor>,
+        ecs::RWComp<>>,
     ecs::Resources<World, Stats, ArenaControls>)
 {
     static void setup(ecs::SystemSetup& setup);

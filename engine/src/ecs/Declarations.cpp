@@ -106,7 +106,9 @@ bool ecs::Declarations::replace_system(registry& reg, System const& system) cons
     }
     auto instance = system.make();
     auto const infos = reg.component_infos();
-    for (auto const& component : instance->get_dependencies()) {
+    auto components = instance->get_read_dependencies();
+    components.merge(instance->get_write_dependencies());
+    for (auto const& component : components) {
         // Gone with its plugin, say (registry::unload_component).
         if (std::none_of(infos.begin(), infos.end(), [&](auto const *info) { return info->type == component; })) {
             std::fprintf(stderr, "%s: there is no component %s\n", name.c_str(),

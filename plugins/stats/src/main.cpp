@@ -5,7 +5,7 @@
 
 namespace {
 
-class TickCounterSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<stats::TickStats>> {
+class TickCounterSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<stats::TickStats>> {
 public:
     void execute(float, Accessor sys, ecs::Command&) override
     {
@@ -14,7 +14,7 @@ public:
     }
 };
 
-class FrameCounterSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<stats::TickStats>> {
+class FrameCounterSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<stats::TickStats>> {
 public:
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
 

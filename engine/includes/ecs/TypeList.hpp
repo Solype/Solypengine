@@ -4,9 +4,19 @@ namespace ecs {
 
 // Tag types grouping a system's declared component, resource and event
 // dependencies, so BaseSystem/SystemAccessor can take three independent
-// parameter packs: BaseSystem<Components<A, B>, Resources<C>, Events<D>>.
+// parameter packs: BaseSystem<Components<RdComp<A>, RWComp<B>>, Resources<C>,
+// Events<D>>.
 template<typename... Ts>
-struct Components {};
+struct RdComp {};
+
+template<typename... Ts>
+struct RWComp {};
+
+template<typename Read, typename Write>
+struct Components;
+
+template<typename... Rs, typename... Ws>
+struct Components<RdComp<Rs...>, RWComp<Ws...>> {};
 
 template<typename... Ts>
 struct Resources {};

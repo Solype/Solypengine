@@ -13,8 +13,7 @@ namespace bullethell {
 // cube in their client's color, and a barrel), and removes the barrel of
 // a player that left.
 SYSTEM(AvatarVisualSystem,
-    ecs::Components<PlayerAvatar, AvatarDressed, AvatarPart, net::Replicated, net::Owner,
-        components3d::Cuboid, ecs::GlobalTransform, ecs::Transform>)
+    ecs::Components<ecs::RdComp<PlayerAvatar, AvatarDressed, AvatarPart, net::Replicated, net::Owner, ecs::GlobalTransform, ecs::Transform>, ecs::RWComp<components3d::Cuboid>>)
 {
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
     void execute(float dt, Accessor sys, ecs::Command& command) override;

@@ -8,7 +8,7 @@ namespace renderer {
 
 class RaylibRenderer;
 
-class RaylibInitWindowSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<WindowInfo, TextMetrics>> {
+class RaylibInitWindowSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<WindowInfo, TextMetrics>> {
 public:
     explicit RaylibInitWindowSystem(RaylibRenderer const& renderer);
 

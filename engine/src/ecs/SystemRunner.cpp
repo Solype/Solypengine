@@ -11,20 +11,20 @@ SystemRunner::SystemRunner(SystemManager& manager, SystemProfiler& profiler)
     _threadpool.run();
 }
 
-bool SystemRunner::is_node_active(SystemManager::NodeRef const& ref) const
+bool SystemRunner::is_node_active(ISystem* sys) const
 {
-    return _manager._system_info.at(ref.node).is_enabled;
+    return _manager._system_info.at(sys).is_enabled;
 }
 
-bool SystemRunner::is_game_node(SystemManager::NodeRef const& ref) const
+bool SystemRunner::is_game_node(ISystem* sys) const
 {
-    return is_node_active(ref) && _manager._system_info.at(ref.node).category == SystemCategory::Game;
+    return is_node_active(sys) && _manager._system_info.at(sys).category == SystemCategory::Game;
 }
 
-std::size_t SystemRunner::count_active_deps(SystemManager::NodeRef const& node) const
+std::size_t SystemRunner::count_active_deps(ISystem* sys) const
 {
     std::size_t count = 0;
-    auto const& info = _manager._system_info.at(node.node);
+    auto const& info = _manager._system_info.at(sys);
 
     for (auto const& dep : info.depends_on)
         if (is_node_active(dep))
@@ -46,10 +46,9 @@ void SystemRunner::init_counters()
 
     for (auto const& [sys, info] : _manager._system_info)
     {
-        SystemManager::NodeRef ref{ .node = sys };
-        if (!is_game_node(ref))
+        if (!is_game_node(sys))
             continue;
-        _dep_counter_ref.emplace(ref, count_active_deps(ref));
+        _dep_counter_ref.emplace(sys, count_active_deps(sys));
     }
 }
 
@@ -61,23 +60,23 @@ void SystemRunner::signal_node_done()
     }
 }
 
-void SystemRunner::decrease_dep(SystemManager::NodeRef const& node, SysParameter& params)
+void SystemRunner::decrease_dep(ISystem* sys, SysParameter& params)
 {
     bool ready;
     {
         std::scoped_lock<std::mutex> lock(_dep_counter_mutex);
-        std::size_t& count = _dep_counter.at(node);
+        std::size_t& count = _dep_counter.at(sys);
         ready = (count > 0 && --count == 0);
     }
 
     if (ready) {
-        _threadpool.add_task([this, node, &params]() {
-            execute_node(node, params);
+        _threadpool.add_task([this, sys, &params]() {
+            execute_node(sys, params);
         });
     }
 }
 
-void SystemRunner::notify_relying(std::vector<SystemManager::NodeRef> const& relying, SysParameter& params)
+void SystemRunner::notify_relying(std::vector<ISystem*> const& relying, SysParameter& params)
 {
     for (auto const& target : relying) {
         if (is_node_active(target)) {
@@ -103,10 +102,10 @@ void SystemRunner::run_system(ISystem& system, SystemCategory category, SysParam
     _profiler.record_system(system, category, SystemProfiler::Clock::now() - start);
 }
 
-void SystemRunner::execute_node(SystemManager::NodeRef const& node, SysParameter& params)
+void SystemRunner::execute_node(ISystem* sys, SysParameter& params)
 {
-    run_system(*node.node, SystemCategory::Game, params);
-    finish_system(node.node, params);
+    run_system(*sys, SystemCategory::Game, params);
+    finish_system(sys, params);
     signal_node_done(); // toujours en dernier : garantit que la cascade a bien été soumise avant de signaler
 }
 
@@ -124,10 +123,10 @@ void SystemRunner::run(float dt, SystemContext& sys_con, Command& command)
 
     _pending_count = total_active;
 
-    for (auto const& ref : _manager._independant_elems)
-        if (is_game_node(ref))
-            _threadpool.add_task([this, ref, &params]() {
-                execute_node(ref, params);
+    for (ISystem* sys : _manager._independant_elems)
+        if (is_game_node(sys))
+            _threadpool.add_task([this, sys, &params]() {
+                execute_node(sys, params);
             });
 
     std::unique_lock<std::mutex> lock(_completion_mutex);

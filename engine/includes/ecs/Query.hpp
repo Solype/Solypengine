@@ -4,11 +4,22 @@
 #include "Entity.hpp"
 
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace ecs
 {
 
+namespace detail {
+
+// `T const` is kept in the same array as T, only read.
+template<typename Component>
+using array_of = std::conditional_t<std::is_const_v<Component>,
+    sparse_array<std::remove_const_t<Component>> const, sparse_array<Component>>;
+
+}
+
+// The entities that have all of Components; `T const` for one only read.
 template<class... Components>
 class Query
 {
@@ -22,7 +33,7 @@ public:
         using difference_type = std::ptrdiff_t;
         using iterator_category = std::forward_iterator_tag;
 
-        iterator(std::tuple<sparse_array<Components>&...> containers, std::vector<std::uint32_t> const& generations,
+        iterator(std::tuple<detail::array_of<Components>&...> containers, std::vector<std::uint32_t> const& generations,
             std::size_t index);
 
         iterator& operator++();
@@ -45,7 +56,7 @@ public:
 
     private:
 
-        std::tuple<sparse_array<Components>&...> _containers;
+        std::tuple<detail::array_of<Components>&...> _containers;
         std::vector<std::uint32_t> const* _generations;
         std::size_t _index;
     };
@@ -54,14 +65,14 @@ public:
 
     // generations: the registry's (registry::generations), so the entities
     // handed out carry their current generation.
-    Query(std::vector<std::uint32_t> const& generations, sparse_array<Components>&... containers);
+    Query(std::vector<std::uint32_t> const& generations, detail::array_of<Components>&... containers);
 
     iterator begin();
     iterator end();
 
 private:
 
-    std::tuple<sparse_array<Components>&...> _containers;
+    std::tuple<detail::array_of<Components>&...> _containers;
     std::vector<std::uint32_t> const& _generations;
 };
 

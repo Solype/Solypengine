@@ -9,7 +9,7 @@
 namespace renderer {
 
 class RaylibAudioSystem : public ecs::BaseSystem<
-    ecs::Components<audio::AudioSource, audio::AudioListener, audio::MusicSource, ecs::GlobalTransform>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<audio::AudioSource, audio::AudioListener, audio::MusicSource, ecs::GlobalTransform>>,
     ecs::Resources<audio::SoundQueue, CameraView>
 > {
 public:

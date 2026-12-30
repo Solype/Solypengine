@@ -98,7 +98,9 @@ void burst(std::vector<Bit>& bits, glm::vec3 at, int many, float strength, Color
 }
 
 SYSTEM(CryptSystem,
-    ecs::Components<ecs::Transform, ecs::GlobalTransform, components3d::SkeletalAnimation, components3d::BoneRotations, components3d::Camera, Light, CuboidChunk, components2d::Text, components2d::Visibility, physics::Collider3D, physics::RigidBody3D>,
+    ecs::Components<ecs::RdComp<ecs::GlobalTransform>,
+        ecs::RWComp<ecs::Transform, components3d::SkeletalAnimation, components3d::BoneRotations, components3d::Camera, Light, CuboidChunk, components2d::Text,
+        components2d::Visibility, physics::Collider3D, physics::RigidBody3D>>,
     ecs::Resources<ecs::EngineState, Crypt, audio::SoundQueue, renderer::WindowInfo, renderer::Environment, input::ButtonInput<input::KeyCode>, input::ButtonInput<input::MouseButton>>,
     ecs::Events<physics::Contact3DEvent>)
 {

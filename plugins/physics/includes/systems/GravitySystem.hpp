@@ -11,7 +11,7 @@
 // (MovementSystem, x/y) keeps running independently while airborne —
 // both write Transform, so the scheduler already serializes them.
 class GravitySystem : public ecs::BaseSystem<
-    ecs::Components<ecs::Transform, physics::Airborne>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<ecs::Transform, physics::Airborne>>,
     ecs::Resources<>,
     ecs::Events<physics::LandedEvent>
 > {

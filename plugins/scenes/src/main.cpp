@@ -7,7 +7,7 @@
 namespace {
 
 // Has the requests of the frame carried out at its end.
-class ScenesSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<scenes::Scenes, ecs::EngineState>> {
+class ScenesSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<scenes::Scenes, ecs::EngineState>> {
 public:
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
 

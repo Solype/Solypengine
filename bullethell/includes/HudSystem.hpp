@@ -13,7 +13,7 @@
 // 0 to 1), level, subtitle (the last error, if any), server. What they look
 // like is in scenes/ui_*.json, which ones are there is GameFlowSystem's.
 SYSTEM(HudSystem,
-    ecs::Components<bullethell::Health>,
+    ecs::Components<ecs::RdComp<bullethell::Health>, ecs::RWComp<>>,
     ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::Stats, net::Network, scenes::Scenes, ui::Values>)
 {
     static void setup(ecs::SystemSetup& setup);

@@ -26,7 +26,7 @@ struct Notes {
     std::vector<std::string> lines;
 };
 
-SYSTEM(CountSystem, ecs::Components<Counter, ecs::Transform>, ecs::Resources<Notes>, ecs::Events<Ping>) {
+SYSTEM(CountSystem, ecs::Components<ecs::RdComp<>, ecs::RWComp<Counter, ecs::Transform>>, ecs::Resources<Notes>, ecs::Events<Ping>) {
     void execute(float, Accessor sys, ecs::Command& command) override
     {
         for (auto [entity, counter] : sys.query<Counter>())
@@ -38,7 +38,7 @@ SYSTEM(CountSystem, ecs::Components<Counter, ecs::Transform>, ecs::Resources<Not
 };
 
 #if GENERATION > 1
-SYSTEM(AddedSinceSystem, ecs::Components<Counter>) {
+SYSTEM(AddedSinceSystem, ecs::Components<ecs::RdComp<>, ecs::RWComp<Counter>>) {
     void execute(float, Accessor sys, ecs::Command&) override
     {
         for (auto [entity, counter] : sys.query<Counter>())

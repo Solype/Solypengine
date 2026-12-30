@@ -21,7 +21,7 @@ float real_time(ecs::registry& reg)
 // Both take the registry: neither runs along with another system.
 
 // After the renderer's, which sends the events it reads.
-class UiInputSystem : public ecs::BaseSystem<ecs::Components<>> {
+class UiInputSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>> {
 public:
     explicit UiInputSystem(ecs::registry& reg) : _reg(reg) {}
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Input; }
@@ -32,7 +32,7 @@ private:
 };
 
 // After the ticks, which change the values, and before the picture.
-class UiLayoutSystem : public ecs::BaseSystem<ecs::Components<>> {
+class UiLayoutSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>> {
 public:
     explicit UiLayoutSystem(ecs::registry& reg) : _reg(reg) {}
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }

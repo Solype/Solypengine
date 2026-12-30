@@ -19,7 +19,7 @@
 // role, peers, RTT and loss (net::Network::summary). Runs once per frame
 // (Update), so it counts frames, not simulation ticks.
 SYSTEM(DebugOverlaySystem,
-    ecs::Components<>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<>>,
     ecs::Resources<bullethell::GameFlow, ui::Values, ecs::EngineState, physics::PhysicsWorld3D, net::Network, net::Replication>,
     ecs::Events<input::KeyEvent>)
 {

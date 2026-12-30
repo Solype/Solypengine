@@ -9,7 +9,7 @@ namespace ecs {
 // that one method call (the temporary LockedAccess it returns is
 // destroyed, releasing the lock, at the end of the full expression) —
 // resources are no longer part of the scheduler's conflict-based layering
-// (see BaseSystem::get_dependencies), so this is what keeps concurrent
+// (see BaseSystem::get_read_dependencies), so this is what keeps concurrent
 // Game systems from corrupting a resource they both touch.
 //
 // The mutex is recursive, not plain: C++ only guarantees a -> temporary is

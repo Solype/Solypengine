@@ -10,7 +10,7 @@ namespace bullethell {
 // Server, every tick: a player body for each client that connects (spread
 // around the start), deleted when it leaves.
 SYSTEM(NetPlayerSpawnSystem,
-    ecs::Components<net::Owner, PlayerAvatar>,
+    ecs::Components<ecs::RdComp<net::Owner, PlayerAvatar>, ecs::RWComp<>>,
     ecs::Resources<net::Network>,
     ecs::Events<net::PeerEvent>)
 {

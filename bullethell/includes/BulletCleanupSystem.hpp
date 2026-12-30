@@ -21,8 +21,9 @@
 // PlayerBulletHitSystem's and PlayerHitSystem's. Frozen entirely while the
 // world isn't running (see world_running). Must run after PhysicsSystem3D.
 SYSTEM(BulletCleanupSystem,
-    ecs::Components<ecs::Transform, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Enemy, physics::RigidBody3D,
-        bullethell::PlayerAvatar, bullethell::Health>,
+    ecs::Components<ecs::RdComp<ecs::Transform, bullethell::PlayerBullet, bullethell::EnemyBullet, bullethell::Enemy, physics::RigidBody3D, bullethell::PlayerAvatar,
+        bullethell::Health>,
+        ecs::RWComp<>>,
     ecs::Resources<bullethell::GameFlow, physics::PhysicsWorld3D>,
     ecs::Events<physics::Contact3DEvent>)
 {

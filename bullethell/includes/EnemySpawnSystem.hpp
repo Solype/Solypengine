@@ -19,7 +19,7 @@
 // Never on the dungeon's walls.
 // Online it runs whatever the host's menu shows (see world_running).
 SYSTEM(EnemySpawnSystem,
-    ecs::Components<ecs::Transform, physics::RigidBody3D, bullethell::PlayerAvatar, bullethell::Health>,
+    ecs::Components<ecs::RdComp<ecs::Transform, physics::RigidBody3D, bullethell::PlayerAvatar, bullethell::Health>, ecs::RWComp<>>,
     ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::ArenaControls, bullethell::Dungeon>)
 {
     static void setup(ecs::SystemSetup& setup);

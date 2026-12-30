@@ -15,7 +15,7 @@
 // the floor but can't be hit again or hurt the player while
 // EnemyDeathSystem plays it out. Must run after PhysicsSystem3D.
 SYSTEM(PlayerBulletHitSystem,
-    ecs::Components<bullethell::PlayerBullet, bullethell::Enemy, bullethell::Dying, physics::Collider3D, physics::RigidBody3D>,
+    ecs::Components<ecs::RdComp<bullethell::PlayerBullet, bullethell::Enemy, bullethell::Dying>, ecs::RWComp<physics::Collider3D, physics::RigidBody3D>>,
     ecs::Resources<bullethell::Stats>,
     ecs::Events<physics::Contact3DEvent>)
 {

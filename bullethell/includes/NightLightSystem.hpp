@@ -12,7 +12,7 @@ namespace bullethell {
 // are the scene's lights named kSunName and kAmbientName. Touched only when
 // the night falls or ends: the day's intensities are the scene's own.
 SYSTEM(NightLightSystem,
-    ecs::Components<components3d::Light, ecs::Name>,
+    ecs::Components<ecs::RdComp<ecs::Name>, ecs::RWComp<components3d::Light>>,
     ecs::Resources<DayLight, ArenaControls>)
 {
     void execute(float dt, Accessor sys, ecs::Command& command) override;

@@ -35,7 +35,9 @@ typename sparse_array<Component>::reference_type sparse_array<Component>::operat
 template <typename Component>
 typename sparse_array<Component>::const_reference_type sparse_array<Component>::operator[](size_t idx) const
 {
-    return _data.at(idx);
+    static value_type const none;
+
+    return idx < _data.size() ? _data[idx] : none;
 }
 
 

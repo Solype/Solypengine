@@ -6,7 +6,7 @@
 
 namespace {
 
-class ReportSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<stats::TickStats>> {
+class ReportSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<stats::TickStats>> {
 public:
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Shutdown; }
 

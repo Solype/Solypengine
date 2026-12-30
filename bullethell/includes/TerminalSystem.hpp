@@ -32,8 +32,8 @@
 // An Update system, after GameFlowSystem (Game) has set the cursor and
 // the bindings for the phase: it overrides them while the button is held.
 SYSTEM(TerminalSystem,
-    ecs::Components<ecs::Transform, ecs::GlobalTransform, components2d::Text, components2d::Visibility,
-        components3d::Billboard, bullethell::Health, input::InputBindings>,
+    ecs::Components<ecs::RdComp<ecs::GlobalTransform, components3d::Billboard>,
+        ecs::RWComp<ecs::Transform, components2d::Text, components2d::Visibility, bullethell::Health, input::InputBindings>>,
     ecs::Resources<bullethell::World, bullethell::GameFlow, bullethell::ArenaControls, renderer::CameraView, renderer::WindowInfo,
         input::ButtonInput<input::MouseButton>, renderer::SceneOccluders, net::Network>,
     ecs::Events<input::CursorMovedEvent>)

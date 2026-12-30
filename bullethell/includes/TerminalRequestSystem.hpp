@@ -14,7 +14,7 @@ namespace bullethell {
 // night, a heal for that client's player (once per kHealCooldown each), a
 // robot, a new dungeon. The camera pan stays the client's own business.
 SYSTEM(TerminalRequestSystem,
-    ecs::Components<net::Owner, PlayerAvatar, Health>,
+    ecs::Components<ecs::RdComp<net::Owner, PlayerAvatar>, ecs::RWComp<Health>>,
     ecs::Resources<ArenaControls>,
     ecs::Events<net::Message, net::PeerEvent>)
 {

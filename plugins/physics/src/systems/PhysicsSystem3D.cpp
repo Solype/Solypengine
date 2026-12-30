@@ -132,8 +132,8 @@ void PhysicsSystem3D::execute(float dt, Accessor sys_con, ecs::Command&)
     _links.assign(world.bodies.size(), Link{});
     _attachments.clear();
     sparse_array<physics::RigidBody3D> &rigid_bodies = sys_con.components<physics::RigidBody3D>();
-    sparse_array<ecs::GlobalTransform> &globals = sys_con.components<ecs::GlobalTransform>();
-    sparse_array<components3d::AttachToBone> &on_bones = sys_con.components<components3d::AttachToBone>();
+    sparse_array<ecs::GlobalTransform> const &globals = sys_con.components<ecs::GlobalTransform>();
+    sparse_array<components3d::AttachToBone> const &on_bones = sys_con.components<components3d::AttachToBone>();
     physics::Body3D const defaults;
     for (auto [entity, transform, collider] : sys_con.query<ecs::Transform, physics::Collider3D>()) {
         std::size_t const id = static_cast<std::size_t>(entity);

@@ -52,7 +52,7 @@
 // only happens for pairs where BOTH sides carry a RigidBody — everything
 // else stays detection-only, same as before.
 class CollisionSystem : public ecs::BaseSystem<
-    ecs::Components<ecs::GlobalTransform, ecs::Transform, physics::Collider2D, physics::Velocity, physics::RigidBody>,
+    ecs::Components<ecs::RdComp<ecs::GlobalTransform, physics::Collider2D, physics::RigidBody>, ecs::RWComp<ecs::Transform, physics::Velocity>>,
     ecs::Resources<physics::SpatialGrid, physics::CollisionStats>,
     ecs::Events<physics::CollisionEvent>
 > {

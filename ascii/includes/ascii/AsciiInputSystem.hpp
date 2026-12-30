@@ -36,7 +36,7 @@ namespace renderer {
 // mouse kept going that way (faster closer to the edge, and on after it
 // left through that side), and the held arrow keys move like the mouse.
 class AsciiInputSystem : public ecs::BaseSystem<
-    ecs::Components<>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<>>,
     ecs::Resources<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,

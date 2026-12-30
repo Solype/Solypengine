@@ -21,8 +21,8 @@ namespace bullethell {
 // go back to their start, and the robots are gone: a wall could have come
 // up on them.
 SYSTEM(DungeonSystem,
-    ecs::Components<DungeonPiece, PlayerAvatar, Enemy, net::Owner, ecs::Transform, ecs::GlobalTransform,
-        physics::RigidBody3D, physics::Collider3D, components3d::CuboidChunk, components3d::Text3D>,
+    ecs::Components<ecs::RdComp<DungeonPiece, PlayerAvatar, Enemy, net::Owner, ecs::GlobalTransform, physics::Collider3D, components3d::CuboidChunk, components3d::Text3D>,
+        ecs::RWComp<ecs::Transform, physics::RigidBody3D>>,
     ecs::Resources<ArenaControls, Dungeon>)
 {
     void execute(float dt, Accessor sys, ecs::Command& command) override;

@@ -17,6 +17,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
@@ -50,12 +52,12 @@ COMPONENT(Gun) {
 };
 
 // Named against the order they must run in.
-SYSTEM(ASecond, ecs::Components<Gun>) {
+SYSTEM(ASecond, ecs::Components<ecs::RdComp<>, ecs::RWComp<Gun>>) {
     static void setup(ecs::SystemSetup& setup);
     void execute(float, Accessor sys, ecs::Command&) override;
 };
 
-SYSTEM(BFirst, ecs::Components<Gun>) {
+SYSTEM(BFirst, ecs::Components<ecs::RdComp<>, ecs::RWComp<Gun>>) {
     void execute(float, Accessor sys, ecs::Command&) override
     {
         for (auto [entity, gun] : sys.query<Gun>())
@@ -63,7 +65,7 @@ SYSTEM(BFirst, ecs::Components<Gun>) {
     }
 };
 
-SYSTEM(CZeroth, ecs::Components<Gun>) {
+SYSTEM(CZeroth, ecs::Components<ecs::RdComp<>, ecs::RWComp<Gun>>) {
     static void setup(ecs::SystemSetup& setup) { setup.before<BFirst>(); }
     void execute(float, Accessor sys, ecs::Command&) override
     {
@@ -72,7 +74,7 @@ SYSTEM(CZeroth, ecs::Components<Gun>) {
     }
 };
 
-SYSTEM(Never, ecs::Components<Gun>) {
+SYSTEM(Never, ecs::Components<ecs::RdComp<>, ecs::RWComp<Gun>>) {
     static void setup(ecs::SystemSetup& setup) { setup.only_if([](ecs::registry&) { return false; }); }
     void execute(float, Accessor, ecs::Command&) override {}
 };
@@ -475,7 +477,7 @@ void test_event_scopes()
 
 // Each tick creates one Position entity through Command and records how
 // many it saw: the next tick must see what the previous one created.
-class SpawnEveryTick : public ecs::BaseSystem<ecs::Components<Position>> {
+class SpawnEveryTick : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<Position>>> {
 public:
     std::vector<std::size_t> seen;
 
@@ -553,7 +555,7 @@ void test_tick_behavior()
 // Counts its runs into a counter that outlives it (an unloaded system is
 // destroyed).
 template<typename Component>
-class CountRuns : public ecs::BaseSystem<ecs::Components<Component>> {
+class CountRuns : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<Component>>> {
 public:
     explicit CountRuns(int& runs) : _runs(runs) {}
     void execute(float, typename CountRuns::Accessor, ecs::Command&) override { ++_runs; }
@@ -561,6 +563,100 @@ public:
 private:
     int& _runs;
 };
+
+// Waits a moment for the other one: whether they were ever running together.
+template<typename Access>
+class Meets : public ecs::BaseSystem<Access> {
+public:
+    Meets(std::atomic<int>& inside, std::atomic<bool>& met) : _inside(inside), _met(met) {}
+    void execute(float, typename Meets::Accessor, ecs::Command&) override
+    {
+        ++_inside;
+        for (int i = 0; i < 100 && !_met; ++i) {
+            if (_inside == 2)
+                _met = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        --_inside;
+    }
+
+private:
+    std::atomic<int>& _inside;
+    std::atomic<bool>& _met;
+};
+
+// What is only read is given const, what is written isn't.
+class ReadsOne : public ecs::BaseSystem<ecs::Components<ecs::RdComp<Position>, ecs::RWComp<Health>>> {
+public:
+    explicit ReadsOne(bool& good) : _good(good) {}
+    void execute(float, Accessor sys, ecs::Command&) override
+    {
+        _good = false;
+        for (auto [entity, position, health] : sys.query<Position, Health>()) {
+            static_assert(std::is_same_v<decltype(position), Position const&> && std::is_same_v<decltype(health), Health&>);
+            static_assert(std::is_same_v<decltype(sys.get<Position>(entity)), std::optional<Position> const&>);
+            static_assert(std::is_same_v<decltype(sys.get<Health>(entity)), std::optional<Health>&>);
+            static_assert(std::is_same_v<decltype(sys.components<Position>()), sparse_array<Position> const&>);
+            // The last entity never had one: nothing, and no room made for it.
+            auto const& positions = sys.components<Position>();
+            std::size_t const before = positions.size();
+            ecs::entity const last = sys.entity_from_index(sys.entity_count() - 1);
+            _good = sys.get<Position>(entity).has_value() && !sys.get<Position>(last) && !positions[last] && positions.size() == before;
+        }
+    }
+
+private:
+    bool& _good;
+};
+
+void test_reads_are_const()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    reg.register_component<Health>();
+    auto const entity = reg.create_entity();
+    reg.emplace_component<Position>(entity);
+    reg.emplace_component<Health>(entity);
+    for (int i = 0; i < 50; ++i)
+        reg.create_entity();
+    bool good = false;
+    reg.systems().add_system(std::make_unique<ReadsOne>(good));
+    reg.systems().build_dependencies(false);
+    reg.run_tick(0.1f);
+    CHECK(good, "reading one that isn't there isn't nothing, or makes room");
+}
+
+template<typename A, typename B>
+bool run_together()
+{
+    ecs::registry reg;
+    reg.register_component<Position>();
+    std::atomic<int> inside = 0;
+    std::atomic<bool> met = false;
+    reg.systems().add_system(std::make_unique<Meets<A>>(inside, met));
+    reg.systems().add_system(std::make_unique<Meets<B>>(inside, met));
+    reg.systems().build_dependencies(false);
+    reg.run_tick(0.1f);
+    return met;
+}
+
+void test_readers_together()
+{
+    using Reads = ecs::Components<ecs::RdComp<Position>, ecs::RWComp<>>;
+    using Writes = ecs::Components<ecs::RdComp<>, ecs::RWComp<Position>>;
+    CHECK((run_together<Reads, Reads>()), "two that only read wait for each other");
+    CHECK((!run_together<Reads, Writes>()), "one writes while another reads");
+    CHECK((!run_together<Writes, Reads>()), "one reads while another writes");
+    CHECK((!run_together<Writes, Writes>()), "two write at once");
+
+    // Gone with its component, though it only reads it.
+    ecs::registry reg;
+    reg.register_component<Position>();
+    std::atomic<int> inside = 0;
+    std::atomic<bool> met = false;
+    reg.systems().add_system(std::make_unique<Meets<Reads>>(inside, met));
+    CHECK(reg.systems().remove_systems_using(typeid(Position)).size() == 1, "a reader stays without its component");
+}
 
 void test_unload_owner()
 {
@@ -623,7 +719,7 @@ void test_unload_owner()
 }
 
 // Runs once, then asks for its own type to be unloaded.
-class UnloadsItself : public ecs::BaseSystem<ecs::Components<Position>> {
+class UnloadsItself : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<Position>>> {
 public:
     explicit UnloadsItself(int& runs) : _runs(runs) {}
     void execute(float, Accessor, ecs::Command& command) override
@@ -725,7 +821,7 @@ void test_declared()
     info.fields[6].set(info.find(reg, e), std::int64_t{ 8 });
     CHECK(reg.get_components<declared::Gun>()[e]->ammo == 16, "property not set");
     // (4 + 1) * 10: once each, in order.
-    reg.run_systems(0.1f);
+    reg.run_tick(0.1f);
     CHECK(reg.get_components<declared::Gun>()[e]->ammo == 50, "systems gave %d", reg.get_components<declared::Gun>()[e]->ammo);
     CHECK(!reg.systems().find_system<declared::Never>(), "added against its condition");
 
@@ -947,6 +1043,8 @@ int main()
         { "render interpolation", test_render_interpolation },
         { "drawn placements", test_drawn_placements },
         { "concurrent reserve", test_concurrent_reserve },
+        { "readers together", test_readers_together },
+        { "reads are const", test_reads_are_const },
         { "resources", test_resources },
         { "events", test_events },
         { "event scopes", test_event_scopes },

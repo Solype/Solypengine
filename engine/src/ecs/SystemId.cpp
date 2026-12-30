@@ -13,10 +13,7 @@ bool SysId::operator==(SystemId const& other) const
 
 void SysId::depends_on(SystemId const& other)
 {
-    this->_manager->add_dependency(
-        NodeRef{ .node = this->_ptr },
-        NodeRef{ .node = other._ptr }
-    );
+    this->_manager->add_dependency(this->_ptr, other._ptr);
 }
 
 void SysId::disable()

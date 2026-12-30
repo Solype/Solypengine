@@ -28,7 +28,7 @@ namespace editor {
 // Update category: alone on the main thread, after the ticks and before
 // the frame is drawn. That's what lets it go through the registry itself,
 // and touch component types it doesn't know, instead of declaring them.
-class EditorSystem : public ecs::BaseSystem<ecs::Components<>> {
+class EditorSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>> {
 public:
     explicit EditorSystem(ecs::registry& reg, bool standalone = false);
     // Gives the game its input, cursor and time back.

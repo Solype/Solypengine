@@ -1,6 +1,7 @@
 #pragma once
 
 #include <type_traits>
+#include <utility>
 #include "ecs/SystemContext.hpp"
 #include "ecs/TypeList.hpp"
 #include "ecs/Resource.hpp"
@@ -18,10 +19,17 @@ inline constexpr bool is_one_of_v = std::disjunction_v<std::is_same<T, Pack>...>
 template <typename ComponentList, typename ResourceList = ecs::Resources<>, typename EventList = ecs::Events<>>
 class SystemAccessor;
 
-template <typename... Components, typename... Resources, typename... Events>
-class SystemAccessor<ecs::Components<Components...>, ecs::Resources<Resources...>, ecs::Events<Events...>> {
+template <typename... Read, typename... Write, typename... Resources, typename... Events>
+class SystemAccessor<ecs::Components<ecs::RdComp<Read...>, ecs::RWComp<Write...>>, ecs::Resources<Resources...>, ecs::Events<Events...>> {
+    // As the system may have it: const, unless it's in its RWComp.
+    template <typename T>
+    using Granted = std::conditional_t<detail::is_one_of_v<T, Write...>, T, T const>;
+
 public:
     explicit SystemAccessor(SystemContext& con);
+
+    // What is only in RdComp is given const by all three: query, get and
+    // components.
 
     template <typename... SpeComp>
     auto query();
@@ -31,7 +39,7 @@ public:
 
     // See SystemContext::components: for per-entity lookups in a loop.
     template <typename T>
-    sparse_array<T> &components();
+    auto &components();
 
     bool is_entity_valid(ecs::entity e);
     // A bare index (a physics body id, a component array index) at its

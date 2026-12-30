@@ -93,20 +93,23 @@ private:
     friend class SystemId;
     friend class SystemRunner;
 
-    struct NodeRef {
-        ISystem* node;
-        bool operator==(NodeRef const& other) const;
-    };
+    // What a system declares in its Components<>.
+    struct ComponentAccess {
+        std::unordered_set<std::type_index> reads;
+        std::unordered_set<std::type_index> writes;
 
-    friend struct ::std::hash<ecs::SystemManager::NodeRef>;
+        bool uses(std::type_index component) const;
+        // One of them writes what the other has: not at the same time.
+        bool conflicts_with(ComponentAccess const& other) const;
+    };
 
     struct SystemInfo {
         bool is_enabled = true;
         SystemCategory category = SystemCategory::Game;
-        std::vector<NodeRef> depends_on; // previous (system or group)
-        std::vector<NodeRef> auto_depends_on;
-        std::vector<NodeRef> relying;    // next (system ou group)
-        std::unordered_set<std::type_index> components_needed;
+        std::vector<ISystem*> depends_on; // previous
+        std::vector<ISystem*> auto_depends_on;
+        std::vector<ISystem*> relying;    // next
+        ComponentAccess components;
         std::string owner;
     };
 
@@ -114,41 +117,39 @@ private:
     std::vector<ISystem const*> remove_systems_if(std::function<bool(ISystem*, SystemInfo const&)> const& matches);
 
     // --- internal operations used by SystemId ---
-    void add_dependency(NodeRef self, NodeRef other);
+    void add_dependency(ISystem* self, ISystem* other);
     void set_enabled(ISystem* sys, bool enabled);
     bool is_system_enabled(ISystem* sys) const;
 
-    void add_to_independant_pool(NodeRef);
-    void remove_from_independant_pool(NodeRef);
+    void add_to_independant_pool(ISystem* sys);
+    void remove_from_independant_pool(ISystem* sys);
 
     // --- Dependency component
-    std::unordered_set<std::type_index> get_node_components(NodeRef const& node) const;
-
     std::optional<std::size_t> try_place_in_layer(
-        NodeRef const& node,
-        std::unordered_set<std::type_index> const& comps,
+        ISystem* sys,
+        ComponentAccess const& comps,
         std::size_t min_layer,
-        std::vector<std::vector<NodeRef>>& layers,
-        std::vector<std::vector<std::unordered_set<std::type_index>>>& element_comps) const;
+        std::vector<std::vector<ISystem*>>& layers,
+        std::vector<std::vector<ComponentAccess>>& element_comps) const;
 
     bool layer_has_conflict(
-        std::unordered_set<std::type_index> const& comps,
-        std::vector<std::unordered_set<std::type_index>> const& existing_at_layer) const;
+        ComponentAccess const& comps,
+        std::vector<ComponentAccess> const& existing_at_layer) const;
 
     std::size_t assign_layer(
             ISystem* sys,
             std::unordered_map<ISystem*, std::size_t>& assigned,
             std::unordered_set<ISystem*>& visiting,
-            std::vector<std::vector<NodeRef>>& layers,
-            std::vector<std::vector<std::unordered_set<std::type_index>>>& element_comps) const;
+            std::vector<std::vector<ISystem*>>& layers,
+            std::vector<std::vector<ComponentAccess>>& element_comps) const;
 
-    void print_layers(std::vector<std::vector<NodeRef>> const& layers) const;
-    void apply_layers_as_dependencies(std::vector<std::vector<NodeRef>> const& layers);
-    void add_auto_dependency(NodeRef self, NodeRef other);
+    void print_layers(std::vector<std::vector<ISystem*>> const& layers) const;
+    void apply_layers_as_dependencies(std::vector<std::vector<ISystem*>> const& layers);
+    void add_auto_dependency(ISystem* self, ISystem* other);
 
     bool consume_dirty();
 
-    std::vector<NodeRef> _independant_elems;
+    std::vector<ISystem*> _independant_elems;
     std::vector<system> _all_systems;
     std::unordered_map<ISystem*, SystemInfo> _system_info;
     std::string _owner;
@@ -158,12 +159,3 @@ private:
 } // namespace ecs
 
 #include "templates/SystemManager.tpp"
-
-namespace std {
-    template <>
-    struct hash<ecs::SystemManager::NodeRef> {
-        std::size_t operator()(ecs::SystemManager::NodeRef const& ref) const noexcept {
-            return std::hash<decltype(ref.node)>{}(ref.node);
-        }
-    };
-}

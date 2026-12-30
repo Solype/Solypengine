@@ -22,8 +22,8 @@
 // live_player_positions). Frozen entirely while the world isn't running
 // (see world_running).
 SYSTEM(EnemyAISystem,
-    ecs::Components<ecs::Transform, bullethell::Enemy, bullethell::Dying, physics::RigidBody3D, components3d::SkeletalAnimation,
-        bullethell::PlayerAvatar, bullethell::Health>,
+    ecs::Components<ecs::RdComp<bullethell::Dying, bullethell::PlayerAvatar, bullethell::Health>,
+        ecs::RWComp<ecs::Transform, bullethell::Enemy, physics::RigidBody3D, components3d::SkeletalAnimation>>,
     ecs::Resources<bullethell::GameFlow>)
 {
     static void setup(ecs::SystemSetup& setup);

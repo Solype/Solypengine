@@ -24,6 +24,8 @@ public:
     sparse_array& operator=(sparse_array const&) = default;
     sparse_array& operator=(sparse_array&&) noexcept = default;
     reference_type operator[](size_t idx);
+    // Nothing past the end: unlike the other one, it never makes room, so that
+    // several systems may read at once.
     const_reference_type operator[](size_t idx) const;
 
 

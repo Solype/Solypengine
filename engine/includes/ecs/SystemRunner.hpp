@@ -37,16 +37,16 @@ public:
         std::string const* owner = nullptr);
 
 private:
-    bool is_node_active(SystemManager::NodeRef const& ref) const;
-    bool is_game_node(SystemManager::NodeRef const& ref) const;
-    std::size_t count_active_deps(SystemManager::NodeRef const& node) const;
+    bool is_node_active(ISystem* sys) const;
+    bool is_game_node(ISystem* sys) const;
+    std::size_t count_active_deps(ISystem* sys) const;
 
     void init_counters();
 
-    void execute_node(SystemManager::NodeRef const& node, SysParameter& params);
+    void execute_node(ISystem* sys, SysParameter& params);
     void finish_system(ISystem* sys, SysParameter& params);
-    void notify_relying(std::vector<SystemManager::NodeRef> const& relying, SysParameter& params);
-    void decrease_dep(SystemManager::NodeRef const& node, SysParameter& params);
+    void notify_relying(std::vector<ISystem*> const& relying, SysParameter& params);
+    void decrease_dep(ISystem* sys, SysParameter& params);
 
     void signal_node_done();
 
@@ -57,8 +57,8 @@ private:
     SystemProfiler& _profiler;
     threadpool::ThreadPool _threadpool;
 
-    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter_ref; // référence, recalculée seulement si dirty
-    std::unordered_map<SystemManager::NodeRef, std::size_t> _dep_counter;     // compteurs vivants de la frame courante
+    std::unordered_map<ISystem*, std::size_t> _dep_counter_ref; // référence, recalculée seulement si dirty
+    std::unordered_map<ISystem*, std::size_t> _dep_counter;     // compteurs vivants de la frame courante
     std::mutex _dep_counter_mutex;
 
     std::atomic<std::size_t> _pending_count{0};

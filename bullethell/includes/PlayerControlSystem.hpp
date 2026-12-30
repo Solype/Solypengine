@@ -18,7 +18,7 @@
 // PlayerBullet entities straight ahead at a fixed rate. Does nothing
 // outside GameFlow's Playing phase.
 SYSTEM(PlayerControlSystem,
-    ecs::Components<ecs::Transform, physics::RigidBody3D, input::PlayerInput>,
+    ecs::Components<ecs::RdComp<input::PlayerInput>, ecs::RWComp<ecs::Transform, physics::RigidBody3D>>,
     ecs::Resources<bullethell::World, bullethell::GameFlow>)
 {
     static void setup(ecs::SystemSetup& setup);

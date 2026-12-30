@@ -27,7 +27,7 @@ namespace net {
 //     events, next to the tick's net::PeerEvent events.
 // Logs connections and disconnections on stdout.
 class NetworkReceiveSystem : public ecs::BaseSystem<
-    ecs::Components<input::PlayerInput, Owner, LocalAvatar, InputBuffer>,
+    ecs::Components<ecs::RdComp<Owner, LocalAvatar>, ecs::RWComp<input::PlayerInput, InputBuffer>>,
     ecs::Resources<Network, Replication, ecs::EngineState>,
     ecs::Events<PeerEvent, Message>
 > {
@@ -50,7 +50,7 @@ private:
 // it). Works on the registry directly, for the component types the game
 // registered at run time: safe because Update systems run one at a time,
 // on the main thread.
-class ReplicationSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<Network, Replication, ecs::EngineState>> {
+class ReplicationSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<Network, Replication, ecs::EngineState>> {
 public:
     explicit ReplicationSystem(ecs::registry& reg) : _reg(reg) {}
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
@@ -64,7 +64,7 @@ private:
 
 // Update, once per frame after the ticks: sends what was queued this
 // frame, plus heartbeats and reliable resends.
-class NetworkSendSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<Network>> {
+class NetworkSendSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<Network>> {
 public:
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Update; }
     void execute(float dt, Accessor sys, ecs::Command& command) override;
@@ -72,7 +72,7 @@ public:
 
 // Shutdown: tells the other end we're leaving, so it doesn't wait for a
 // timeout.
-class NetworkShutdownSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<Network>> {
+class NetworkShutdownSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<Network>> {
 public:
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Shutdown; }
     void execute(float dt, Accessor sys, ecs::Command& command) override;

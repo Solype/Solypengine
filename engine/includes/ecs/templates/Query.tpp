@@ -7,7 +7,7 @@ namespace ecs
 
 template<class... Components>
 Query<Components...>::Query(
-    std::vector<std::uint32_t> const& generations, sparse_array<Components>&... containers)
+    std::vector<std::uint32_t> const& generations, detail::array_of<Components>&... containers)
     :
     _containers(containers...),
     _generations(generations)
@@ -33,7 +33,7 @@ Query<Components...>::end()
 // ============================================================================
 
 template<class... Components>
-Query<Components...>::iterator::iterator(std::tuple<sparse_array<Components>&...> containers,
+Query<Components...>::iterator::iterator(std::tuple<detail::array_of<Components>&...> containers,
     std::vector<std::uint32_t> const& generations, std::size_t index) :
     _containers(containers),
     _generations(&generations),

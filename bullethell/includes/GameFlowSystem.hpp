@@ -39,7 +39,7 @@
 // loses its server, or never reaches it, goes back offline the same way,
 // with the reason on the main menu (Network::status).
 SYSTEM(GameFlowSystem,
-    ecs::Components<input::InputBindings>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<input::InputBindings>>,
     ecs::Resources<
         bullethell::World,
         bullethell::GameFlow,

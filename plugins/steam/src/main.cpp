@@ -16,7 +16,7 @@ namespace {
 // Steam puts it when the game wasn't running.
 constexpr std::string_view kConnect = "--connect=";
 
-class SteamSystem : public ecs::BaseSystem<ecs::Components<>, ecs::Resources<net::Network>> {
+class SteamSystem : public ecs::BaseSystem<ecs::Components<ecs::RdComp<>, ecs::RWComp<>>, ecs::Resources<net::Network>> {
 public:
     explicit SteamSystem(std::shared_ptr<steam::Api> api) : _api(std::move(api)) {}
     ecs::SystemCategory get_category() const override { return ecs::SystemCategory::Input; }

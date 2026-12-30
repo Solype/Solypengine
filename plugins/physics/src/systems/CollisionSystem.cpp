@@ -20,7 +20,7 @@ struct Entry {
     glm::vec2 axis_y;               // world space (unit vectors)
     std::uint32_t channels;
     physics::Velocity* velocity;
-    physics::RigidBody* rigid_body;
+    physics::RigidBody const* rigid_body;
     ecs::Transform* transform;
 };
 

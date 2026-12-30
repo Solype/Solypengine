@@ -10,7 +10,7 @@
 template<typename... Components>
 ecs::Query<Components...> ecs::SystemContext::query()
 {
-    return Query<Components...>(_registry.generations(), _registry.template get_components<Components>()...);
+    return Query<Components...>(_registry.generations(), _registry.template get_components<std::remove_const_t<Components>>()...);
 }
 
 template<typename T>
@@ -45,4 +45,13 @@ template<typename T>
 sparse_array<T>& ecs::SystemContext::components()
 {
     return this->_registry.get_components<T>();
+}
+
+template<typename T>
+std::optional<T> const& ecs::SystemContext::read(ecs::entity e)
+{
+    if (!_registry.is_entity_valid(e)) {
+        throw std::runtime_error("You are trying to get component of a non valid enity " + std::to_string(static_cast<size_t>(e)));
+    }
+    return std::as_const(this->_registry.get_components<T>())[e];
 }

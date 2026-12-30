@@ -11,42 +11,37 @@
 using SysId = ecs::SystemManager::SystemId;
 using Manager = ecs::SystemManager;
 
-bool Manager::NodeRef::operator==(NodeRef const& other) const
+bool Manager::ComponentAccess::uses(std::type_index component) const
 {
-    return node == other.node;
+    return reads.contains(component) || writes.contains(component);
 }
 
-std::unordered_set<std::type_index> Manager::get_node_components(NodeRef const& node) const
+bool Manager::ComponentAccess::conflicts_with(ComponentAccess const& other) const
 {
-    std::unordered_set<std::type_index> comps;
-    SystemInfo const& infos = _system_info.at(node.node);
-    comps = infos.components_needed;
-    return comps;
+    return std::ranges::any_of(writes, [&](std::type_index component) { return other.uses(component); })
+        || std::ranges::any_of(other.writes, [&](std::type_index component) { return uses(component); });
 }
 
 bool Manager::layer_has_conflict(
-    std::unordered_set<std::type_index> const& comps,
-    std::vector<std::unordered_set<std::type_index>> const& existing_at_layer) const
+    ComponentAccess const& comps,
+    std::vector<ComponentAccess> const& existing_at_layer) const
 {
-    for (auto const& existing_comps : existing_at_layer)
-        for (auto const& comp : comps)
-            if (existing_comps.contains(comp))
-                return true;
-    return false;
+    return std::ranges::any_of(existing_at_layer,
+        [&](ComponentAccess const& existing) { return comps.conflicts_with(existing); });
 }
 
 std::optional<std::size_t> Manager::try_place_in_layer(
-    NodeRef const& node,
-    std::unordered_set<std::type_index> const& comps,
+    ISystem* sys,
+    ComponentAccess const& comps,
     std::size_t min_layer,
-    std::vector<std::vector<NodeRef>>& layers,
-    std::vector<std::vector<std::unordered_set<std::type_index>>>& element_comps) const
+    std::vector<std::vector<ISystem*>>& layers,
+    std::vector<std::vector<ComponentAccess>>& element_comps) const
 {
     for (std::size_t i = min_layer; i < layers.size(); ++i)
     {
         if (!layer_has_conflict(comps, element_comps[i]))
         {
-            layers[i].push_back(node);
+            layers[i].push_back(sys);
             element_comps[i].push_back(comps);
             return i;
         }
@@ -58,8 +53,8 @@ std::size_t Manager::assign_layer(
     ISystem* sys,
     std::unordered_map<ISystem*, std::size_t>& assigned,
     std::unordered_set<ISystem*>& visiting,
-    std::vector<std::vector<NodeRef>>& layers,
-    std::vector<std::vector<std::unordered_set<std::type_index>>>& element_comps) const
+    std::vector<std::vector<ISystem*>>& layers,
+    std::vector<std::vector<ComponentAccess>>& element_comps) const
 {
     if (auto it = assigned.find(sys); it != assigned.end())
         return it->second;
@@ -71,19 +66,18 @@ std::size_t Manager::assign_layer(
 
     std::size_t min_layer = 0;
     for (auto const& dep : info.depends_on)
-        min_layer = std::max(min_layer, assign_layer(dep.node, assigned, visiting, layers, element_comps) + 1);
+        min_layer = std::max(min_layer, assign_layer(dep, assigned, visiting, layers, element_comps) + 1);
 
-    NodeRef node{ sys };
-    auto comps = get_node_components(node);
+    auto comps = info.components;
 
     std::size_t chosen;
-    if (auto placed = try_place_in_layer(node, comps, min_layer, layers, element_comps))
+    if (auto placed = try_place_in_layer(sys, comps, min_layer, layers, element_comps))
     {
         chosen = *placed;
     }
     else
     {
-        layers.push_back({ node });
+        layers.push_back({ sys });
         element_comps.push_back({ std::move(comps) });
         chosen = layers.size() - 1;
     }
@@ -106,13 +100,13 @@ void Manager::build_dependencies(bool verbose)
     for (auto& sys : _all_systems) {
         SystemInfo const& info = _system_info.at(sys.get());
         for (auto const& dep : info.depends_on)
-            _system_info.at(dep.node).relying.push_back(NodeRef{ sys.get() });
+            _system_info.at(dep).relying.push_back(sys.get());
         if (info.depends_on.empty())
-            _independant_elems.push_back(NodeRef{ sys.get() });
+            _independant_elems.push_back(sys.get());
     }
 
-    std::vector<std::vector<NodeRef>> layers;
-    std::vector<std::vector<std::unordered_set<std::type_index>>> element_comps;
+    std::vector<std::vector<ISystem*>> layers;
+    std::vector<std::vector<ComponentAccess>> element_comps;
     std::unordered_map<ISystem*, std::size_t> assigned;
     std::unordered_set<ISystem*> visiting;
 
@@ -147,7 +141,7 @@ std::vector<ecs::ISystem const*> Manager::remove_systems_of(std::string const& o
 std::vector<ecs::ISystem const*> Manager::remove_systems_using(std::type_index component)
 {
     return remove_systems_if([&](ISystem* sys, SystemInfo const& info) {
-        if (!info.components_needed.contains(component))
+        if (!info.components.uses(component))
             return false;
         std::cerr << "[SystemManager] removing " << typeid(*sys).name() << ": it uses "
                   << component.name() << ", which is being unloaded" << std::endl;
@@ -171,8 +165,8 @@ std::vector<ecs::ISystem const*> Manager::remove_systems_if(
     if (removed.empty())
         return removed;
 
-    auto is_removed = [&](NodeRef const& ref) {
-        return std::find(removed.begin(), removed.end(), ref.node) != removed.end();
+    auto is_removed = [&](ISystem const* sys) {
+        return std::find(removed.begin(), removed.end(), sys) != removed.end();
     };
     for (auto const* sys : removed)
         _system_info.erase(const_cast<ISystem*>(sys));
@@ -191,7 +185,7 @@ std::vector<ecs::ISystem const*> Manager::remove_systems_if(
 }
 
 
-void Manager::apply_layers_as_dependencies(std::vector<std::vector<NodeRef>> const& layers)
+void Manager::apply_layers_as_dependencies(std::vector<std::vector<ISystem*>> const& layers)
 {
     _dirty = true;
 
@@ -205,7 +199,7 @@ void Manager::apply_layers_as_dependencies(std::vector<std::vector<NodeRef>> con
                 add_auto_dependency(current, previous);
 }
 
-void Manager::print_layers(std::vector<std::vector<NodeRef>> const& layers) const
+void Manager::print_layers(std::vector<std::vector<ISystem*>> const& layers) const
 {
     std::cout << "\n=== Dependency Layers ===\n";
 
@@ -213,14 +207,16 @@ void Manager::print_layers(std::vector<std::vector<NodeRef>> const& layers) cons
         std::cout << "Layer " << i << ":\n";
 
         for (auto const& node : layers[i]) {
-            std::cout << "  - System: " << typeid(*node.node).name() << '\n';
-            auto const& info = _system_info.at(node.node);
-            if (info.components_needed.empty()) {
+            std::cout << "  - System: " << typeid(*node).name() << '\n';
+            auto const& info = _system_info.at(node);
+            if (info.components.reads.empty() && info.components.writes.empty()) {
                 std::cout << "      (no component)\n";
                 continue;
             }
-            for (auto const& comp : info.components_needed)
-                std::cout << "      component: " << comp.name() << '\n';
+            for (auto const& comp : info.components.reads)
+                std::cout << "      reads: " << comp.name() << '\n';
+            for (auto const& comp : info.components.writes)
+                std::cout << "      writes: " << comp.name() << '\n';
         }
     }
 }
@@ -231,10 +227,10 @@ SysId Manager::add_system(std::unique_ptr<ISystem> sys)
     this->_all_systems.push_back(std::move(sys));
     this->_system_info[raw] = SystemInfo{
         .category = raw->get_category(),
-        .components_needed = raw->get_dependencies(),
+        .components = { .reads = raw->get_read_dependencies(), .writes = raw->get_write_dependencies() },
         .owner = _owner
     };
-    this->add_to_independant_pool(Manager::NodeRef {.node = raw});
+    this->add_to_independant_pool(raw);
     this->_dirty = true;
     return SysId(this, raw);
 }
@@ -269,43 +265,43 @@ SysId Manager::replace_system(SystemId const& old, system sys)
 /// PRIVATE METHODS
 /////////////////////////////////////////
 
-void Manager::add_to_independant_pool(Manager::NodeRef ref)
+void Manager::add_to_independant_pool(ISystem* sys)
 {
-    auto it = std::find(this->_independant_elems.begin(), this->_independant_elems.end(), ref);
+    auto it = std::find(this->_independant_elems.begin(), this->_independant_elems.end(), sys);
     if (it != this->_independant_elems.end()) {
         return;
     }
-    this->_independant_elems.push_back(ref);
+    this->_independant_elems.push_back(sys);
 }
 
-void Manager::remove_from_independant_pool(Manager::NodeRef ref)
+void Manager::remove_from_independant_pool(ISystem* sys)
 {
-    auto it = std::find(this->_independant_elems.begin(), this->_independant_elems.end(), ref);
+    auto it = std::find(this->_independant_elems.begin(), this->_independant_elems.end(), sys);
     if (it == this->_independant_elems.end()) {
         return;
     }
     this->_independant_elems.erase(it);
 }
 
-void Manager::add_auto_dependency(NodeRef self, NodeRef other)
+void Manager::add_auto_dependency(ISystem* self, ISystem* other)
 {
-    _system_info.at(self.node).auto_depends_on.push_back(other);
+    _system_info.at(self).auto_depends_on.push_back(other);
     remove_from_independant_pool(self);
-    _system_info.at(other.node).relying.push_back(self);
+    _system_info.at(other).relying.push_back(self);
 }
 
-void Manager::add_dependency(NodeRef self, NodeRef other)
+void Manager::add_dependency(ISystem* self, ISystem* other)
 {
-    SystemInfo const& self_info = _system_info.at(self.node);
-    SystemInfo const& other_info = _system_info.at(other.node);
+    SystemInfo const& self_info = _system_info.at(self);
+    SystemInfo const& other_info = _system_info.at(other);
 
     if (self_info.category != other_info.category) {
         std::cerr
             << "==================================================================\n"
             << "[SystemManager] WARNING: depends_on() ignored\n"
-            << "  " << typeid(*self.node).name() << " (" << to_string(self_info.category) << ")"
+            << "  " << typeid(*self).name() << " (" << to_string(self_info.category) << ")"
             << " cannot depend on "
-            << typeid(*other.node).name() << " (" << to_string(other_info.category) << ")\n"
+            << typeid(*other).name() << " (" << to_string(other_info.category) << ")\n"
             << "  The scheduler only tracks dependencies between systems of the\n"
             << "  same category — a cross-category dependency here would either\n"
             << "  deadlock the frame or crash the thread pool.\n"
@@ -318,9 +314,9 @@ void Manager::add_dependency(NodeRef self, NodeRef other)
     if (std::find(self_info.depends_on.begin(), self_info.depends_on.end(), other) != self_info.depends_on.end())
         return;
 
-    _system_info.at(self.node).depends_on.push_back(other);
+    _system_info.at(self).depends_on.push_back(other);
     remove_from_independant_pool(self);
-    _system_info.at(other.node).relying.push_back(self);
+    _system_info.at(other).relying.push_back(self);
     _dirty = true;
 }
 

@@ -14,7 +14,7 @@ namespace bullethell {
 // bullets, props: they're made the same way solo), and keeps the
 // ArenaState entity up to date with the scores and the night.
 SYSTEM(ReplicateWorldSystem,
-    ecs::Components<Enemy, PlayerBullet, EnemyBullet, Prop, net::Replicated, ArenaState>,
+    ecs::Components<ecs::RdComp<Enemy, PlayerBullet, EnemyBullet, Prop, net::Replicated>, ecs::RWComp<ArenaState>>,
     ecs::Resources<Stats, ArenaControls>)
 {
     static void setup(ecs::SystemSetup& setup);

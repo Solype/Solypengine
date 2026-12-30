@@ -9,7 +9,7 @@
 // way MovementSystem is the one place that turns Velocity into a
 // position change.
 class SpriteAnimationSystem : public ecs::BaseSystem<
-    ecs::Components<components2d::SpriteAnimation, components2d::SpriteFrame>
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<components2d::SpriteAnimation, components2d::SpriteFrame>>
 > {
 public:
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;

@@ -16,7 +16,7 @@ class RaylibRenderer;
 // next Graphics phase (the same frame, if registered from a Game system,
 // since Game runs before Graphics). No-op when nothing is pending.
 class RaylibLoadAssetsSystem : public ecs::BaseSystem<
-    ecs::Components<>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<>>,
     ecs::Resources<assets::AssetStore, TextMetrics>
 > {
 public:

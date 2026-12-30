@@ -14,7 +14,7 @@
 namespace renderer {
 
 class RaylibInputSystem : public ecs::BaseSystem<
-    ecs::Components<>,
+    ecs::Components<ecs::RdComp<>, ecs::RWComp<>>,
     ecs::Resources<
         input::ButtonInput<input::KeyCode>,
         input::ButtonInput<input::MouseButton>,

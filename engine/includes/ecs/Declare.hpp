@@ -19,7 +19,7 @@
 //       bool empty() const { return ammo == 0; }
 //   };
 //
-//   SYSTEM(GunSystem, ecs::Components<Gun>, ecs::Resources<Stats>) {
+//   SYSTEM(GunSystem, ecs::Components<ecs::RdComp<Gun>, ecs::RWComp<>>, ecs::Resources<Stats>) {
 //       static void setup(ecs::SystemSetup& setup) { setup.after<PhysicsSystem3D>(); }
 //       void execute(float dt, Accessor sys, ecs::Command& command) override;
 //   };

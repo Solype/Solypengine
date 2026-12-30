@@ -28,7 +28,7 @@
 // The entities are created once (create_diegetic), with a scene that has them; every
 // frame this pans the camera and rewrites the overlay.
 SYSTEM(DiegeticSystem,
-    ecs::Components<ecs::Transform, components2d::Text, components2d::Circle, bullethell::Enemy, bullethell::Dying>,
+    ecs::Components<ecs::RdComp<bullethell::Enemy, bullethell::Dying>, ecs::RWComp<ecs::Transform, components2d::Text, components2d::Circle>>,
     ecs::Resources<bullethell::World, bullethell::Stats, bullethell::GameFlow, bullethell::ArenaControls>)
 {
     void execute(float dt, Accessor sys_con, ecs::Command &command) override;
