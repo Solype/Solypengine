@@ -28,12 +28,18 @@ void PoseSystem::execute(float dt, Accessor sys_con, ecs::Command&)
                     warn_missing(*pose.model, turn.bone);
     }
 
+    ++_tick;
     auto const& animations = sys_con.components<components3d::SkeletalAnimation>();
     auto const& layers = sys_con.components<components3d::AnimationLayers>();
     auto const& rotations = sys_con.components<components3d::BoneRotations>();
     sys_con.foreach<components3d::Pose, components3d::MeshRenderer>([&](ecs::entity entity, components3d::Pose& pose, components3d::MeshRenderer const& mesh) {
         auto const optional = [](auto const& component) { return component ? &*component : nullptr; };
-        if (pose.model)
+        if (!pose.model)
+            return;
+        // Not all of them at the same tick.
+        if (auto const& how = layers[entity]; how && how->every > 1 && !pose.bones.empty() && (_tick + static_cast<std::size_t>(entity)) % static_cast<std::size_t>(how->every) != 0)
+            anim::hold(pose, dt);
+        else
             anim::evaluate(pose, mesh, optional(animations[entity]), optional(layers[entity]), optional(rotations[entity]), dt);
     });
 

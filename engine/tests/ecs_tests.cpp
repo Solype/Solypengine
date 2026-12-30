@@ -340,9 +340,10 @@ void test_drawn_placements()
         reg.run_tick(0.016f);
     };
     auto at = [&](ecs::entity e, Vec3 expected) { return glm::length(globals[e]->get_position() - expected) < 1e-3f; };
+    ecs::DrawnPlacements drawn;
     auto draw = [&](float alpha) {
-        ecs::apply_interpolated_placements(globals, alpha);
-        ecs::apply_drawn_rotations(globals, rotations, [&](ecs::entity const& e) { return reg.is_entity_valid(e); });
+        ecs::apply_interpolated_placements(globals, alpha, &drawn);
+        ecs::apply_drawn_rotations(globals, rotations, [&](ecs::entity const& e) { return reg.is_entity_valid(e); }, &drawn);
     };
     tick();
 
@@ -351,43 +352,43 @@ void test_drawn_placements()
     tick();
     draw(0.5f);
     CHECK(at(player, { 15.0f, 0.0f, 0.0f }) && at(camera, { 15.0f, -4.0f, 2.0f }), "a step not blended");
-    ecs::restore_tick_placements(globals);
+    ecs::restore_tick_placements(globals, &drawn);
     transform().teleport({ 500.0f, 0.0f, 0.0f });
     CHECK(transform().has_teleported(), "teleport not seen");
     tick();
     CHECK(!transform().has_teleported(), "teleport seen twice");
     draw(0.5f);
     CHECK(at(player, { 500.0f, 0.0f, 0.0f }) && at(camera, { 500.0f, -4.0f, 2.0f }), "a teleport drawn on its way");
-    ecs::restore_tick_placements(globals);
+    ecs::restore_tick_placements(globals, &drawn);
     transform().set_local_position({ 510.0f, 0.0f, 0.0f });
     tick();
     draw(0.5f);
     CHECK(at(player, { 505.0f, 0.0f, 0.0f }), "no blend after a teleport");
-    ecs::restore_tick_placements(globals);
+    ecs::restore_tick_placements(globals, &drawn);
 
     // Turned as drawn, around where it is drawn, and back.
     reg.emplace_component<ecs::DrawnRotation>(player).rotation = glm::angleAxis(glm::radians(90.0f), Vec3{ 0.0f, 0.0f, 1.0f });
     draw(0.5f);
     CHECK(at(player, { 505.0f, 0.0f, 0.0f }) && at(camera, { 509.0f, 0.0f, 2.0f }), "the camera didn't turn with the player");
     CHECK(at(other, { 5.0f, 5.0f, 5.0f }), "something else turned");
-    ecs::restore_tick_placements(globals);
+    ecs::restore_tick_placements(globals, &drawn);
     CHECK(at(player, { 510.0f, 0.0f, 0.0f }) && at(camera, { 510.0f, -4.0f, 2.0f }), "the tick's placements are lost");
     // Nothing moves: still turned, still put back.
     tick();
     draw(0.3f);
     CHECK(at(camera, { 514.0f, 0.0f, 2.0f }), "not turned when still");
-    ecs::restore_tick_placements(globals);
+    ecs::restore_tick_placements(globals, &drawn);
     CHECK(at(camera, { 510.0f, -4.0f, 2.0f }), "not put back when still");
     rotations[player]->enabled = false;
     draw(0.3f);
     CHECK(at(camera, { 510.0f, -4.0f, 2.0f }), "turned while off");
-    ecs::restore_tick_placements(globals);
+    ecs::restore_tick_placements(globals, &drawn);
 
     // Parents in a circle: it ends.
     rotations[player]->enabled = true;
     globals[player]->_parent = camera;
     draw(0.5f);
-    ecs::restore_tick_placements(globals);
+    ecs::restore_tick_placements(globals, &drawn);
 }
 
 // Command::create_entity reserves ids from Game systems running in

@@ -15,6 +15,7 @@
 #include "graphics/UiOverlay.hpp"
 #include "graphics/DrawOrder.hpp"
 #include "graphics/WindowInfo.hpp"
+#include <memory>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -84,7 +85,7 @@ private:
         std::vector<glm::mat4> walls; // those one doesn't see through
         std::vector<std::pair<std::uint64_t, std::vector<Matrix>>> looks;
     };
-    std::unordered_map<std::size_t, ChunkBoxes> _chunk_boxes;
+    std::vector<std::unique_ptr<ChunkBoxes>> _chunk_boxes; // by entity
     // Each Relief on the graphics card, by entity, and the ones in view.
     struct ReliefMesh {
         Mesh mesh{};
@@ -148,11 +149,15 @@ private:
         float radius;
         Matrix placement;
         std::uint64_t look; // another number when it changes in any way
-        bool still; // the same as at the frame before
+        bool still; // the same for some frames
     };
     std::vector<Caster> _casters;
-    // The look of each at the frame before, by entity and kind.
-    std::vector<std::array<std::uint64_t, 5>> _last_looks;
+    // The look of each at the frame before and for how many it is the same, by entity and kind.
+    struct LastLook {
+        std::uint64_t look = 0;
+        std::uint32_t same = 0;
+    };
+    std::vector<std::array<LastLook, 5>> _last_looks;
     // Sides of lamps with only what is still: what they are made of, and when each was last of use.
     struct LampStill {
         std::uint64_t made_of = 0, used = 0;

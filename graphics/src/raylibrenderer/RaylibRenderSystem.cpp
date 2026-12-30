@@ -660,13 +660,62 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             std::size_t const id = static_cast<std::size_t>(entity);
             if (id >= _last_looks.size())
                 _last_looks.resize(id + 1);
-            bool const still = std::exchange(_last_looks[id][static_cast<std::size_t>(kind)], look) == look;
+            // For a while: a weapon in the hands of a held pose (AnimationLayers::every) moves again soon.
+            constexpr std::uint32_t kSettled = 8;
+            LastLook& last = _last_looks[id][static_cast<std::size_t>(kind)];
+            last.same = std::exchange(last.look, look) == look ? std::min(last.same + 1, kSettled) : 0;
+            bool const still = last.same >= kSettled;
             _casters.push_back({ kind, entity, center, radius, to_raylib_matrix(placement), look, still });
+        };
+        // The same row as before for a lamp that had one.
+        std::array<bool, std::tuple_size_v<decltype(_lamp_rows)>> used{};
+        std::vector<int> rows(shadow_lamps.size(), -1);
+        for (std::size_t i = 0; i < shadow_lamps.size(); ++i)
+            for (std::size_t row = 0; row < _lamp_rows.size(); ++row)
+                if (_lamp_rows[row].taken && _lamp_rows[row].lamp == shadow_lamps[i].second) {
+                    rows[i] = static_cast<int>(row);
+                    used[row] = true;
+                }
+        int next = 0;
+        for (std::size_t i = 0; i < shadow_lamps.size(); ++i)
+            if (rows[i] < 0) {
+                while (used[static_cast<std::size_t>(next)])
+                    ++next;
+                rows[i] = next;
+                used[static_cast<std::size_t>(next)] = true;
+                _lamp_rows[static_cast<std::size_t>(next)] = { shadow_lamps[i].second, true, {} };
+            }
+
+        // Nothing one lights is in view: as it was, until something is. By what hid what a frame ago.
+        // But if another camera, on a screen in the world, may see what this one doesn't.
+        Frustum const in_sight(view);
+        bool one_view = true;
+        for (auto [entity, cam] : sys_con.query<components3d::Camera>())
+            one_view = one_view && !(cam.active && cam.target.value() != 0);
+        std::vector<char> awake(shadow_lamps.size(), true);
+        std::vector<glm::vec4> around; // the others, and how far they light
+        for (std::size_t i = 0; i < shadow_lamps.size(); ++i) {
+            glm::vec3 const from = place_of(shadow_lamps[i].first);
+            float const range = all_lights[shadow_lamps[i].first].range;
+            awake[i] = !one_view || std::ranges::count(_lamp_rows[static_cast<std::size_t>(rows[i])].made_of, std::uint64_t{ 0 }) > 0
+                || (in_sight.sees_sphere(from, range) && !_in_view.hidden.hides(box_between(glm::mat4(1.0f), from - range, from + range)));
+            if (awake[i])
+                around.emplace_back(from, range);
+        }
+        // Within the cube of one, as its sides see it.
+        auto const near_one = [&](glm::vec3 center, float radius) {
+            return std::ranges::any_of(around, [&](glm::vec4 const& lamp) {
+                glm::vec3 const way = glm::abs(center - glm::vec3(lamp));
+                return std::max({ way.x, way.y, way.z }) <= lamp.w * 1.02f + radius * 2.6f;
+            });
         };
         _casters.clear();
         for (auto [entity, cuboid] : sys_con.query<components3d::Cuboid>()) {
             auto& global = sys_con.get<ecs::GlobalTransform>(entity);
             if (!is_visible(entity) || !global || !casts(to_raylib_color(cuboid.color), cuboid.surface))
+                continue;
+            // Its box is as large at most, wherever it turns.
+            if (!near_one(swap_yz(global->get_position()), glm::length(cuboid.size) * longest(global->matrix)))
                 continue;
             glm::mat4 const box = cuboid_render_matrix(*global, cuboid);
             may_cast(Caster::Kind::Box, entity, glm::vec3(box[3]), 0.5f * (glm::length(glm::vec3(box[0])) + glm::length(glm::vec3(box[1])) + glm::length(glm::vec3(box[2]))), box, 0);
@@ -675,10 +724,12 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             auto& global = sys_con.get<ecs::GlobalTransform>(entity);
             if (chunk.boxes().empty() || !is_visible(entity) || !global)
                 continue;
+            RenderSphere const bounds = chunk_render_bounds(*global, chunk);
+            if (!near_one(bounds.center, bounds.radius))
+                continue;
             // Flames and the like: all of it shines.
             if (std::ranges::none_of(chunk.boxes(), [&](auto const& box) { return casts(to_raylib_color(box.color), box.surface); }))
                 continue;
-            RenderSphere const bounds = chunk_render_bounds(*global, chunk);
             may_cast(Caster::Kind::Chunk, entity, bounds.center, bounds.radius, entity_render_matrix(*global), chunk.revision());
         }
         for (auto [entity, sphere] : sys_con.query<components3d::Sphere3D>()) {
@@ -687,6 +738,8 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 continue;
             float const radius = sphere_render_radius(sphere, *global);
             glm::vec3 const center = sphere_render_center(sphere, *global);
+            if (!near_one(center, radius))
+                continue;
             may_cast(Caster::Kind::Ball, entity, center, radius, glm::scale(glm::translate(glm::mat4(1.0f), center), glm::vec3(radius)), 0);
         }
         for (auto [entity, relief] : sys_con.query<components3d::Relief>()) {
@@ -710,38 +763,23 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             std::uint64_t more = mesh.model.value();
             float reach = 0.5f * glm::length(high - low) * longest(placement);
             auto& animation = sys_con.get<components3d::SkeletalAnimation>(entity);
-            bool const posed = static_cast<bool>(sys_con.get<components3d::Pose>(entity));
-            // Its arms may be out of its box at rest. A Pose: another each frame.
+            auto& pose = sys_con.get<components3d::Pose>(entity);
+            bool const posed = static_cast<bool>(pose);
+            // Its arms may be out of its box at rest.
             if (animation || posed)
                 reach *= 1.5f;
+            glm::vec3 const center(placement * glm::vec4((low + high) * 0.5f, 1.0f));
+            if (!near_one(center, reach))
+                continue;
             if (animation) {
                 std::uint32_t time = 0;
                 std::memcpy(&time, &animation->time, sizeof(time));
                 add(more, (static_cast<std::uint64_t>(static_cast<std::uint32_t>(animation->clip)) << 32) | time);
             }
             if (posed)
-                add(more, _frames_drawn + 1);
-            may_cast(Caster::Kind::Model, entity, glm::vec3(placement * glm::vec4((low + high) * 0.5f, 1.0f)), reach, placement, more);
+                add(more, pose->revision);
+            may_cast(Caster::Kind::Model, entity, center, reach, placement, more);
         }
-
-        // The same row as before for a lamp that had one.
-        std::array<bool, std::tuple_size_v<decltype(_lamp_rows)>> used{};
-        std::vector<int> rows(shadow_lamps.size(), -1);
-        for (std::size_t i = 0; i < shadow_lamps.size(); ++i)
-            for (std::size_t row = 0; row < _lamp_rows.size(); ++row)
-                if (_lamp_rows[row].taken && _lamp_rows[row].lamp == shadow_lamps[i].second) {
-                    rows[i] = static_cast<int>(row);
-                    used[row] = true;
-                }
-        int next = 0;
-        for (std::size_t i = 0; i < shadow_lamps.size(); ++i)
-            if (rows[i] < 0) {
-                while (used[static_cast<std::size_t>(next)])
-                    ++next;
-                rows[i] = next;
-                used[static_cast<std::size_t>(next)] = true;
-                _lamp_rows[static_cast<std::size_t>(next)] = { shadow_lamps[i].second, true, {} };
-            }
 
         bool drawing = false;
         std::vector<Caster const*> resting, moving;
@@ -781,6 +819,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             SceneUniforms::Light& lamp = all_lights[shadow_lamps[i].first];
             LampRow& row = _lamp_rows[static_cast<std::size_t>(rows[i])];
             glm::vec3 const from = place_of(shadow_lamps[i].first);
+            if (!awake[i]) {
+                lamp.shadow_row = rows[i];
+                continue;
+            }
             for (int side = 0; side < 6; ++side) {
                 int const axis = side / 2;
                 float const sign = side % 2 == 0 ? 1.0f : -1.0f;
@@ -975,7 +1017,12 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 } else if (!frustum.sees_sphere(bounds.center, bounds.radius)) {
                     continue;
                 }
-                ChunkBoxes& ready = _chunk_boxes[static_cast<std::size_t>(entity)];
+                std::size_t const id = static_cast<std::size_t>(entity);
+                if (id >= _chunk_boxes.size())
+                    _chunk_boxes.resize(id + 1);
+                if (!_chunk_boxes[id])
+                    _chunk_boxes[id] = std::make_unique<ChunkBoxes>();
+                ChunkBoxes& ready = *_chunk_boxes[id];
                 ready.last_drawn = _frames_drawn;
                 if (ready.revision != chunk.revision() || ready.placement != global->matrix) {
                     ready.revision = chunk.revision();
@@ -1642,7 +1689,14 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 
     // --- What hides what --- (WorldAnchors below, and game systems
     // through the resource: picking)
-    collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
+    if (auto occluders = sys_con.resource<SceneOccluders>(); occluders.is_valid())
+        _occluders.wanted = occluders->wanted;
+    bool hides_what = _occluders.wanted;
+    for (auto [entity, anchor] : sys_con.query<components2d::WorldAnchor>())
+        hides_what = hides_what || anchor.occluded;
+    if (!hides_what)
+        _occluders.clear();
+    else collect_occluders(sys_con, _occluders, [this](AssetId model, glm::vec3& low, glm::vec3& high) {
         return _renderer.model_bounds(model, low, high);
     }, &_occluder_cache);
 
@@ -1762,14 +1816,17 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
 #endif
 
     // Those of the chunks gone, or long out of sight.
-    if (++_frames_drawn % 600 == 0)
+    if (++_frames_drawn % 600 == 0) {
         std::erase_if(_relief_meshes, [this](auto const& one) {
             if (_frames_drawn - one.second.last_drawn <= 600)
                 return false;
             UnloadMesh(one.second.mesh);
             return true;
         });
-        std::erase_if(_chunk_boxes, [this](auto const& ready) { return _frames_drawn - ready.second.last_drawn > 600; });
+        for (std::unique_ptr<ChunkBoxes>& ready : _chunk_boxes)
+            if (ready && _frames_drawn - ready->last_drawn > 600)
+                ready.reset();
+    }
     EndDrawing();
 
     // Handed over, not copied: the resource gets this frame's, and

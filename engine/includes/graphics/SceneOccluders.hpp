@@ -177,6 +177,10 @@ struct SceneOccluders {
     static constexpr float kCellSize = 32.0f;
     static constexpr int kMaxCellSpan = 8;
 
+    // Off, in the resource: this game never asks. A renderer may then leave it empty, unless one of
+    // its WorldAnchors needs it. Large levels: it has all their boxes, at every frame.
+    bool wanted = true;
+
     void clear()
     {
         boxes.clear();

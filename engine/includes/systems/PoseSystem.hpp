@@ -22,6 +22,7 @@ public:
 private:
     void warn_missing(anim::Model const& model, std::string const& bone);
 
+    std::size_t _tick = 0;
     // Said once each.
     std::set<std::pair<anim::Model const *, std::string>> _missing;
 };

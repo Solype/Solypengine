@@ -4,6 +4,7 @@
 #include "components/GlobalTransform.hpp"
 #include "ecs/SparseArray.hpp"
 #include "graphics/components3d.hpp"
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,6 +35,12 @@ struct Pose {
     anim::LocalPose fading;
     float fade_time = 0.0f;
     int clip = -1;
+    // Held between two of the ticks it is worked out at (AnimationLayers::every): for how long.
+    bool held = false;
+    bool drawn_held = false; // `drawn` is there too
+    float held_for = 0.0f;
+    // Another number each time `drawn` changes.
+    std::uint32_t revision = 0;
 };
 
 // Other animations played over the SkeletalAnimation, in this order: the
@@ -52,6 +59,9 @@ struct AnimationLayers {
         bool playing = true;
     };
     std::vector<Layer> layers;
+    // The pose is worked out once in that many ticks, and holds in between, with all that is attached to
+    // it: for a body nobody looks at.
+    int every = 1;
 };
 
 // Bones turned once animated, with what is attached to them: a back bent to
@@ -91,6 +101,9 @@ Mat4 bone_socket(Mat4 const& base, glm::mat4 const& bone);
 // the model isn't read or has no such bone.
 std::optional<Mat4> bone_placement(components3d::Pose const& pose, components3d::MeshRenderer const& mesh,
     ecs::GlobalTransform const& global, std::string_view bone);
+
+// Nothing new at this tick: it stays as it is.
+void hold(components3d::Pose& pose, float dt);
 
 // The pose's tick: the clip, its fade, the layers, the turned bones.
 // Any of the three may be missing.

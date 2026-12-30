@@ -8,6 +8,7 @@
 #include "ecs/Entity.hpp"
 #include "ecs/SparseArray.hpp"
 #include <functional>
+#include <vector>
 
 namespace ecs {
 
@@ -41,13 +42,21 @@ Mat4 interpolate_placement(Mat4 const& from, Mat4 const& to, float t);
 
 // Core, before each tick: every placement as the tick starts.
 void capture_previous_placements(sparse_array<GlobalTransform>& globals);
+// Which ones the functions below have to look at, so that only the first goes
+// through all of them: those drawn elsewhere than where the tick left them, and
+// those attached to another. The same one given to the three; without, they look at all.
+struct DrawnPlacements {
+    std::vector<std::size_t> moved;
+    std::vector<std::size_t> attached;
+};
+
 // Core, around Graphics: what is drawn is `alpha` (EngineState::tick_alpha)
 // of the way from the previous tick's placement to the last tick's, so
 // motion is smooth at any frame rate, one tick behind the simulation;
 // then the tick's placements are put back. Transform::teleport skips the
 // blend.
-void apply_interpolated_placements(sparse_array<GlobalTransform>& globals, float alpha);
-void restore_tick_placements(sparse_array<GlobalTransform>& globals);
+void apply_interpolated_placements(sparse_array<GlobalTransform>& globals, float alpha, DrawnPlacements* drawn = nullptr);
+void restore_tick_placements(sparse_array<GlobalTransform>& globals, DrawnPlacements const* drawn = nullptr);
 
 // The rotation, in the world, its entity is drawn with, whatever the last
 // tick's: a player's view follows the mouse at every frame, not at every
@@ -63,6 +72,6 @@ struct DrawnRotation {
 // Core, right after apply_interpolated_placements. Put back the same way.
 // `is_valid`: registry::is_entity_valid, for the parents.
 void apply_drawn_rotations(sparse_array<GlobalTransform>& globals, sparse_array<DrawnRotation> const& rotations,
-    std::function<bool(ecs::entity const&)> const& is_valid);
+    std::function<bool(ecs::entity const&)> const& is_valid, DrawnPlacements* drawn = nullptr);
 
 }

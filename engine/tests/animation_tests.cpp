@@ -196,6 +196,32 @@ void test_pose()
     anim::draw_poses(poses, 0.5f);
     CHECK(furthest(pose.drawn, before) > 1e-5f && furthest(pose.drawn, pose.bones) > 1e-5f, "nothing in between");
 
+    // Once in a while: it holds, drawn the same whenever it is, then is where it would have been.
+    world.reg.emplace_component<components3d::AnimationLayers>(world.robot).every = 4;
+    int moved = 0;
+    for (int i = 0; i < 8; ++i) {
+        auto const last = pose.bones;
+        std::uint32_t const revision = pose.revision;
+        world.tick();
+        anim::draw_poses(poses, 1.0f);
+        bool const same = furthest(last, pose.bones) == 0.0f;
+        moved += !same;
+        if (same)
+            CHECK(furthest(pose.drawn, pose.bones) < 1e-5f, "a held pose drawn elsewhere");
+        else
+            CHECK(pose.revision != revision && furthest(pose.bones, bones_at(model, 6, animation.time)) < 1e-5f, "late once worked out again");
+    }
+    CHECK(moved == 2, "worked out %d times in 8 ticks", moved);
+    anim::draw_poses(poses, 0.3f);
+    std::uint32_t const settled = pose.revision;
+    world.tick();
+    anim::draw_poses(poses, 0.0f);
+    anim::draw_poses(poses, 0.6f);
+    CHECK(pose.revision <= settled + 2, "drawn again though it holds");
+    world.get<components3d::AnimationLayers>(world.robot).every = 1;
+    world.tick();
+    CHECK(furthest(pose.bones, bones_at(model, 6, animation.time)) < 1e-5f, "not at every tick again");
+
     // A change of clip without a fade: at once.
     animation.clip = 2;
     animation.time = 0.0f;

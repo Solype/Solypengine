@@ -75,22 +75,28 @@ void ecs::capture_previous_placements(sparse_array<GlobalTransform>& globals)
     }
 }
 
-void ecs::apply_interpolated_placements(sparse_array<GlobalTransform>& globals, float alpha)
+void ecs::apply_interpolated_placements(sparse_array<GlobalTransform>& globals, float alpha, DrawnPlacements* drawn)
 {
+    if (drawn != nullptr)
+        drawn->moved.clear(), drawn->attached.clear();
     alpha = glm::clamp(alpha, 0.0f, 1.0f);
     for (std::size_t const index : globals.used_indices()) {
         auto& global = globals[index];
+        if (drawn != nullptr && global && global->_parent)
+            drawn->attached.push_back(index);
         if (!global || !global->previous_valid || global->previous == global->matrix)
             continue;
         global->tick_matrix = global->matrix;
         global->matrix = interpolate_placement(global->previous, global->matrix, alpha);
         global->interpolated = true;
+        if (drawn != nullptr)
+            drawn->moved.push_back(index);
     }
 }
 
-void ecs::restore_tick_placements(sparse_array<GlobalTransform>& globals)
+void ecs::restore_tick_placements(sparse_array<GlobalTransform>& globals, DrawnPlacements const* drawn)
 {
-    for (std::size_t const index : globals.used_indices()) {
+    for (std::size_t const index : drawn != nullptr ? drawn->moved : globals.used_indices()) {
         auto& global = globals[index];
         if (!global || !global->interpolated)
             continue;
@@ -100,7 +106,7 @@ void ecs::restore_tick_placements(sparse_array<GlobalTransform>& globals)
 }
 
 void ecs::apply_drawn_rotations(sparse_array<GlobalTransform>& globals, sparse_array<DrawnRotation> const& rotations,
-    std::function<bool(ecs::entity const&)> const& is_valid)
+    std::function<bool(ecs::entity const&)> const& is_valid, DrawnPlacements* drawn)
 {
     auto const turns = [&](std::size_t index) {
         return rotations.contains(index) && rotations[index]->enabled && globals.contains(index);
@@ -110,7 +116,14 @@ void ecs::apply_drawn_rotations(sparse_array<GlobalTransform>& globals, sparse_a
 
     // Found before anything turns: the owners' own rotations are still there.
     std::vector<std::pair<std::size_t, Mat4>> turned;
-    for (std::size_t const index : globals.used_indices()) {
+    std::vector<std::size_t> some;
+    if (drawn != nullptr) {
+        some = drawn->attached;
+        for (std::size_t const index : rotations.used_indices())
+            if (turns(index) && !globals[index]->_parent)
+                some.push_back(index);
+    }
+    for (std::size_t const index : drawn != nullptr ? some : globals.used_indices()) {
         if (!globals.contains(index))
             continue;
         // Itself, or the first above it. Parents may go in circles.
@@ -133,8 +146,11 @@ void ecs::apply_drawn_rotations(sparse_array<GlobalTransform>& globals, sparse_a
     }
     for (auto const& [index, matrix] : turned) {
         GlobalTransform& global = *globals[index];
-        if (!global.interpolated)
+        if (!global.interpolated) {
             global.tick_matrix = global.matrix;
+            if (drawn != nullptr)
+                drawn->moved.push_back(index);
+        }
         global.interpolated = true;
         global.matrix = matrix;
     }

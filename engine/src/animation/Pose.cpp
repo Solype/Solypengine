@@ -79,6 +79,8 @@ void evaluate(components3d::Pose& pose, components3d::MeshRenderer const& mesh,
     components3d::BoneRotations const *rotations, float dt)
 {
     Model const& model = *pose.model;
+    dt += std::exchange(pose.held_for, 0.0f);
+    pose.held = false;
     // Just added, or another model: nothing to fade nor to move from.
     bool const fresh = pose.local.size() != model.bones.size();
 
@@ -134,6 +136,15 @@ void evaluate(components3d::Pose& pose, components3d::MeshRenderer const& mesh,
     place_bones(model, pose.local, pose.bones);
 }
 
+void hold(components3d::Pose& pose, float dt)
+{
+    pose.held_for += dt;
+    if (std::exchange(pose.held, true))
+        return;
+    pose.previous = pose.local;
+    pose.drawn_held = false;
+}
+
 void draw_poses(sparse_array<components3d::Pose>& poses, float alpha)
 {
     LocalPose between;
@@ -141,6 +152,11 @@ void draw_poses(sparse_array<components3d::Pose>& poses, float alpha)
         auto& pose = poses[index];
         if (!pose || !pose->model || pose->local.empty())
             continue;
+        // Already there.
+        if (pose->held && pose->drawn_held)
+            continue;
+        pose->drawn_held = pose->held;
+        ++pose->revision;
         between = pose->previous;
         blend_pose(between, pose->local, alpha);
         place_bones(*pose->model, between, pose->drawn);

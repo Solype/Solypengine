@@ -620,6 +620,7 @@ void Core::run()
     GameTime time;
     // Real time not simulated yet, in seconds.
     float accumulator = 0.0f;
+    ecs::DrawnPlacements drawn;
     // When the next frame may start, see EngineState::max_fps.
     auto next_frame = std::chrono::steady_clock::now();
 
@@ -687,9 +688,9 @@ void Core::run()
         // Drawn between the last two ticks (no fixed step: the last one).
         if (!_headless) {
             ecs::apply_interpolated_placements(_reg.get_components<ecs::GlobalTransform>(),
-                fixed_dt > 0.0f ? accumulator / fixed_dt : 1.0f);
+                fixed_dt > 0.0f ? accumulator / fixed_dt : 1.0f, &drawn);
             ecs::apply_drawn_rotations(_reg.get_components<ecs::GlobalTransform>(), _reg.get_components<ecs::DrawnRotation>(),
-                [this](ecs::entity const& e) { return _reg.is_entity_valid(e); });
+                [this](ecs::entity const& e) { return _reg.is_entity_valid(e); }, &drawn);
             anim::draw_poses(_reg.get_components<components3d::Pose>(), fixed_dt > 0.0f ? accumulator / fixed_dt : 1.0f);
         }
         _reg.run_graphics_systems(dt * time_scale);
@@ -697,7 +698,7 @@ void Core::run()
         if (!_renderer)
             _reg.resource<audio::SoundQueue>()->take();
         if (!_headless)
-            ecs::restore_tick_placements(_reg.get_components<ecs::GlobalTransform>());
+            ecs::restore_tick_placements(_reg.get_components<ecs::GlobalTransform>(), &drawn);
         run_between_frames();
         // No system running: plugins and the game can come and go.
         process_library_requests();
