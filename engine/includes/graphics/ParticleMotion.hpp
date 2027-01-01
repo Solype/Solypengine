@@ -92,6 +92,8 @@ inline std::optional<Particle> particle_of(components3d::Particles const& of, st
     out_.size = glm::mix(of.size.x, of.size.y, chance(7)) * glm::mix(1.0f, of.grows, 1.0f - (1.0f - part) * (1.0f - part));
     out_.roll = 6.2831853f * chance(8);
     out_.color = glm::mix(of.from.value(), of.to.value(), part);
+    // Thick for a while, then gone.
+    out_.color.a = glm::mix(of.from.a(), of.to.a(), part * part);
     return out_;
 }
 
