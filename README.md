@@ -782,8 +782,12 @@ UI that lives in the game world rather than on a flat HUD, at four levels:
    same pass: a count, how long they live, their speed, drag, gravity, size
    and colors from birth to end; `stretch` makes them lines, `glows` adds
    them up as light. Each one's place comes from the age and the seed
-   (`graphics/ParticleMotion.hpp`): no physics, nothing to replicate. The
-   ASCII renderer doesn't draw them.
+   (`graphics/ParticleMotion.hpp`): no physics, nothing to replicate.
+   `graphics/ParticleEffects.hpp` has some ready to use, to change as one
+   likes: `particles::burst(command, point, particles::sparks())`, `smoke`,
+   `dust`, `debris`, `blast`, and without end `fire`, `rain`. No file is
+   needed (`shape`); also a third color on the way, wind, spin, and animated
+   pictures (`frames`). The ASCII renderer doesn't draw them.
 4. **Render targets**, `assets::RenderTargetAsset(name, width, height)`:
    a texture the renderer draws into each frame. A `components3d::Camera`
    with `target` set renders the world into it (`distance = 0` makes it

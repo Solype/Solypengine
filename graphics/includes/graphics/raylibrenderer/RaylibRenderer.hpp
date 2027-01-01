@@ -34,6 +34,8 @@ public:
     std::unique_ptr<ecs::ISystem> get_audio_system() const override;
     std::unique_ptr<ecs::ISystem> get_load_assets_system() override;
     void draw_loading() const override;
+    // The picture of components3d::Particles::Shape::Soft, made the first time.
+    unsigned int soft_spot() const;
     // Between two steps of something long: the same, when the last one is old.
     void answer_while_loading() const;
 
@@ -290,6 +292,7 @@ private:
     // rlgl's default vertex stage, a fragment stage discarding what's
     // mostly transparent: billboards in the shadow pass.
     mutable Shader _cutout_shader{};
+    mutable Texture2D _soft_spot{};
     mutable bool _meshes_loaded = false;
 
     mutable ShaderLibrary _library;

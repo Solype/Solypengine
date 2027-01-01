@@ -551,7 +551,10 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     if (texture == nullptr)
                         continue;
                     texture_id = texture->id;
+                } else if (particles->shape == components3d::Particles::Shape::Soft) {
+                    texture_id = _renderer.soft_spot();
                 }
+                bool const turned = texture_id != rlGetTextureIdDefault();
                 glm::vec3 right;
                 glm::vec3 up;
                 facing_basis(components3d::Facing::Camera, *global, position, view, right, up);
@@ -570,18 +573,19 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     float const thick = one->color.a * std::min(away / std::max(one->size, 1e-3f), 1.0f);
                     ::Color const c = fogged(renderer::Color(one->color.r, one->color.g, one->color.b, thick), away);
                     rlColor4ub(c.r, c.g, c.b, c.a);
+                    glm::vec4 const picture = particle_frame(*particles, one->part);
                     glm::vec3 const way = swap_yz(one->at - one->tail);
                     glm::vec3 const across = glm::cross(way, at - view.eye);
                     if (particles->stretch > 0.0f && glm::length(across) > 1e-4f) {
                         glm::vec3 const wide = glm::normalize(across) * one->size;
-                        quad(at - wide * 0.5f, wide, -way, 0.0f, 0.0f, 1.0f, 1.0f);
+                        quad(at - wide * 0.5f, wide, -way, picture.x, picture.y, picture.x + picture.z, picture.y + picture.w);
                         continue;
                     }
-                    // Turned about its middle. Plain squares stay straight.
-                    float const roll = particles->texture.value() != 0 ? one->roll : 0.0f;
+                    // Turned about its middle. Plain squares stay straight, unless they spin.
+                    float const roll = turned || particles->spin != 0.0f ? one->roll : 0.0f;
                     glm::vec3 const x = (right * std::cos(roll) + up * std::sin(roll)) * one->size;
                     glm::vec3 const y = (up * std::cos(roll) - right * std::sin(roll)) * one->size;
-                    quad(at - x * 0.5f + y * 0.5f, x, -y, 0.0f, 0.0f, 1.0f, 1.0f);
+                    quad(at - x * 0.5f + y * 0.5f, x, -y, picture.x, picture.y, picture.x + picture.z, picture.y + picture.w);
                 }
                 rlEnd();
                 rlSetTexture(0);

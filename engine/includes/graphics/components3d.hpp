@@ -403,10 +403,23 @@ struct Billboard {
 //
 // Pairs are the least and the most: each particle has its own in between.
 // Distances in gameplay units, times in seconds. Once over, nothing is drawn;
-// whoever made the entity removes it.
+// `removes` deletes the entity, or whoever made it does.
+//
+// graphics/ParticleEffects.hpp has some ready to use (sparks, smoke, fire...),
+// to change as one likes. What isn't set here changes nothing.
 struct Particles {
-    // A TextureAsset; 0 draws plain squares, or lines with `stretch`.
+    enum class Shape {
+        Square,
+        // A soft round spot, without any file: smoke, dust, glows.
+        Soft,
+    };
+
+    // A TextureAsset, instead of `shape`. With `stretch`, along the line.
     renderer::AssetId texture{0};
+    Shape shape = Shape::Square;
+    // The texture is a grid of pictures, columns then rows: each particle goes
+    // through them over its life. {1, 1}: only one.
+    glm::vec2 frames{ 1.0f, 1.0f };
     std::uint16_t count = 16;
     std::uint32_t seed = 1;
     // Since it began: ParticleSystem makes it go on.
@@ -416,6 +429,8 @@ struct Particles {
     float over = 0.0f;
     // Each starts again, for ever.
     bool looping = false;
+    // Once over, its entity goes away by itself. Never, looping.
+    bool removes = false;
     // Born anywhere in it: half its sides.
     glm::vec3 box{ 0.0f };
     glm::vec3 direction{ 0.0f, 0.0f, 1.0f };
@@ -426,6 +441,8 @@ struct Particles {
     float drag = 0.0f;
     // Down, units a second each second; negative: it rises.
     float gravity = 0.0f;
+    // Carried along, units a second: the wind, a draught.
+    glm::vec3 wind{ 0.0f };
     // None goes under that height, in the world.
     float floor = -1e9f;
     glm::vec2 size{ 5.0f, 10.0f };
@@ -433,8 +450,14 @@ struct Particles {
     float grows = 1.0f;
     // Drawn as a line over its last so many seconds, `size` wide: a spark.
     float stretch = 0.0f;
+    // Turns on itself: at most so many degrees a second, one way or the other.
+    float spin = 0.0f;
     renderer::Color from = renderer::Color::White;
     renderer::Color to = renderer::Color(1.0f, 1.0f, 1.0f, 0.0f);
+    // Another color on the way, at that part of its life: fire that turns into
+    // smoke. 0: none.
+    renderer::Color middle = renderer::Color::White;
+    float middle_at = 0.0f;
     // Added to what is behind, as light is: fire, sparks.
     bool glows = false;
 };

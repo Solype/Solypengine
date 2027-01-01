@@ -406,6 +406,25 @@ RaylibRenderer::~RaylibRenderer()
     unload_all();
 }
 
+unsigned int RaylibRenderer::soft_spot() const
+{
+    if (_soft_spot.id == 0) {
+        constexpr int kSide = 64;
+        Image image = GenImageColor(kSide, kSide, ::Color{ 255, 255, 255, 0 });
+        for (int y = 0; y < kSide; ++y)
+            for (int x = 0; x < kSide; ++x) {
+                glm::vec2 const from = (glm::vec2(static_cast<float>(x), static_cast<float>(y)) + 0.5f) / (kSide * 0.5f) - 1.0f;
+                float const in = std::max(1.0f - glm::length(from), 0.0f);
+                // White to its edge, only clearer: nothing dark around it.
+                ImageDrawPixel(&image, x, y, { 255, 255, 255, static_cast<unsigned char>(255.0f * in * in * (3.0f - 2.0f * in)) });
+            }
+        _soft_spot = LoadTextureFromImage(image);
+        UnloadImage(image);
+        SetTextureFilter(_soft_spot, TEXTURE_FILTER_BILINEAR);
+    }
+    return _soft_spot.id;
+}
+
 void RaylibRenderer::draw_loading() const
 {
     _loading_drawn = std::chrono::steady_clock::now();
@@ -1435,6 +1454,8 @@ void RaylibRenderer::close_window()
         MemFree(_mesh_material.maps);
         if (_cutout_shader.id != 0)
             UnloadShader(_cutout_shader);
+        UnloadTexture(_soft_spot);
+        _soft_spot = Texture2D{};
         _cutout_shader = Shader{};
         _meshes_loaded = false;
     }

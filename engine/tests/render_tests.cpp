@@ -7,6 +7,7 @@
 #include "graphics/DrawOrder.hpp"
 #include "graphics/Frustum.hpp"
 #include "graphics/HiddenBoxes.hpp"
+#include "graphics/ParticleEffects.hpp"
 #include "graphics/ParticleMotion.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/TextMetrics.hpp"
@@ -482,6 +483,31 @@ void test_particles()
     auto const after = renderer::particle_of(smoke, 0);
     CHECK(now >= 49 && alive(smoke) >= 48 && !renderer::particles_over(smoke), "%d then %d of 50", now, alive(smoke));
     CHECK(before && after && glm::distance(before->at, after->at) > 1.0f, "the same again");
+
+    // A third color on the way, the wind, and the pictures one after the other.
+    Particles more{ .count = 1, .life = { 1.0f, 1.0f }, .speed = { 0.0f, 0.0f }, .wind = { 10.0f, 0.0f, 0.0f }, .from = { 1.0f, 0.0f, 0.0f, 1.0f }, .to = { 0.0f, 0.0f, 1.0f, 0.0f },
+        .middle = { 0.0f, 1.0f, 0.0f, 0.5f }, .middle_at = 0.5f };
+    more.age = 0.5f;
+    auto const halfway = renderer::particle_of(more, 0);
+    CHECK(halfway && glm::distance(halfway->color, { 0.0f, 1.0f, 0.0f, 0.5f }) < 1e-4f && glm::distance(halfway->at, { 5.0f, 0.0f, 0.0f }) < 1e-3f, "no color on the way, or no wind");
+    more.middle_at = 0.0f;
+    auto const plain = renderer::particle_of(more, 0);
+    CHECK(plain && plain->color.g == 0.0f, "a color on the way without one");
+    more.frames = { 4.0f, 2.0f };
+    CHECK(renderer::particle_frame(more, 0.0f) == glm::vec4(0.0f, 0.0f, 0.25f, 0.5f) && renderer::particle_frame(more, 0.99f) == glm::vec4(0.75f, 0.5f, 0.25f, 0.5f)
+        && renderer::particle_frame(more, 1.0f) == glm::vec4(0.75f, 0.5f, 0.25f, 0.5f), "not the right picture");
+    CHECK(renderer::particle_frame(jet, 0.7f) == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), "not the whole picture");
+
+    // Those ready to use: seen at once or soon, within their reach, and over in the end but for two.
+    for (Particles one : { particles::sparks(), particles::smoke(), particles::dust(), particles::debris(), particles::blast(), particles::fire(), particles::rain() }) {
+        one.age = one.looping ? 5.0f : 0.05f;
+        CHECK(alive(one) > one.count / 2, "%d of %d", alive(one), one.count);
+        for (std::uint32_t i = 0; i < one.count; ++i)
+            if (auto const it = renderer::particle_of(one, i))
+                CHECK(glm::length(it->at) <= renderer::particles_reach(one), "out of reach");
+        one.age = 100.0f;
+        CHECK(renderer::particles_over(one) != one.looping, "never over, or too soon");
+    }
 
     Particles const none{ .count = 0 };
     CHECK(alive(none) == 0, "some of none");

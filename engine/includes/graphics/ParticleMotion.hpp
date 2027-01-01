@@ -19,6 +19,8 @@ struct Particle {
     // Turned by, in radians: no two puffs look the same.
     float roll = 0.0f;
     glm::vec4 color{ 1.0f };
+    // How much of its life is behind it, 0 to 1.
+    float part = 0.0f;
 };
 
 // From 0 to 1, always the same for the same three.
@@ -42,7 +44,16 @@ inline float particles_reach(components3d::Particles const& of)
 {
     float const life = std::max(of.life.x, of.life.y), fastest = std::max(std::abs(of.speed.x), std::abs(of.speed.y));
     float const size = std::max(of.size.x, of.size.y) * std::max(of.grows, 1.0f);
-    return glm::length(of.box) + fastest * life + 0.5f * std::abs(of.gravity) * life * life + size;
+    return glm::length(of.box) + (fastest + glm::length(of.wind)) * life + 0.5f * std::abs(of.gravity) * life * life + size;
+}
+
+// Which of `frames` it shows: where in the texture, top-left then size, 0 to 1.
+inline glm::vec4 particle_frame(components3d::Particles const& of, float part)
+{
+    int const columns = std::max(static_cast<int>(of.frames.x), 1), rows = std::max(static_cast<int>(of.frames.y), 1);
+    int const frame = std::clamp(static_cast<int>(part * static_cast<float>(columns * rows)), 0, columns * rows - 1);
+    glm::vec2 const size(1.0f / static_cast<float>(columns), 1.0f / static_cast<float>(rows));
+    return { static_cast<float>(frame % columns) * size.x, static_cast<float>(frame / columns) * size.y, size.x, size.y };
 }
 
 // Nothing before its birth, nor after its end. `floor`: the height, from the
@@ -80,7 +91,7 @@ inline std::optional<Particle> particle_of(components3d::Particles const& of, st
         float const drag = std::max(of.drag, 0.0f);
         float const went = drag < 1e-3f ? t : (1.0f - std::exp(-drag * t)) / drag;
         float const fell = drag < 1e-3f ? 0.5f * t * t : (t - went) / drag;
-        glm::vec3 at = from + velocity * went - glm::vec3(0.0f, 0.0f, of.gravity * fell);
+        glm::vec3 at = from + velocity * went + of.wind * t - glm::vec3(0.0f, 0.0f, of.gravity * fell);
         at.z = std::max(at.z, floor);
         return at;
     };
@@ -90,10 +101,21 @@ inline std::optional<Particle> particle_of(components3d::Particles const& of, st
     out_.tail = of.stretch > 0.0f ? place(std::max(age - of.stretch, 0.0f)) : out_.at;
     // Grows fast, then less and less.
     out_.size = glm::mix(of.size.x, of.size.y, chance(7)) * glm::mix(1.0f, of.grows, 1.0f - (1.0f - part) * (1.0f - part));
-    out_.roll = 6.2831853f * chance(8);
-    out_.color = glm::mix(of.from.value(), of.to.value(), part);
-    // Thick for a while, then gone.
-    out_.color.a = glm::mix(of.from.a(), of.to.a(), part * part);
+    out_.roll = 6.2831853f * chance(8) + glm::radians(of.spin) * (2.0f * chance(9) - 1.0f) * age;
+    out_.part = part;
+    auto const between = [](glm::vec4 a, glm::vec4 b, float t) {
+        glm::vec4 color = glm::mix(a, b, t);
+        // Thick for a while, then gone.
+        color.a = glm::mix(a.a, b.a, t * t);
+        return color;
+    };
+    float const middle = of.middle_at;
+    if (middle <= 0.0f || middle >= 1.0f)
+        out_.color = between(of.from.value(), of.to.value(), part);
+    else if (part < middle)
+        out_.color = glm::mix(of.from.value(), of.middle.value(), part / middle);
+    else
+        out_.color = between(of.middle.value(), of.to.value(), (part - middle) / (1.0f - middle));
     return out_;
 }
 
