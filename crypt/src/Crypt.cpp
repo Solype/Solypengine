@@ -11,6 +11,7 @@
 #include "game/GameInterface.hpp"
 #include "graphics/AssetStore.hpp"
 #include "graphics/Environment.hpp"
+#include "graphics/ParticleEffects.hpp"
 #include "graphics/WindowInfo.hpp"
 #include "graphics/components3d.hpp"
 #include "input/ButtonInput.hpp"
@@ -63,20 +64,13 @@ struct Block {
     glm::vec3 at; // where it was in it
 };
 
-struct Bit {
-    glm::vec3 at, speed;
-    float size, left;
-    Color color;
-};
-
 struct Crypt {
     crypt::World world;
     crypt::Pilot pilot;
     bool demo = false, tall = false;
     float over = 0.0f, shake = 0.0f, stepped = 0.0f, red = 0.0f;
     glm::vec2 look{ 0.0f };
-    std::vector<Bit> bits;
-    ecs::entity knight{ 0, 0 }, hand{ 0, 0 }, torch{ 0, 0 }, light{ 0, 0 }, glow{ 0, 0 }, camera{ 0, 0 }, lid{ 0, 0 }, coins{ 0, 0 };
+    ecs::entity knight{ 0, 0 }, hand{ 0, 0 }, torch{ 0, 0 }, light{ 0, 0 }, flame{ 0, 0 }, glow{ 0, 0 }, camera{ 0, 0 }, lid{ 0, 0 }, coins{ 0, 0 };
     std::vector<ecs::entity> skeletons, walls, lamps;
     std::vector<Loose> loose;
     std::vector<Block> blocks;
@@ -85,26 +79,16 @@ struct Crypt {
     std::map<std::string, renderer::AssetId> sounds;
 };
 
-void burst(std::vector<Bit>& bits, glm::vec3 at, int many, float strength, Color color, Color other)
-{
-    for (int i = 0; i < many; ++i) {
-        int const seed = static_cast<int>(bits.size()) * 7 + i;
-        float const turn = dice(seed) * 2.0f * kPi;
-        bits.push_back({ at + glm::vec3(dice(seed, 1) - 0.5f, dice(seed, 2) - 0.5f, dice(seed, 3)) * kMeter,
-            glm::vec3(std::cos(turn), std::sin(turn), 0.8f + dice(seed, 4)) * strength * (0.4f + dice(seed, 5)), 6.0f + 12.0f * dice(seed, 6), 0.8f + dice(seed, 7), i % 3 ? color : other });
-    }
-}
-
 }
 
 SYSTEM(CryptSystem,
     ecs::Components<ecs::RdComp<ecs::GlobalTransform>,
-        ecs::RWComp<ecs::Transform, components3d::SkeletalAnimation, components3d::BoneRotations, components3d::Camera, Light, CuboidChunk, components2d::Text,
+        ecs::RWComp<ecs::Transform, components3d::SkeletalAnimation, components3d::BoneRotations, components3d::Camera, components3d::Particles, Light, CuboidChunk, components2d::Text,
         components2d::Visibility, physics::Collider3D, physics::RigidBody3D>>,
     ecs::Resources<ecs::EngineState, Crypt, audio::SoundQueue, renderer::WindowInfo, renderer::Environment, input::ButtonInput<input::KeyCode>, input::ButtonInput<input::MouseButton>>,
     ecs::Events<physics::Contact3DEvent>)
 {
-    void execute(float dt, Accessor sys, ecs::Command&) override
+    void execute(float dt, Accessor sys, ecs::Command& command) override
     {
         auto held = sys.resource<Crypt>();
         Crypt& game = *held.operator->().operator->();
@@ -135,7 +119,6 @@ SYSTEM(CryptSystem,
             if (again && game.over > 0.5f) {
                 world.reset();
                 game.over = 0.0f;
-                game.bits.clear();
                 game.look = world.knight.at;
                 for (Loose const& one : game.loose)
                     lay(sys, one.entity, one.at, one.turned);
@@ -160,6 +143,9 @@ SYSTEM(CryptSystem,
         auto const play = [&](std::string const& name, glm::vec2 at, float volume) {
             sounds->play(game.sounds.at(name), place(at, 1.0f), { .volume = volume, .min_distance = 900.0f, .max_distance = 3000.0f });
         };
+        auto const fly = [&](glm::vec3 from, particles::Particles const& what) { particles::burst(command, from, what); };
+        // Darker than what they come from: particles aren't lit, and it is dark there.
+        Color const bone(0.9f, 0.88f, 0.78f), stone(0.5f, 0.5f, 0.56f);
         for (crypt::Event const& event : world.events) {
             using crypt::What;
             int const any = static_cast<int>(world.time * 60.0f);
@@ -168,12 +154,14 @@ SYSTEM(CryptSystem,
             case What::Hit:
                 play("crate0", event.at, 0.9f);
                 game.shake = 0.5f;
-                burst(game.bits, place(event.at, 1.2f), 8, 160.0f, Color(0.9f, 0.88f, 0.78f), Color(1.0f, 0.8f, 0.3f));
+                fly(place(event.at, 1.2f), particles::sparks(90.0f));
+                fly(place(event.at, 1.2f), particles::debris(60.0f, bone, 1.0f));
                 break;
             case What::Fall:
                 play("bones" + std::to_string(any % 3), event.at, 1.0f);
                 game.shake = 0.6f;
-                burst(game.bits, place(event.at, 1.0f), 18, 220.0f, Color(0.9f, 0.88f, 0.78f), Color(0.6f, 0.58f, 0.5f));
+                fly(place(event.at, 1.0f), particles::debris(110.0f, bone, 1.0f));
+                fly(place(event.at, 0.4f), particles::smoke(120.0f, Color(0.22f, 0.21f, 0.22f, 0.35f)));
                 for (std::size_t i = 0; i < world.skeletons.size(); ++i)
                     if (world.skeletons[i].at == event.at)
                         knock_down(sys, game.skeletons[i], event.at - world.knight.at);
@@ -182,7 +170,15 @@ SYSTEM(CryptSystem,
                 play("wall_down", event.at, 1.0f);
                 play("blast0", event.at, 0.6f);
                 game.shake = 1.0f;
-                burst(game.bits, place(event.at, 0.8f), 40, 330.0f, Color(0.5f, 0.5f, 0.56f), Color(0.34f, 0.34f, 0.42f));
+                {
+                    auto rubble = particles::debris(190.0f, stone, 1.0f);
+                    rubble.count = 50;
+                    fly(place(event.at, 0.8f), rubble);
+                    fly(place(event.at, 0.8f), particles::sparks(150.0f));
+                    auto cloud = particles::smoke(300.0f, Color(0.17f, 0.18f, 0.25f, 0.5f));
+                    cloud.floor = 20.0f;
+                    fly(place(event.at, 0.6f), cloud);
+                }
                 for (std::size_t i = 0; i < world.walls.size(); ++i)
                     if (world.walls[i].center == event.at)
                         crumble(sys, game, i);
@@ -195,7 +191,19 @@ SYSTEM(CryptSystem,
                 break;
             case What::Gold:
                 play("shine", event.at, 1.0f);
-                burst(game.bits, place(event.at, 1.0f), 30, 260.0f, Color(1.0f, 0.8f, 0.25f), Color(1.0f, 0.95f, 0.6f));
+                {
+                    // Gold dust, that hangs in the air.
+                    auto glitter = particles::sparks(80.0f);
+                    glitter.count = 70;
+                    glitter.life = { 0.6f, 1.8f };
+                    glitter.gravity = 60.0f;
+                    glitter.stretch = 0.0f;
+                    glitter.shape = particles::Particles::Shape::Soft;
+                    glitter.size = { 4.0f, 10.0f };
+                    glitter.from = Color(1.0f, 0.85f, 0.35f);
+                    glitter.to = Color(1.0f, 0.6f, 0.1f, 0.0f);
+                    fly(place(event.at, 0.8f), glitter);
+                }
                 break;
             case What::Won: play("start", event.at, 1.0f); break;
             case What::Lost: play("bones0", event.at, 1.0f); break;
@@ -208,6 +216,8 @@ SYSTEM(CryptSystem,
         if (game.stepped > 1.25f) {
             game.stepped = 0.0f;
             play("step" + std::to_string(static_cast<int>(world.time * 10.0f) % 5), knight.at, knight.speed > 3.0f ? 0.8f : 0.3f);
+            if (knight.speed > 3.0f)
+                fly(place(knight.at, 0.08f), particles::dust(18.0f, kUp, Color(0.24f, 0.25f, 0.32f, 0.35f)));
         }
 
         // ---- what falls is heard
@@ -303,31 +313,14 @@ SYSTEM(CryptSystem,
                 shine(over, glm::vec3(20.0f + 24.0f * full), Color(1.0f, 0.8f, 0.3f), glm::angleAxis(t * 3.0f, kUp) * glm::angleAxis(0.8f, across));
             }
         }
-        auto const burn = [&](glm::vec3 where, int seed) {
-            for (int i = 0; i < 6; ++i) {
-                float const k = std::fmod(t * 1.7f + dice(i, seed) + static_cast<float>(i) / 6.0f, 1.0f);
-                shine(where + glm::vec3((dice(i, 8) - 0.5f) * 13.0f * (1.0f - k), (dice(i, 9) - 0.5f) * 13.0f, 34.0f * k), glm::vec3(17.0f * (1.0f - k)),
-                    k < 0.35f ? Color(1.0f, 0.84f, 0.43f) : Color(1.0f, 0.5f, 0.16f), glm::angleAxis(t * 2.0f + static_cast<float>(i), kUp));
-            }
-        };
-        if (knight.torch)
-            burn(hand + kUp * 36.0f, 0);
-        for (std::size_t i = 0; i < world.lamps.size(); ++i)
-            burn(place(world.lamps[i] - glm::vec2(0.0f, 0.62f), 1.75f), static_cast<int>(i) + 1);
+        // The flame of the knight's own leans as it runs.
+        put(game.flame, hand + kUp * 36.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        show(game.flame, knight.torch);
+        glm::vec3& wind = sys.get<components3d::Particles>(game.flame)->wind;
+        wind = glm::mix(glm::vec3(-knight.way * knight.speed * 14.0f, 0.0f), wind, std::exp(-6.0f * dt));
         // Where to go: the gold, then the way out.
         if (world.phase == crypt::Phase::Playing)
             shine(place(knight.gold ? world.start : world.gold, 2.9f + 0.15f * std::sin(t * 4.0f)), glm::vec3(26.0f), Color(1.0f, 0.8f, 0.25f), glm::angleAxis(t * 2.0f, kUp) * glm::angleAxis(0.78f, across));
-        for (Bit& bit : game.bits) {
-            bit.left -= dt;
-            bit.speed.z -= 900.0f * dt;
-            bit.at += bit.speed * dt;
-            if (bit.at.z < 0.0f) {
-                bit.at.z = 0.0f;
-                bit.speed *= glm::vec3(0.5f, 0.5f, -0.3f);
-            }
-            shining.add({ .position = bit.at, .size = glm::vec3(bit.size * std::clamp(bit.left * 3.0f, 0.0f, 1.0f)), .color = bit.color, .specular = 0.0f, .surface = Surface::Flat });
-        }
-        std::erase_if(game.bits, [](Bit const& bit) { return bit.left <= 0.0f; });
         *sys.get<CuboidChunk>(game.glow) = shining;
 
         // ---- the camera
@@ -480,6 +473,13 @@ struct CryptGame : GameInterface {
             return entity;
         };
 
+        auto const flame = [&](glm::vec3 where) {
+            ecs::entity const entity = thing(where);
+            auto& fire = reg.emplace_component<components3d::Particles>(entity, particles::fire(46.0f));
+            fire.seed = static_cast<std::uint32_t>(entity);
+            return entity;
+        };
+
         // Solid for the physics: `half` of its size, in meters; standing on its place.
         auto const solid = [&](ecs::entity what, glm::vec3 half, std::uint32_t channels) -> physics::Collider3D& {
             auto& collider = reg.emplace_component<physics::Collider3D>(what, physics::Collider3D::box(half * kMeter));
@@ -537,6 +537,7 @@ struct CryptGame : GameInterface {
         for (glm::vec2 const at : world.lamps) {
             piece("torch_mounted", place(at - glm::vec2(0.0f, 0.88f), 1.25f), { 0.0f, 1.0f }, glm::vec3(1.0f), false);
             game.lamps.push_back(lamp(place(at, 2.2f), 7.5f));
+            flame(place(at - glm::vec2(0.0f, 0.62f), 1.75f));
         }
         using glm::vec2;
         glm::vec3 const barrel{ 0.8f, 0.8f, 1.22f };
@@ -556,6 +557,7 @@ struct CryptGame : GameInterface {
         reg.get_components<ecs::GlobalTransform>()[game.hand]->_parent = game.knight;
         game.torch = piece("torch_lit", place(world.knight.at), { 0.0f, 1.0f }, glm::vec3(0.85f), false);
         game.light = lamp(place(world.knight.at, 2.0f), 8.5f);
+        game.flame = flame(place(world.knight.at, 2.0f));
         for (crypt::Skeleton const& one : world.skeletons)
             body(game.skeletons.emplace_back(actor("skeleton_warrior", one.at)));
         game.glow = thing({ 0.0f, 0.0f, 0.0f });

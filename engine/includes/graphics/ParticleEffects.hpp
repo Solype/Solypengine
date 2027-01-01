@@ -84,8 +84,8 @@ inline Particles blast(float size = 100.0f)
 inline Particles fire(float height = 50.0f)
 {
     return { .shape = Particles::Shape::Soft, .count = 40, .life = { 0.4f, 0.9f }, .over = 0.9f, .looping = true, .box = { height * 0.12f, height * 0.12f, 0.0f }, .spread = 0.02f,
-        .speed = { height * 0.7f, height * 1.3f }, .size = { height * 0.25f, height * 0.4f }, .grows = 0.3f, .spin = 60.0f, .from = Color(1.0f, 0.75f, 0.3f, 0.5f),
-        .to = Color(0.6f, 0.05f, 0.0f, 0.0f), .middle = Color(1.0f, 0.35f, 0.06f, 0.45f), .middle_at = 0.45f, .glows = true };
+        .speed = { height * 0.7f, height * 1.3f }, .size = { height * 0.25f, height * 0.4f }, .grows = 0.3f, .spin = 60.0f, .from = Color(1.0f, 0.86f, 0.4f, 0.75f),
+        .to = Color(0.7f, 0.1f, 0.02f, 0.0f), .middle = Color(1.0f, 0.46f, 0.08f, 0.6f), .middle_at = 0.35f };
 }
 
 // Drops over a square `wide` across, falling `height` from the entity, without end.
