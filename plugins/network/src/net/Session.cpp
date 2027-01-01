@@ -183,6 +183,7 @@ Client::Client(std::unique_ptr<ITransport> transport, std::string server, Connec
     : _transport(std::move(transport))
     , _server(std::move(server))
     , _config(config)
+    , _patience(config.timeout)
 {
 }
 
@@ -219,7 +220,7 @@ void Client::update(double now)
 
     if (_state == State::Connecting && now - _connect_start > _config.timeout)
         end(PeerEvent::Kind::Disconnected, DisconnectReason::Timeout);
-    else if (_state == State::Connected && now - _connection->last_receive_time() > _config.timeout)
+    else if (_state == State::Connected && now - _connection->last_receive_time() > _patience)
         end(PeerEvent::Kind::Disconnected, DisconnectReason::Timeout);
 }
 

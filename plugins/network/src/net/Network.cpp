@@ -221,6 +221,12 @@ void Network::disconnect(ClientId client)
         _server->disconnect(client);
 }
 
+void Network::set_patience(double seconds)
+{
+    if (_client)
+        _client->set_patience(seconds);
+}
+
 std::vector<PeerEvent> Network::take_events()
 {
     if (_server)
