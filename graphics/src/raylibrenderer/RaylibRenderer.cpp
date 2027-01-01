@@ -406,14 +406,38 @@ RaylibRenderer::~RaylibRenderer()
     unload_all();
 }
 
+void RaylibRenderer::draw_loading() const
+{
+    _loading_drawn = std::chrono::steady_clock::now();
+    BeginDrawing();
+    ClearBackground({ 16, 20, 25, 255 });
+    int const size = std::max(GetScreenHeight() / 24, 20), across = GetScreenWidth() / 2, down = GetScreenHeight() / 2;
+    DrawText("Loading", across - MeasureText("Loading", size) / 2, down - size, size, { 224, 229, 226, 255 });
+    // Back and forth: it isn't stuck.
+    int const wide = size * 8, part = wide / 4;
+    float const way = 0.5f - 0.5f * std::cos(static_cast<float>(GetTime()) * 3.0f);
+    DrawRectangle(across - wide / 2, down + size / 2, wide, 4, { 52, 62, 72, 255 });
+    DrawRectangle(across - wide / 2 + static_cast<int>(way * static_cast<float>(wide - part)), down + size / 2, part, 4, { 240, 170, 60, 255 });
+    EndDrawing();
+}
+
+void RaylibRenderer::answer_while_loading() const
+{
+    if (std::chrono::steady_clock::now() - _loading_drawn > std::chrono::milliseconds(100))
+        draw_loading();
+}
+
 void RaylibRenderer::load_assets(std::vector<std::pair<AssetId, assets::AssetVariant>> const& pending)
 {
     // Incremental: loads exactly what AssetStore::take_pending() handed
     // over, not the whole store — called every Graphics frame, so it must
     // never touch already-loaded, possibly-in-use entries (a sound
     // mid-playback, a texture mid-draw).
+    // A few at a time go unseen; many, as at the start, say so.
+    _loading_drawn = std::chrono::steady_clock::now();
     for (auto const& [id, variant] : pending)
     {
+        answer_while_loading();
         std::visit([this, id](auto const& asset)
         {
             using T = std::decay_t<decltype(asset)>;
@@ -957,6 +981,8 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     if (resizable)
         SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(width, height, title.c_str());
+    // Before what takes long: an empty window looks stuck.
+    draw_loading();
     InitAudioDevice();
 
     // 8x8 is plenty for a bullet seen from a chase camera, not for a ball up
@@ -980,7 +1006,9 @@ void RaylibRenderer::init_window(int width, int height, const std::string& title
     }
     if (!_library.init(kShaderDir))
         TraceLog(LOG_WARNING, "SHADER: no lit shader could be compiled — drawing unlit");
+    answer_while_loading();
     _effects.init(_library);
+    draw_loading();
 }
 
 void RaylibRenderer::set_scene(SceneUniforms const& scene) const
@@ -992,7 +1020,7 @@ void RaylibRenderer::set_scene(SceneUniforms const& scene) const
 void RaylibRenderer::load_surface_pictures(std::string const& dir) const
 {
     if (_library.ok())
-        _library.load_pictures(dir);
+        _library.load_pictures(dir, [this] { answer_while_loading(); });
 }
 
 void RaylibRenderer::reload_shaders_if_changed() const

@@ -777,6 +777,13 @@ UI that lives in the game world rather than on a flat HUD, at four levels:
    mostly opaque (`cast_shadows`). `Facing::Camera` (square to the screen),
    `Upright` (turns around the vertical only) or `Fixed` (the entity's own
    orientation: a sign, a screen on a wall).
+   `components3d::Particles` throws many small pictures from one entity
+   (sparks, dust, smoke, fire), once or `looping`, drawn in one go in the
+   same pass: a count, how long they live, their speed, drag, gravity, size
+   and colors from birth to end; `stretch` makes them lines, `glows` adds
+   them up as light. Each one's place comes from the age and the seed
+   (`graphics/ParticleMotion.hpp`): no physics, nothing to replicate. The
+   ASCII renderer doesn't draw them.
 4. **Render targets**, `assets::RenderTargetAsset(name, width, height)`:
    a texture the renderer draws into each frame. A `components3d::Camera`
    with `target` set renders the world into it (`distance = 0` makes it

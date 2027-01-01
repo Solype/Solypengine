@@ -7,6 +7,7 @@
 #include "graphics/DrawOrder.hpp"
 #include "graphics/Frustum.hpp"
 #include "graphics/HiddenBoxes.hpp"
+#include "graphics/ParticleMotion.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/TextMetrics.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -425,6 +426,67 @@ void test_hidden_boxes()
     CHECK(!room.hides(box_at({ 0.0f, 0.0f, -100.0f }, glm::vec3(50.0f))), "in front of the wall, hidden");
 }
 
+void test_particles()
+{
+    using components3d::Particles;
+    auto const alive = [](Particles const& of, float floor = -1e9f) {
+        int there = 0;
+        for (std::uint32_t i = 0; i < of.count; ++i)
+            there += renderer::particle_of(of, i, floor).has_value();
+        return there;
+    };
+    Particles burst{ .count = 200, .life = { 0.5f, 1.0f }, .box = { 5.0f, 5.0f, 5.0f }, .spread = 0.25f, .speed = { 50.0f, 100.0f }, .drag = 2.0f, .gravity = 300.0f, .size = { 2.0f, 4.0f }, .grows = 3.0f };
+    CHECK(alive(burst) == 200 && !renderer::particles_over(burst), "not all there at once");
+    burst.age = 0.75f;
+    int const half = alive(burst);
+    CHECK(half > 60 && half < 140, "%d of 200 halfway", half);
+    burst.age = 1.0f;
+    CHECK(alive(burst) == 0 && renderer::particles_over(burst), "some stay");
+
+    // The same each time, and never farther than it says; another seed, others.
+    Particles other = burst;
+    other.seed = 2;
+    int same = 0;
+    for (float const age : { 0.0f, 0.1f, 0.3f, 0.49f }) {
+        burst.age = other.age = age;
+        for (std::uint32_t i = 0; i < burst.count; ++i) {
+            auto const one = renderer::particle_of(burst, i), again = renderer::particle_of(burst, i), elsewhere = renderer::particle_of(other, i);
+            CHECK(one && again && elsewhere && one->at == again->at, "not the same twice");
+            if (!one || !elsewhere)
+                continue;
+            same += glm::distance(one->at, elsewhere->at) < 1e-4f;
+            CHECK(glm::length(one->at) + one->size * 0.5f <= renderer::particles_reach(burst), "farther than its reach");
+            CHECK(one->size >= 2.0f && one->size <= 12.0f && one->color.a <= 1.0f && one->color.a >= 0.0f, "size %.2f", static_cast<double>(one->size));
+        }
+    }
+    CHECK(same == 0, "%d the same with another seed", same);
+
+    // Within the spread, over the floor, and a line has a length.
+    Particles jet{ .count = 100, .life = { 1.0f, 1.0f }, .direction = { 1.0f, 0.0f, 0.0f }, .spread = 0.0f, .speed = { 100.0f, 100.0f }, .stretch = 0.1f };
+    jet.age = 0.5f;
+    for (std::uint32_t i = 0; i < jet.count; ++i)
+        if (auto const one = renderer::particle_of(jet, i))
+            CHECK(glm::distance(one->at, { 50.0f, 0.0f, 0.0f }) < 1e-2f && glm::distance(one->tail, { 40.0f, 0.0f, 0.0f }) < 1e-2f, "not straight ahead");
+    jet.gravity = 1000.0f;
+    for (std::uint32_t i = 0; i < jet.count; ++i)
+        if (auto const one = renderer::particle_of(jet, i, -20.0f))
+            CHECK(one->at.z == -20.0f, "through the floor: %.1f", static_cast<double>(one->at.z));
+
+    // Without end: once they all began, as many as ever, and not where they were.
+    Particles smoke{ .count = 50, .life = { 1.0f, 1.0f }, .over = 1.0f, .looping = true };
+    CHECK(alive(smoke) < 5, "all at once");
+    smoke.age = 1.5f;
+    int const now = alive(smoke);
+    auto const before = renderer::particle_of(smoke, 0);
+    smoke.age = 501.5f;
+    auto const after = renderer::particle_of(smoke, 0);
+    CHECK(now >= 49 && alive(smoke) >= 48 && !renderer::particles_over(smoke), "%d then %d of 50", now, alive(smoke));
+    CHECK(before && after && glm::distance(before->at, after->at) > 1.0f, "the same again");
+
+    Particles const none{ .count = 0 };
+    CHECK(alive(none) == 0, "some of none");
+}
+
 }
 
 int main()
@@ -440,6 +502,7 @@ int main()
         { "cuboid chunk", test_cuboid_chunk },
         { "frustum", test_frustum },
         { "hidden boxes", test_hidden_boxes },
+        { "particles", test_particles },
         { "2D draw order", test_draw_order },
         { "text estimate", test_text_estimate },
     };

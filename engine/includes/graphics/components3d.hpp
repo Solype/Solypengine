@@ -394,6 +394,51 @@ struct Billboard {
     bool cast_shadows = true;
 };
 
+// Sparks, dust, smoke, fire: many small pictures thrown at once, or without
+// end, from one entity. Drawn in one go with the Billboards (depth, fog,
+// unlit, farthest entity first), without shadows nor physics. Where each one
+// is comes from `age` and `seed` alone (graphics/ParticleMotion.hpp): nothing
+// to keep, nor to send over a network. They go with the entity; its rotation
+// and scale don't count.
+//
+// Pairs are the least and the most: each particle has its own in between.
+// Distances in gameplay units, times in seconds. Once over, nothing is drawn;
+// whoever made the entity removes it.
+struct Particles {
+    // A TextureAsset; 0 draws plain squares, or lines with `stretch`.
+    renderer::AssetId texture{0};
+    std::uint16_t count = 16;
+    std::uint32_t seed = 1;
+    // Since it began: ParticleSystem makes it go on.
+    float age = 0.0f;
+    glm::vec2 life{ 0.5f, 1.0f };
+    // Born one after the other over that long; 0: all at once.
+    float over = 0.0f;
+    // Each starts again, for ever.
+    bool looping = false;
+    // Born anywhere in it: half its sides.
+    glm::vec3 box{ 0.0f };
+    glm::vec3 direction{ 0.0f, 0.0f, 1.0f };
+    // 0: all straight along `direction`; 0.5: the half of a ball; 1: everywhere.
+    float spread = 0.25f;
+    glm::vec2 speed{ 50.0f, 100.0f };
+    // Slowed down by the air: of its speed, each second.
+    float drag = 0.0f;
+    // Down, units a second each second; negative: it rises.
+    float gravity = 0.0f;
+    // None goes under that height, in the world.
+    float floor = -1e9f;
+    glm::vec2 size{ 5.0f, 10.0f };
+    // Times its size, at its end.
+    float grows = 1.0f;
+    // Drawn as a line over its last so many seconds, `size` wide: a spark.
+    float stretch = 0.0f;
+    renderer::Color from = renderer::Color::White;
+    renderer::Color to = renderer::Color(1.0f, 1.0f, 1.0f, 0.0f);
+    // Added to what is behind, as light is: fire, sparks.
+    bool glows = false;
+};
+
 // Text in the 3D world, same rules as a Billboard (depth, fog, unlit,
 // facing), but it casts no shadow. `size` is the height of a line in world units (times the
 // entity's z scale). The text block's bottom sits on the entity's

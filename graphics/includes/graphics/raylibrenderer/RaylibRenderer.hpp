@@ -12,6 +12,7 @@
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
 #include "ecs/ISystem.hpp"
 #include <array>
+#include <chrono>
 #include <raylib.h>
 #include <cstdint>
 #include <unordered_map>
@@ -32,6 +33,9 @@ public:
     std::unique_ptr<ecs::ISystem> get_input_system() const override;
     std::unique_ptr<ecs::ISystem> get_audio_system() const override;
     std::unique_ptr<ecs::ISystem> get_load_assets_system() override;
+    void draw_loading() const override;
+    // Between two steps of something long: the same, when the last one is old.
+    void answer_while_loading() const;
 
     // Called only by the system returned by get_load_assets_system() above,
     // with what AssetStore::take_pending() returned — a self-contained
@@ -314,6 +318,7 @@ private:
     mutable std::unordered_set<AssetId> _smoothed;
     mutable RaylibSpeaker _speaker;
     std::unordered_map<AssetId, Music> _musics;
+    mutable std::chrono::steady_clock::time_point _loading_drawn{};
 };
 
 } // namespace renderer

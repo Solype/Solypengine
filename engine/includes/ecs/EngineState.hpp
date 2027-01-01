@@ -122,6 +122,12 @@ struct EngineState {
     // calls each once at the end of the frame, after Graphics and before
     // library_requests. What one of them adds waits for the next frame.
     std::vector<std::function<void(registry&)>> between_frames;
+
+    // Set by a game whose between_frames or library_requests may take long
+    // (building a level): they then run on another thread, nothing else of
+    // the engine running meanwhile, and the window shows that it is loading
+    // instead of not responding. They mustn't touch the renderer.
+    bool loading_screen = false;
 };
 
 }

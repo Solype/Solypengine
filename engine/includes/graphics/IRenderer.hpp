@@ -49,6 +49,12 @@ public:
     // system at runtime — and get picked up on the next Graphics phase.
     // Not const: it populates the backend's own asset cache.
     virtual std::unique_ptr<ecs::ISystem> get_load_assets_system() = 0;
+
+    // --- Loading ---
+    // A whole frame that only says it is loading, the window answering the
+    // system meanwhile. By Core, on the thread of the window, over and over
+    // while something long runs on another one (EngineState::loading_screen).
+    virtual void draw_loading() const {}
 };
 
 } // namespace renderer

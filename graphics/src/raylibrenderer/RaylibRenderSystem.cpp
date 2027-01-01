@@ -1,4 +1,5 @@
 #include "ecs/Command.hpp"
+#include "graphics/ParticleMotion.hpp"
 #include "graphics/Color.hpp"
 #include "graphics/raylibrenderer/RaylibRenderer.hpp"
 #include "graphics/raylibrenderer/RaylibRenderSystem.hpp"
@@ -486,7 +487,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         struct Item {
             float distance;
             ecs::entity entity;
-            bool text;
+            enum class Kind { Billboard, Text, Particles } kind;
             glm::vec3 position; // render space, offset included
         };
         std::vector<Item> items;
@@ -495,14 +496,23 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             if (!is_visible(entity) || !global)
                 continue;
             glm::vec3 const position = swap_yz(global->get_position() + billboard.offset);
-            items.push_back({ glm::length(position - view.eye), entity, false, position });
+            items.push_back({ glm::length(position - view.eye), entity, Item::Kind::Billboard, position });
         }
         for (auto [entity, text] : sys_con.query<components3d::Text3D>()) {
             auto &global = sys_con.get<ecs::GlobalTransform>(entity);
             if (!is_visible(entity) || !global || text.content.empty())
                 continue;
             glm::vec3 const position = swap_yz(global->get_position() + text.offset);
-            items.push_back({ glm::length(position - view.eye), entity, true, position });
+            items.push_back({ glm::length(position - view.eye), entity, Item::Kind::Text, position });
+        }
+        Frustum const seen(view);
+        for (auto [entity, particles] : sys_con.query<components3d::Particles>()) {
+            auto &global = sys_con.get<ecs::GlobalTransform>(entity);
+            if (!is_visible(entity) || !global || particles_over(particles))
+                continue;
+            glm::vec3 const position = swap_yz(global->get_position());
+            if (seen.sees_sphere(position, particles_reach(particles)))
+                items.push_back({ glm::length(position - view.eye), entity, Item::Kind::Particles, position });
         }
         if (items.empty())
             return;
@@ -533,7 +543,54 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             Vec3 const scale = global->get_scale();
             glm::vec3 const position = item.position;
 
-            if (!item.text) {
+            if (item.kind == Item::Kind::Particles) {
+                auto &particles = sys_con.get<components3d::Particles>(item.entity);
+                unsigned int texture_id = rlGetTextureIdDefault();
+                if (particles->texture.value() != 0) {
+                    Texture2D const* texture = _renderer.get_texture(particles->texture);
+                    if (texture == nullptr)
+                        continue;
+                    texture_id = texture->id;
+                }
+                glm::vec3 right;
+                glm::vec3 up;
+                facing_basis(components3d::Facing::Camera, *global, position, view, right, up);
+                float const floor = particles->floor - global->get_position().z;
+                if (particles->glows)
+                    BeginBlendMode(BLEND_ADDITIVE);
+                rlSetTexture(texture_id);
+                rlBegin(RL_QUADS);
+                for (std::uint32_t i = 0; i < particles->count; ++i) {
+                    auto const one = particle_of(*particles, i, floor);
+                    if (!one || one->color.a <= 0.004f)
+                        continue;
+                    glm::vec3 const at = position + swap_yz(one->at);
+                    // Thinner as the eye goes into it: no picture over the whole screen.
+                    float const away = glm::length(at - view.eye);
+                    float const thick = one->color.a * std::min(away / std::max(one->size, 1e-3f), 1.0f);
+                    ::Color const c = fogged(renderer::Color(one->color.r, one->color.g, one->color.b, thick), away);
+                    rlColor4ub(c.r, c.g, c.b, c.a);
+                    glm::vec3 const way = swap_yz(one->at - one->tail);
+                    glm::vec3 const across = glm::cross(way, at - view.eye);
+                    if (particles->stretch > 0.0f && glm::length(across) > 1e-4f) {
+                        glm::vec3 const wide = glm::normalize(across) * one->size;
+                        quad(at - wide * 0.5f, wide, -way, 0.0f, 0.0f, 1.0f, 1.0f);
+                        continue;
+                    }
+                    // Turned about its middle. Plain squares stay straight.
+                    float const roll = particles->texture.value() != 0 ? one->roll : 0.0f;
+                    glm::vec3 const x = (right * std::cos(roll) + up * std::sin(roll)) * one->size;
+                    glm::vec3 const y = (up * std::cos(roll) - right * std::sin(roll)) * one->size;
+                    quad(at - x * 0.5f + y * 0.5f, x, -y, 0.0f, 0.0f, 1.0f, 1.0f);
+                }
+                rlEnd();
+                rlSetTexture(0);
+                if (particles->glows)
+                    EndBlendMode();
+                continue;
+            }
+
+            if (item.kind == Item::Kind::Billboard) {
                 auto &billboard = sys_con.get<components3d::Billboard>(item.entity);
                 unsigned int texture_id = rlGetTextureIdDefault();
                 if (billboard->texture.value() != 0) {

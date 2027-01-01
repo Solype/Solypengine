@@ -31,7 +31,7 @@ class RaylibRenderSystem : public ecs::BaseSystem<
         components2d::Sprite, components2d::SpriteFrame, components2d::Text, components2d::Visibility, components2d::Layer, components2d::Camera2D, components2d::WorldAnchor,
         components2d::CanvasTarget, components3d::Cuboid, components3d::CuboidChunk, components3d::Relief, components3d::Sphere3D, components3d::Camera,
         components3d::MeshRenderer, components3d::SkeletalAnimation, components3d::Pose, components3d::MaterialColors, components3d::Highlight, components3d::Light,
-        components3d::Plane, components3d::Material, components3d::Billboard, components3d::Text3D, components3d::NotOccluding>,
+        components3d::Plane, components3d::Material, components3d::Billboard, components3d::Particles, components3d::Text3D, components3d::NotOccluding>,
         ecs::RWComp<>>,
     ecs::Resources<
 #ifdef SOLYPENGINE_EDITOR_TOOLS

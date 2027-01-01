@@ -13,6 +13,7 @@
 
 #include "systems/PlayerInputSystem.hpp"
 #include "systems/SkeletalAnimationSystem.hpp"
+#include "systems/ParticleSystem.hpp"
 #include "systems/SpriteAnimationSystem.hpp"
 #include "systems/TickBehaviorSystem.hpp"
 #include "systems/PoseSystem.hpp"
@@ -46,6 +47,7 @@
 #include <memory>
 #include <chrono>
 #include <csignal>
+#include <future>
 #include <thread>
 #include <utility>
 
@@ -247,6 +249,7 @@ void Core::register_native_components()
     _reg.register_component<components3d::Plane>();
     _reg.register_component<components3d::Material>();
     _reg.register_component<components3d::Billboard>();
+    _reg.register_component<components3d::Particles>();
     _reg.register_component<components3d::NotOccluding>();
     _reg.register_component<components3d::MaterialColors>();
     _reg.register_component<components3d::Highlight>();
@@ -326,6 +329,7 @@ void Core::register_native_systems()
     // category, RaylibRenderSystem is Graphics, and Graphics only starts
     // once every Game system has finished for the frame.
     _reg.systems().add_system(std::make_unique<SpriteAnimationSystem>());
+    _reg.systems().add_system(std::make_unique<ParticleSystem>());
 }
 
 void Core::load_renderer()
@@ -535,12 +539,32 @@ bool Core::unload_plugin(std::string name, GameUnload game)
     return true;
 }
 
+void Core::run_long(std::function<void()> const& work)
+{
+    if (_headless || !_renderer || !_reg.resource<ecs::EngineState>()->loading_screen) {
+        work();
+        return;
+    }
+    auto done = std::async(std::launch::async, work);
+    // Not for what nobody has the time to see.
+    auto wait = std::chrono::milliseconds(150);
+    while (done.wait_for(wait) != std::future_status::ready) {
+        _renderer->draw_loading();
+        wait = std::chrono::milliseconds(30);
+    }
+    done.get();
+}
+
 void Core::run_between_frames()
 {
     std::vector<std::function<void(ecs::registry&)>> functions;
     functions.swap(_reg.resource<ecs::EngineState>()->between_frames);
-    for (auto const& function : functions)
-        function(_reg);
+    if (functions.empty())
+        return;
+    run_long([&] {
+        for (auto const& function : functions)
+            function(_reg);
+    });
 }
 
 void Core::process_library_requests()
@@ -550,9 +574,11 @@ void Core::process_library_requests()
         auto state = _reg.resource<ecs::EngineState>();
         requests.swap(state->library_requests);
     }
+    if (requests.empty())
+        return;
 
     using Action = ecs::LibraryRequest::Action;
-    for (auto const& request : requests) {
+    run_long([&] { for (auto const& request : requests) {
         GameUnload const game = request.keep_game ? GameUnload::Keep : GameUnload::Unload;
         bool done = true;
         switch (request.action) {
@@ -564,9 +590,8 @@ void Core::process_library_requests()
         }
         if (!done)
             fprintf(stderr, "Library request on '%s' failed\n", request.plugin.c_str());
-    }
-    if (!requests.empty())
-        finish_loads();
+    } });
+    finish_loads();
 }
 
 #ifdef SOLYPENGINE_EDITOR_TOOLS
