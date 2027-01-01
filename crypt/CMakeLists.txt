@@ -1,4 +1,4 @@
-# A short game to show the lamps: a knight, its torch and skeletons in the dark.
+# A game of light and dark: a knight, its torch, and the skeletons of eight crypts.
 # The models are KayKit's (Kay Lousberg, CC0), see assets/LICENSES.txt.
 add_library(crypt SHARED src/Crypt.cpp)
 target_compile_features(crypt PUBLIC cxx_std_20)

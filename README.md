@@ -291,23 +291,39 @@ which builds the world for its new role.
 
 ## Playing crypt
 
-A game of a minute, to show the lamps: a knight takes the gold of a crypt and
-gets out. In the light, skeletons see it from afar; in the dark, only from close
-by. One that knows nothing falls in one blow, and a cracked wall breaks, but is
-heard. `./solypengine --renderer=graphics --game=crypt`
+A knight takes the gold of eight crypts, one after the other, larger and larger.
+The first is always the same, the others are made from a number. In the light,
+skeletons see it from afar; in the dark, only from close by. One that knows
+nothing falls in one blow; a cracked wall breaks, but is heard; a stone thrown
+sends them where it falls. `./solypengine --renderer=graphics --game=crypt`
+
+| Skeleton | |
+|---|---|
+| Guard | Walks its rounds |
+| Runner (small, green) | Weak, hears well, nearly as fast as the knight |
+| Brute (large, red; from the fourth crypt) | Several blows, hits twice as hard |
+
+Between two crypts, one thing to choose out of three: a heart, stones, soft
+boots, a dark cloak, a strong arm, swift feet. Caught, the game starts over from
+the first crypt; the best one is kept in `games/crypt/best.txt`.
 
 | Input | Action |
 |---|---|
-| ZQSD on AZERTY (WASD on QWERTY, physical keys), arrows | Move |
+| ZQSD on AZERTY (WASD on QWERTY, physical keys), arrows | Move, choose a card |
 | Left Shift (hold) | Run (heard from close by) |
 | Space, E, left mouse button | Strike, break a cracked wall |
+| T, right mouse button | Throw a stone |
 | H, F | Torch on / off |
-| Enter, R | Again, once won or lost |
-| Escape | Quit |
+| 1, 2, 3 | Take a card |
+| Enter | Play, go on |
+| Escape | Pause; quit, from the title |
+| X | Give up, once paused |
 
-`CRYPT_DEMO=1`: it plays by itself, then closes. `CRYPT_TALL=1`: an upright
-picture. The rules (`crypt/src/Rules.hpp`) know nothing of the pictures:
-`crypt/tests/crypt_tests.cpp` checks them, and that the game can be won.
+`CRYPT_DEMO=3`: it plays three crypts by itself, then closes. `CRYPT_LEVEL=5`:
+from the fifth. `CRYPT_SEED=12`: the crypts made from that number.
+`CRYPT_TALL=1`: an upright picture. The rules (`crypt/src/Rules.hpp`) know nothing
+of the pictures: `crypt/tests/crypt_tests.cpp` checks them, and that each crypt
+can be won.
 
 ---
 
@@ -330,7 +346,7 @@ graphics/     Renderer plugin (raylib): render, input, audio, asset loading syst
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
   shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post.fs (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
-crypt/        Game plugin: a short game to show the lamps, its models (KayKit, CC0) and tests/
+crypt/        Game plugin: a game of light and dark, its models (KayKit, CC0) and tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
