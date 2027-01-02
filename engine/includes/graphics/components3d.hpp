@@ -394,6 +394,74 @@ struct Billboard {
     bool cast_shadows = true;
 };
 
+// Sparks, dust, smoke, fire: many small pictures thrown at once, or without
+// end, from one entity. Drawn in one go with the Billboards (depth, fog,
+// unlit, farthest entity first), without shadows nor physics. Where each one
+// is comes from `age` and `seed` alone (graphics/ParticleMotion.hpp): nothing
+// to keep, nor to send over a network. They go with the entity; its rotation
+// and scale don't count.
+//
+// Pairs are the least and the most: each particle has its own in between.
+// Distances in gameplay units, times in seconds. Once over, nothing is drawn;
+// `removes` deletes the entity, or whoever made it does.
+//
+// graphics/ParticleEffects.hpp has some ready to use (sparks, smoke, fire...),
+// to change as one likes. What isn't set here changes nothing.
+struct Particles {
+    enum class Shape {
+        Square,
+        // A soft round spot, without any file: smoke, dust, glows.
+        Soft,
+    };
+
+    // A TextureAsset, instead of `shape`. With `stretch`, along the line.
+    renderer::AssetId texture{0};
+    Shape shape = Shape::Square;
+    // The texture is a grid of pictures, columns then rows: each particle goes
+    // through them over its life. {1, 1}: only one.
+    glm::vec2 frames{ 1.0f, 1.0f };
+    std::uint16_t count = 16;
+    std::uint32_t seed = 1;
+    // Since it began: ParticleSystem makes it go on.
+    float age = 0.0f;
+    glm::vec2 life{ 0.5f, 1.0f };
+    // Born one after the other over that long; 0: all at once.
+    float over = 0.0f;
+    // Each starts again, for ever.
+    bool looping = false;
+    // Once over, its entity goes away by itself. Never, looping.
+    bool removes = false;
+    // Born anywhere in it: half its sides.
+    glm::vec3 box{ 0.0f };
+    glm::vec3 direction{ 0.0f, 0.0f, 1.0f };
+    // 0: all straight along `direction`; 0.5: the half of a ball; 1: everywhere.
+    float spread = 0.25f;
+    glm::vec2 speed{ 50.0f, 100.0f };
+    // Slowed down by the air: of its speed, each second.
+    float drag = 0.0f;
+    // Down, units a second each second; negative: it rises.
+    float gravity = 0.0f;
+    // Carried along, units a second: the wind, a draught.
+    glm::vec3 wind{ 0.0f };
+    // None goes under that height, in the world.
+    float floor = -1e9f;
+    glm::vec2 size{ 5.0f, 10.0f };
+    // Times its size, at its end.
+    float grows = 1.0f;
+    // Drawn as a line over its last so many seconds, `size` wide: a spark.
+    float stretch = 0.0f;
+    // Turns on itself: at most so many degrees a second, one way or the other.
+    float spin = 0.0f;
+    renderer::Color from = renderer::Color::White;
+    renderer::Color to = renderer::Color(1.0f, 1.0f, 1.0f, 0.0f);
+    // Another color on the way, at that part of its life: fire that turns into
+    // smoke. 0: none.
+    renderer::Color middle = renderer::Color::White;
+    float middle_at = 0.0f;
+    // Added to what is behind, as light is: fire, sparks.
+    bool glows = false;
+};
+
 // Text in the 3D world, same rules as a Billboard (depth, fog, unlit,
 // facing), but it casts no shadow. `size` is the height of a line in world units (times the
 // entity's z scale). The text block's bottom sits on the entity's

@@ -472,6 +472,39 @@ void test_heartbeat_and_timeout()
     CHECK(world.server->clients().empty(), "timed out client still listed");
 }
 
+void test_patience()
+{
+    World world;
+    auto& client = world.add_client("patient");
+    CHECK(world.connect_all(), "not connected");
+    world.server->take_events();
+    client.take_events();
+    client.set_patience(20.0);
+
+    // The server freezes for 12 s: both are still there when it comes back.
+    for (int i = 0; i < 720; ++i)
+        world.step(1.0 / 60.0, false, true);
+    CHECK(client.state() == net::Client::State::Connected, "it left a server frozen for 12 s");
+    for (int i = 0; i < 60; ++i)
+        world.step();
+    CHECK(client.state() == net::Client::State::Connected && world.server->clients().size() == 1, "lost when the server came back");
+    CHECK(client.take_events().empty() && world.server->take_events().empty(), "something was told of it");
+
+    // For good: it leaves all the same, later.
+    double const start = world.now;
+    while (client.state() != net::Client::State::Disconnected && world.now - start < 30.0)
+        world.step(1.0 / 60.0, false, true);
+    CHECK(world.now - start > 19.8 && world.now - start < 20.3, "gave up after %.2f s", world.now - start);
+
+    // To connect, no longer than before.
+    World nobody;
+    auto& lonely = nobody.add_client("lonely");
+    lonely.set_patience(20.0);
+    while (lonely.state() != net::Client::State::Disconnected && nobody.now < 30.0)
+        nobody.step(1.0 / 60.0, false, true);
+    CHECK(nobody.now > 4.9 && nobody.now < 5.2, "gave up connecting after %.2f s", nobody.now);
+}
+
 void test_disconnect()
 {
     World world;
@@ -1488,6 +1521,7 @@ int main()
         { "handshake", test_handshake },
         { "refusals", test_refusals },
         { "heartbeat and timeout", test_heartbeat_and_timeout },
+        { "patience", test_patience },
         { "disconnect", test_disconnect },
         { "reliability under a bad network", test_reliability_under_bad_network },
         { "RTT and loss", test_rtt_and_loss },

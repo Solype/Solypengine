@@ -41,12 +41,13 @@ void ScreenEffects::init(ShaderLibrary const &library)
     _occlusion = library.load_screen_shader("occlusion.fs");
     _post = library.load_screen_shader("post.fs");
     _bloom = library.load_screen_shader("bloom.fs");
+    _upscale = library.load_screen_shader("upscale.fs");
 }
 
 void ScreenEffects::shutdown()
 {
     release_targets();
-    for (Shader *shader : { &_sky, &_occlusion, &_post, &_bloom }) {
+    for (Shader *shader : { &_sky, &_occlusion, &_post, &_bloom, &_upscale }) {
         if (shader->id != 0)
             UnloadShader(*shader);
         *shader = Shader{};
@@ -62,6 +63,9 @@ void ScreenEffects::release_targets()
     }
     if (_hidden.id != 0)
         UnloadRenderTexture(_hidden);
+    if (_done.id != 0)
+        UnloadRenderTexture(_done);
+    _done = RenderTexture2D{};
     for (RenderTexture2D& bright : _bright) {
         if (bright.id != 0)
             UnloadRenderTexture(bright);
@@ -111,12 +115,19 @@ bool ScreenEffects::ensure_targets(int width, int height)
     return true;
 }
 
-bool ScreenEffects::begin(Environment const &environment, ::Color clear)
+bool ScreenEffects::begin(Environment const &environment, ::Color clear, float scale)
 {
-    bool const wanted = environment.antialias || environment.ambient_occlusion > 0.0f || environment.vignette > 0.0f || environment.monochrome > 0.0f
+    scale = _upscale.id != 0 ? std::clamp(scale, 0.25f, 1.0f) : 1.0f;
+    auto const sized = [scale](int pixels) { return static_cast<int>(std::lround(static_cast<float>(pixels) * scale)); };
+    bool const wanted = scale < 1.0f || environment.antialias || environment.ambient_occlusion > 0.0f || environment.vignette > 0.0f || environment.monochrome > 0.0f
         || environment.bloom > 0.0f || environment.sun_rays > 0.0f || environment.saturation != 1.0f || environment.contrast != 1.0f;
-    if (!wanted || _post.id == 0 || !ensure_targets(GetRenderWidth(), GetRenderHeight()))
+    if (!wanted || _post.id == 0 || !ensure_targets(sized(GetRenderWidth()), sized(GetRenderHeight())))
         return false;
+    if (scale < 1.0f && _done.id == 0) {
+        _done = LoadRenderTexture(_world.texture.width, _world.texture.height);
+        SetTextureFilter(_done.texture, TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(_done.texture, TEXTURE_WRAP_CLAMP);
+    }
     BeginTextureMode(_world);
     ClearBackground(clear);
     return true;
@@ -217,6 +228,10 @@ void ScreenEffects::finish(Environment const &environment, CameraView const &vie
         pass(_bright[0].texture, _bright[1], { texel.x, 0.0f });
         pass(_bright[1].texture, _bright[0], { 0.0f, texel.y });
     }
+    // All of it at the size the world was drawn, and only then at the screen's.
+    bool const smaller = _done.id != 0;
+    if (smaller)
+        BeginTextureMode(_done);
     BeginShaderMode(_post);
     set(_post, "planes", planes);
     set(_post, "occlusion", occlusion ? environment.ambient_occlusion : 0.0f);
@@ -239,8 +254,15 @@ void ScreenEffects::finish(Environment const &environment, CameraView const &vie
     set(_post, "saturation", environment.saturation);
     set(_post, "contrast", environment.contrast);
     rlDisableColorBlend();
-    cover(_world.texture, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()));
+    cover(_world.texture, static_cast<float>(smaller ? _done.texture.width : GetScreenWidth()), static_cast<float>(smaller ? _done.texture.height : GetScreenHeight()));
     EndShaderMode();
+    if (smaller) {
+        EndTextureMode();
+        rlDisableColorBlend();
+        BeginShaderMode(_upscale);
+        cover(_done.texture, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight()));
+        EndShaderMode();
+    }
     rlEnableColorBlend();
 }
 

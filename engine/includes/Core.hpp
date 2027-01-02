@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include "ecs/Registry.hpp"
 #include "environment/loader/DLLoader.hpp"
 #include "game/GameInterface.hpp"
@@ -95,6 +96,8 @@ class Core
 
         // Calls EngineState::between_frames, then forgets them.
         void run_between_frames();
+        // `work`, behind a loading screen if it lasts: EngineState::loading_screen.
+        void run_long(std::function<void()> const& work);
 
         // Carries out EngineState::library_requests, between two frames.
         void process_library_requests();

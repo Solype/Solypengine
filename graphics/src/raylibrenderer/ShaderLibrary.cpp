@@ -68,6 +68,8 @@ char const *embedded_file(std::string const &name)
         return embedded_shaders::bloom_fs;
     if (name == "post.fs")
         return embedded_shaders::post_fs;
+    if (name == "upscale.fs")
+        return embedded_shaders::upscale_fs;
     return nullptr;
 }
 
@@ -412,7 +414,7 @@ void ShaderLibrary::find_locations(Program &program)
     program.param_locations.clear();
 }
 
-void ShaderLibrary::load_pictures(std::string const &dir)
+void ShaderLibrary::load_pictures(std::string const &dir, std::function<void()> const &between)
 {
     if (dir == _pictures_from)
         return;
@@ -426,6 +428,7 @@ void ShaderLibrary::load_pictures(std::string const &dir)
     std::string name;
     SurfacePicture picture;
     while (lines >> name >> picture.wide >> picture.deep) {
+        between();
         auto const at = std::ranges::find(kSurfaceNames, name);
         if (at == kSurfaceNames.end() || picture.wide <= 0.0f) {
             TraceLog(LOG_WARNING, "SURFACE: [%s] no such surface, or no size", name.c_str());

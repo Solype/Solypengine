@@ -291,23 +291,39 @@ which builds the world for its new role.
 
 ## Playing crypt
 
-A game of a minute, to show the lamps: a knight takes the gold of a crypt and
-gets out. In the light, skeletons see it from afar; in the dark, only from close
-by. One that knows nothing falls in one blow, and a cracked wall breaks, but is
-heard. `./solypengine --renderer=graphics --game=crypt`
+A knight takes the gold of eight crypts, one after the other, larger and larger.
+The first is always the same, the others are made from a number. In the light,
+skeletons see it from afar; in the dark, only from close by. One that knows
+nothing falls in one blow; a cracked wall breaks, but is heard; a stone thrown
+sends them where it falls. `./solypengine --renderer=graphics --game=crypt`
+
+| Skeleton | |
+|---|---|
+| Guard | Walks its rounds |
+| Runner (small, green) | Weak, hears well, nearly as fast as the knight |
+| Brute (large, red; from the fourth crypt) | Several blows, hits twice as hard |
+
+Between two crypts, one thing to choose out of three: a heart, stones, soft
+boots, a dark cloak, a strong arm, swift feet. Caught, the game starts over from
+the first crypt; the best one is kept in `games/crypt/best.txt`.
 
 | Input | Action |
 |---|---|
-| ZQSD on AZERTY (WASD on QWERTY, physical keys), arrows | Move |
+| ZQSD on AZERTY (WASD on QWERTY, physical keys), arrows | Move, choose a card |
 | Left Shift (hold) | Run (heard from close by) |
 | Space, E, left mouse button | Strike, break a cracked wall |
+| T, right mouse button | Throw a stone |
 | H, F | Torch on / off |
-| Enter, R | Again, once won or lost |
-| Escape | Quit |
+| 1, 2, 3 | Take a card |
+| Enter | Play, go on |
+| Escape | Pause; quit, from the title |
+| X | Give up, once paused |
 
-`CRYPT_DEMO=1`: it plays by itself, then closes. `CRYPT_TALL=1`: an upright
-picture. The rules (`crypt/src/Rules.hpp`) know nothing of the pictures:
-`crypt/tests/crypt_tests.cpp` checks them, and that the game can be won.
+`CRYPT_DEMO=3`: it plays three crypts by itself, then closes. `CRYPT_LEVEL=5`:
+from the fifth. `CRYPT_SEED=12`: the crypts made from that number.
+`CRYPT_TALL=1`: an upright picture. The rules (`crypt/src/Rules.hpp`) know nothing
+of the pictures: `crypt/tests/crypt_tests.cpp` checks them, and that each crypt
+can be won.
 
 ---
 
@@ -328,9 +344,9 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
   tests/        headless ECS tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
-  shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post.fs (single source; copied + embedded at build)
+  shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post/upscale.fs (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
-crypt/        Game plugin: a short game to show the lamps, its models (KayKit, CC0) and tests/
+crypt/        Game plugin: a game of light and dark, its models (KayKit, CC0) and tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
   physics/      2D and 3D physics: Collider2D/3D, RigidBody(3D), Velocity, PhysicsWorld3D, SpatialGrid,
                 Movement/Collision/Gravity/PhysicsSystem3D, events (Collision, Contact3D, Landed), tests/
@@ -671,11 +687,15 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   `antialias` and `vignette`, the last three on the screen's picture only
   (`ScreenEffects`). So are `bloom`, `sun_rays`, `saturation` and `contrast`; `detailed` (worn edges,
   each surface as smooth as it is) and `reflections` (of the `LightGrid`) are for filmic light.
+  `render_scale` draws the screen's 3D smaller, then brings it to its size, the 2D
+  as sharp as before; `render_fps` lets it change by itself, by how long the graphics card
+  takes (`CardClock`, `RenderScale`), to hold that many frames a second. It does nothing
+  for a frame that is late because of the processor.
   With `LightGrid::sky`, the grid has the ambient light too. A `Cuboid` or a `Plane` can have a `Surface` (brick,
   concrete, wood, fabric, metal, tiles, planks, plaster, panels, stone...), computed, no texture.
 - Lamps: `Light::shadows` on a point or a spot makes all that is drawn cast its
   true shadow, whatever its shape, for up to 8 lamps at once. Only the sides where
-  something moved are drawn again. `Light::stopped` is the other way, without a
+  something moved are drawn again, and what is still around is kept (`RaylibRenderer::kLampStills`). `Light::stopped` is the other way, without a
   drawing: the solid cells of the `LightGrid`, for a world made of cubes.
 - Engine shaders: `graphics/shaders/` is the single source. CMake copies it
   to `./renderers/shaders` and embeds it as a fallback header. Debug builds
@@ -777,6 +797,17 @@ UI that lives in the game world rather than on a flat HUD, at four levels:
    mostly opaque (`cast_shadows`). `Facing::Camera` (square to the screen),
    `Upright` (turns around the vertical only) or `Fixed` (the entity's own
    orientation: a sign, a screen on a wall).
+   `components3d::Particles` throws many small pictures from one entity
+   (sparks, dust, smoke, fire), once or `looping`, drawn in one go in the
+   same pass: a count, how long they live, their speed, drag, gravity, size
+   and colors from birth to end; `stretch` makes them lines, `glows` adds
+   them up as light. Each one's place comes from the age and the seed
+   (`graphics/ParticleMotion.hpp`): no physics, nothing to replicate.
+   `graphics/ParticleEffects.hpp` has some ready to use, to change as one
+   likes: `particles::burst(command, point, particles::sparks())`, `smoke`,
+   `dust`, `debris`, `blast`, and without end `fire`, `rain`. No file is
+   needed (`shape`); also a third color on the way, wind, spin, and animated
+   pictures (`frames`). The ASCII renderer doesn't draw them.
 4. **Render targets**, `assets::RenderTargetAsset(name, width, height)`:
    a texture the renderer draws into each frame. A `components3d::Camera`
    with `target` set renders the world into it (`distance = 0` makes it

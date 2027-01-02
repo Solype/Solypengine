@@ -120,6 +120,10 @@ public:
     std::string const& server_address() const { return _server; }
     // nullptr unless Connected.
     ConnectionStats const* stats() const;
+    // How long the server may say nothing, once connected, before it is
+    // taken for gone: ConnectionConfig::timeout until then, and always to
+    // connect.
+    void set_patience(double seconds) { _patience = seconds; }
     // Why the last session ended (None while it hasn't).
     DisconnectReason last_reason() const { return _last_reason; }
     ITransport& transport() { return *_transport; }
@@ -133,6 +137,7 @@ private:
     std::unique_ptr<ITransport> _transport;
     std::string _server;
     ConnectionConfig _config;
+    double _patience;
     State _state = State::Disconnected;
     ClientId _id = 0;
     double _connect_start = 0.0;

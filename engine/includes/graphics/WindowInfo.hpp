@@ -56,6 +56,10 @@ struct WindowInfo {
     // What each frame is cleared to before anything is drawn — the sky,
     // in a 3D scene.
     Color clear_color = Color::Black;
+
+    // How large the 3D is drawn, 1: as the window. Written by the renderer, from
+    // Environment::render_scale and render_fps.
+    float render_scale = 1.0f;
 };
 
 }

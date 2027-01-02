@@ -102,6 +102,9 @@ public:
     // Server: to one client (false on a client, or for an unknown id).
     bool send_to(ClientId client, Channel channel, std::span<std::uint8_t const> data);
     void disconnect(ClientId client);
+    // Client: see Client::set_patience. For this session only: restart()
+    // forgets it. A server that freezes for less keeps its players.
+    void set_patience(double seconds);
 
     std::vector<PeerEvent> take_events();
     std::vector<Message> take_messages();

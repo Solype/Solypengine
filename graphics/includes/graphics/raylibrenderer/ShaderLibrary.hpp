@@ -209,7 +209,8 @@ public:
     void set_scene(SceneUniforms const &scene);
 
     // Environment::surface_pictures. Does nothing for the directory it has.
-    void load_pictures(std::string const &dir);
+    // `between`: called from time to time, it takes a while.
+    void load_pictures(std::string const &dir, std::function<void()> const &between);
 
     // Per-draw state on `program` before a draw with it.
     // specular_scale: the surface's highlight strength (0 = matte).

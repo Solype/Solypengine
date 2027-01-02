@@ -79,6 +79,13 @@ struct Environment {
     // they are.
     float saturation = 1.0f;
     float contrast = 1.0f;
+
+    // The screen's 3D drawn that much smaller (0.25 to 1), then brought to its size:
+    // the 2D stays as sharp. With `render_fps`, that large at most, and as small as it
+    // takes, down to half of it or 480 lines, for the graphics card to hold that many frames a
+    // second (RenderScale.hpp). 0: always that size. WindowInfo::render_scale: the one now.
+    float render_scale = 1.0f;
+    float render_fps = 0.0f;
 };
 
 }

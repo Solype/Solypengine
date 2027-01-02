@@ -1,5 +1,6 @@
 #pragma once
 
+#include <glm/glm.hpp>
 #include "animation/Pose.hpp"
 #include "graphics/IRenderer.hpp"
 #include "graphics/AssetStore.hpp"
@@ -12,6 +13,7 @@
 #include "graphics/raylibrenderer/ShaderLibrary.hpp"
 #include "ecs/ISystem.hpp"
 #include <array>
+#include <chrono>
 #include <raylib.h>
 #include <cstdint>
 #include <unordered_map>
@@ -32,6 +34,11 @@ public:
     std::unique_ptr<ecs::ISystem> get_input_system() const override;
     std::unique_ptr<ecs::ISystem> get_audio_system() const override;
     std::unique_ptr<ecs::ISystem> get_load_assets_system() override;
+    void draw_loading() const override;
+    // The picture of components3d::Particles::Shape::Soft, made the first time.
+    unsigned int soft_spot() const;
+    // Between two steps of something long: the same, when the last one is old.
+    void answer_while_loading() const;
 
     // Called only by the system returned by get_load_assets_system() above,
     // with what AssetStore::take_pending() returned — a self-contained
@@ -188,14 +195,25 @@ public:
     // around it, with the draw_* functions. begin: false if not possible.
     bool room_for_lamp_shadows(int lamps) const;
     bool begin_lamp_shadows() const;
-    void begin_lamp_side(int row, int side, Vector3 lamp, float range) const;
+    // `cleared`: with nothing on it yet, else as it was.
+    void begin_lamp_side(int row, int side, Vector3 lamp, float range, bool cleared = true) const;
+    // Part of a side, in its pixels: from the first to past the last, none if it is empty.
+    struct LampPart {
+        int left = 0, low = 0, right = 0, high = 0;
+        bool empty() const { return right <= left || high <= low; }
+    };
+    static LampPart whole_lamp_side();
+    // Where a ball shows on a side at most: `way`, from the lamp to its middle.
+    static LampPart lamp_part_of(int side, glm::vec3 way, float radius);
+    // What is drawn next only goes there.
+    void keep_to_lamp_part(int row, int side, LampPart part) const;
     void end_lamp_shadows() const;
     // The side being drawn, kept apart in one of kLampStills places, or put back from
     // there over all of it: what doesn't move, to draw only the rest again. False if
     // there is no room for them.
-    static constexpr int kLampStills = 12;
-    bool keep_lamp_side(int place, int row, int side) const { return copy_lamp_side(place, row, side, true); }
-    bool put_lamp_side(int place, int row, int side) const { return copy_lamp_side(place, row, side, false); }
+    static constexpr int kLampStills = 24;
+    bool keep_lamp_side(int place, int row, int side) const { return copy_lamp_side(place, row, side, true, whole_lamp_side()); }
+    bool put_lamp_side(int place, int row, int side, LampPart part) const { return copy_lamp_side(place, row, side, false, part); }
     unsigned int lamp_shadow_map() const { return _lamp_shadows.depth.id; } // SceneUniforms::lamp_shadow_map
     void end_shadow_cutout() const;
 
@@ -286,6 +304,7 @@ private:
     // rlgl's default vertex stage, a fragment stage discarding what's
     // mostly transparent: billboards in the shadow pass.
     mutable Shader _cutout_shader{};
+    mutable Texture2D _soft_spot{};
     mutable bool _meshes_loaded = false;
 
     mutable ShaderLibrary _library;
@@ -299,7 +318,7 @@ private:
     mutable RenderTexture2D _shadow_target{};
     mutable RenderTexture2D _lamp_shadows{};
     mutable RenderTexture2D _lamp_stills{};
-    bool copy_lamp_side(int place, int row, int side, bool keep) const;
+    bool copy_lamp_side(int place, int row, int side, bool keep, LampPart part) const;
     mutable Matrix _before_lamps_view{}, _before_lamps_projection{};
     mutable RenderTexture2D _still_shadows{}; // of what doesn't move, kept from one frame to the next
     mutable Matrix _light_view_projection{};
@@ -314,6 +333,7 @@ private:
     mutable std::unordered_set<AssetId> _smoothed;
     mutable RaylibSpeaker _speaker;
     std::unordered_map<AssetId, Music> _musics;
+    mutable std::chrono::steady_clock::time_point _loading_drawn{};
 };
 
 } // namespace renderer
