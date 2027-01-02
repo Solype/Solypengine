@@ -40,8 +40,9 @@ if(WIN32 AND NOT SOLYPENGINE_PACKAGE)
   target_link_options(engine PRIVATE -Wl,--export-all-symbols)
 endif()
 
-# timeBeginPeriod, for a headless server's sleeps.
-if(WIN32)
+# timeBeginPeriod, for a headless server's sleeps. A package has it from
+# raylib: named here, it would come before raylib, and its PlaySound clash.
+if(WIN32 AND NOT SOLYPENGINE_PACKAGE)
     target_link_libraries(engine PRIVATE winmm)
 endif()
 
