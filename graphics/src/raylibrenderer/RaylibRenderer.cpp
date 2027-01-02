@@ -1429,6 +1429,14 @@ void RaylibRenderer::set_fullscreen(bool fullscreen) const
         ClearWindowState(FLAG_WINDOW_TOPMOST);
 }
 
+void RaylibRenderer::set_vsync(bool vsync) const
+{
+    if (vsync)
+        SetWindowState(FLAG_VSYNC_HINT);
+    else
+        ClearWindowState(FLAG_VSYNC_HINT);
+}
+
 #ifdef SOLYPENGINE_EDITOR_TOOLS
 void RaylibRenderer::draw_ui_overlay(UiOverlay const& overlay) const
 {

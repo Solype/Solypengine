@@ -67,6 +67,7 @@ public:
     glm::vec2 measure_text(components2d::Text const& text) const;
     void set_cursor_mode(WindowInfo::CursorMode mode) const;
     void set_fullscreen(bool fullscreen) const;
+    void set_vsync(bool vsync) const;
     void set_close_on_escape(bool enabled) const;
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     // A tool's interface, over the finished frame (see UiOverlay). Between

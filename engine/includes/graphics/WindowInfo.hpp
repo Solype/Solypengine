@@ -53,6 +53,10 @@ struct WindowInfo {
     // Over the whole monitor, without borders, whenever it is set.
     bool fullscreen = false;
 
+    // Each frame waits for the screen's next refresh, whenever it is set.
+    // EngineState::max_fps still applies: keep it above the screen's rate.
+    bool vsync = false;
+
     // What each frame is cleared to before anything is drawn — the sky,
     // in a 3D scene.
     Color clear_color = Color::Black;

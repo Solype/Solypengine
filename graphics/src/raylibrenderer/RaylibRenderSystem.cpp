@@ -279,6 +279,11 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
         _renderer.set_fullscreen(_fullscreen);
     }
 
+    if (window_info.is_valid() && _vsync != window_info->vsync) {
+        _vsync = window_info->vsync;
+        _renderer.set_vsync(_vsync);
+    }
+
     // --- 2D camera ---
     // First active Camera2D wins; its world position comes from the
     // camera entity's own GlobalTransform, like everything else. offset
