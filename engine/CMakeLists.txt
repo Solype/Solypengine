@@ -40,6 +40,11 @@ if(WIN32 AND NOT SOLYPENGINE_PACKAGE)
   target_link_options(engine PRIVATE -Wl,--export-all-symbols)
 endif()
 
+# timeBeginPeriod, for a headless server's sleeps.
+if(WIN32)
+    target_link_libraries(engine PRIVATE winmm)
+endif()
+
 target_link_libraries(engine
     PUBLIC
         glm
