@@ -49,6 +49,11 @@
 #include <thread>
 #include <utility>
 
+#ifdef _WIN32
+// Declared here: <windows.h> would bring its macros into the whole file.
+extern "C" __declspec(dllimport) unsigned int __stdcall timeBeginPeriod(unsigned int);
+#endif
+
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -606,10 +611,17 @@ void Core::end_tick(bool first_of_frame)
 
 void Core::run()
 {
-    if (_headless)
+    if (_headless) {
         std::signal(SIGINT, on_interrupt);
-    else
+#ifdef _WIN32
+        // Sleeps last about 15.6 ms steps otherwise, as long as a tick: ticks,
+        // and the snapshots with them, would go in bursts. A window sets this
+        // by itself.
+        timeBeginPeriod(1);
+#endif
+    } else {
         load_renderer();
+    }
     register_native_components();
     register_native_resources();
     register_native_events();

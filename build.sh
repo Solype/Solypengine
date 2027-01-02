@@ -75,7 +75,10 @@ case "$mode" in
         ;;
     test)
         cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug -DSOLYPENGINE_GRAPHICS=OFF || exit 1
-        cmake --build build-tests -j "$jobs" --target physics3d_tests ecs_tests network_tests render_tests scene_tests scenes_tests ui_tests audio_tests animation_tests dungeon_tests building_tests || exit 1
+        # building_tests is tactical's, a repository cloned here or not.
+        tactical_tests=()
+        [ -f tactical/CMakeLists.txt ] && tactical_tests=(building_tests)
+        cmake --build build-tests -j "$jobs" --target physics3d_tests ecs_tests network_tests render_tests scene_tests scenes_tests ui_tests audio_tests animation_tests dungeon_tests "${tactical_tests[@]}" crypt_tests steam_tests mock_steam || exit 1
         exec ctest --test-dir build-tests --output-on-failure
         ;;
     *)
