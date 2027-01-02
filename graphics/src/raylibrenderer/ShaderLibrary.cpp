@@ -68,6 +68,8 @@ char const *embedded_file(std::string const &name)
         return embedded_shaders::bloom_fs;
     if (name == "post.fs")
         return embedded_shaders::post_fs;
+    if (name == "upscale.fs")
+        return embedded_shaders::upscale_fs;
     return nullptr;
 }
 

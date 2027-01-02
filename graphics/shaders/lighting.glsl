@@ -33,7 +33,7 @@ uniform float lightInnerCos[SOLY_MAX_LIGHTS];
 uniform float lightOuterCos[SOLY_MAX_LIGHTS];
 uniform int lightStopped[SOLY_MAX_LIGHTS]; // Light::stopped
 uniform int lightShadow[SOLY_MAX_LIGHTS];  // its row in lampShadowMap, -1: none (Light::shadows)
-uniform sampler2D lampShadowMap;
+uniform sampler2DShadow lampShadowMap; // compared as it is read, see RaylibRenderer::room_for_lamp_shadows
 
 uniform vec3 viewPosition;
 uniform float specularStrength;
@@ -140,19 +140,18 @@ float solyLampShadow(int row, vec3 position, vec3 normal, vec3 lamp, float range
     float far = max(range, near*2.0);
     float depth = ((far + near)/(far - near) - 2.0*far*near/((far - near)*deep))*0.5 + 0.5;
 
-    ivec2 from = ivec2(face, row)*int(side);
-    ivec2 first = ivec2(floor(at)) - 1;
+    // 3x3 texels, those at the sides counted for the part that is covered: 4x4 of them,
+    // which the card reads and compares four at a time, where between them gives each its
+    // weight. The room above keeps them all in this square.
+    vec2 texel = 1.0/vec2(textureSize(lampShadowMap, 0));
     vec2 part = fract(at);
-    float lit = 0.0;
-    for (int x = 0; x < 4; ++x) {
-        float across = x == 0 ? 1.0 - part.x : (x == 3 ? part.x : 1.0);
-        for (int y = 0; y < 4; ++y) {
-            float down = y == 0 ? 1.0 - part.y : (y == 3 ? part.y : 1.0);
-            ivec2 texel = from + clamp(first + ivec2(x, y), ivec2(0), ivec2(int(side) - 1));
-            lit += depth > texelFetch(lampShadowMap, texel, 0).r ? 0.0 : across*down;
-        }
-    }
-    return lit/9.0;
+    vec2 first = vec2(face, row)*side + floor(at) + 0.5;
+    vec2 less = 2.0 - part, more = 1.0 + part;
+    vec2 low = (first - 1.0 + 1.0/less)*texel, high = (first + 1.0 + part/more)*texel;
+    return (less.x*less.y*textureLod(lampShadowMap, vec3(low, depth), 0.0)
+        + more.x*less.y*textureLod(lampShadowMap, vec3(high.x, low.y, depth), 0.0)
+        + less.x*more.y*textureLod(lampShadowMap, vec3(low.x, high.y, depth), 0.0)
+        + more.x*more.y*textureLod(lampShadowMap, vec3(high, depth), 0.0))/9.0;
 }
 
 // Where a cell of the grid is in the picture.

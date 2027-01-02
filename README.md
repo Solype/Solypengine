@@ -344,7 +344,7 @@ engine/       Executable: Core loop, ECS, native systems, plugin interfaces
   tests/        headless ECS tests
 graphics/     Renderer plugin (raylib): render, input, audio, asset loading systems
 ascii/        Renderer plugin (ncurses, Win32 console): the same systems, drawn as ASCII in the terminal
-  shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post.fs (single source; copied + embedded at build)
+  shaders/      lit.vs/.fs, depth.fs, lighting.glsl, surface.glsl, sky/occlusion/post/upscale.fs (single source; copied + embedded at build)
 bullethell/   Game plugin: systems, components, Robot.glb, shaders/dissolve.fs, scenes/*.json, tests/
 crypt/        Game plugin: a game of light and dark, its models (KayKit, CC0) and tests/
 plugins/      Plugins loaded before the game, one per subdirectory; their .so/.dll land here too
@@ -687,11 +687,15 @@ through the `PhysicsWorld3D` resource (`raycast`, `overlap_sphere`,
   `antialias` and `vignette`, the last three on the screen's picture only
   (`ScreenEffects`). So are `bloom`, `sun_rays`, `saturation` and `contrast`; `detailed` (worn edges,
   each surface as smooth as it is) and `reflections` (of the `LightGrid`) are for filmic light.
+  `render_scale` draws the screen's 3D smaller, then brings it to its size, the 2D
+  as sharp as before; `render_fps` lets it change by itself, by how long the graphics card
+  takes (`CardClock`, `RenderScale`), to hold that many frames a second. It does nothing
+  for a frame that is late because of the processor.
   With `LightGrid::sky`, the grid has the ambient light too. A `Cuboid` or a `Plane` can have a `Surface` (brick,
   concrete, wood, fabric, metal, tiles, planks, plaster, panels, stone...), computed, no texture.
 - Lamps: `Light::shadows` on a point or a spot makes all that is drawn cast its
   true shadow, whatever its shape, for up to 8 lamps at once. Only the sides where
-  something moved are drawn again. `Light::stopped` is the other way, without a
+  something moved are drawn again, and what is still around is kept (`RaylibRenderer::kLampStills`). `Light::stopped` is the other way, without a
   drawing: the solid cells of the `LightGrid`, for a world made of cubes.
 - Engine shaders: `graphics/shaders/` is the single source. CMake copies it
   to `./renderers/shaders` and embeds it as a fallback header. Debug builds

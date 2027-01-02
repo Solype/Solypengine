@@ -46,6 +46,22 @@ public:
         return true;
     }
 
+    // The same of what is between those points.
+    template<std::size_t Count>
+    bool sees_between(std::array<glm::vec3, Count> const& points) const
+    {
+        if (_all)
+            return true;
+        for (Plane const& p : _planes) {
+            bool out = true;
+            for (glm::vec3 const& point : points)
+                out = out && glm::dot(p.normal, point) < p.offset;
+            if (out)
+                return false;
+        }
+        return true;
+    }
+
 private:
     struct Plane {
         glm::vec3 normal{ 0.0f };

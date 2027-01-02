@@ -15,6 +15,8 @@
 #include "graphics/UiOverlay.hpp"
 #include "graphics/DrawOrder.hpp"
 #include "graphics/WindowInfo.hpp"
+#include "graphics/RenderScale.hpp"
+#include "graphics/raylibrenderer/CardClock.hpp"
 #include <memory>
 #include <array>
 #include <cstdint>
@@ -134,12 +136,20 @@ private:
     std::vector<Matrix> _still_cubes;
     std::map<std::size_t, std::vector<RaylibRenderer::ModelInstance>> _still_models;
     std::vector<ecs::entity> _alone;
+    // Environment::render_fps: how long the card takes, and the size that goes with it.
+    CardClock _card;
+    RenderScale _scale;
+
     // The lamps' shadows (RaylibRenderer::begin_lamp_shadows): whose each row is, and
     // what each of its sides was made of. What may cast some, kept for its storage.
     struct LampRow {
         std::size_t lamp = 0;
         bool taken = false;
         std::array<std::uint64_t, 6> made_of{};
+        std::array<std::uint64_t, 6> still_of{}; // what was still around it, the last time
+        // What is on it under what moves, if it is kept apart, and where that is.
+        std::array<std::uint64_t, 6> under{};
+        std::array<RaylibRenderer::LampPart, 6> moved{};
     };
     std::array<LampRow, static_cast<std::size_t>(SceneUniforms::kMaxLampShadows)> _lamp_rows{};
     struct Caster {

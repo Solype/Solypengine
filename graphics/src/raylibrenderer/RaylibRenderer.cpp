@@ -10,6 +10,8 @@
 #include "raylib.h"
 #include "raymath.h"
 #include "rlgl.h"
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1168,6 +1170,23 @@ void RaylibRenderer::end_shadow_pass(SceneUniforms& scene, int shadow_light) con
     scene.shadow_world_texel = _shadow_area * scene.shadow_texel;
 }
 
+// For a sampler2DShadow: what is read is how much of the four texels around is farther
+// than the depth asked for. rlgl has no name for it.
+static void compare_when_read(unsigned int texture)
+{
+    using Set = void (*)(unsigned int target, unsigned int what, int value);
+    auto const set = reinterpret_cast<Set>(glfwGetProcAddress("glTexParameteri"));
+    if (set == nullptr)
+        return;
+    constexpr unsigned int kTexture2D = 0x0DE1;
+    rlTextureParameters(texture, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
+    rlTextureParameters(texture, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+    rlEnableTexture(texture);
+    set(kTexture2D, 0x884C, 0x884E); // GL_TEXTURE_COMPARE_MODE: GL_COMPARE_REF_TO_TEXTURE
+    set(kTexture2D, 0x884D, 0x0203); // GL_TEXTURE_COMPARE_FUNC: GL_LEQUAL
+    rlDisableTexture();
+}
+
 bool RaylibRenderer::room_for_lamp_shadows(int lamps) const
 {
     if (_lamp_shadows.id != 0 && _lamp_shadows.texture.height >= lamps * kLampSide)
@@ -1180,7 +1199,8 @@ bool RaylibRenderer::room_for_lamp_shadows(int lamps) const
     int rows = 1;
     while (rows < lamps)
         rows *= 2;
-    make_shadow_target(_lamp_shadows, kLampSide * 6, kLampSide * rows);
+    if (make_shadow_target(_lamp_shadows, kLampSide * 6, kLampSide * rows))
+        compare_when_read(_lamp_shadows.depth.id);
     return false;
 }
 
@@ -1202,20 +1222,57 @@ bool RaylibRenderer::begin_lamp_shadows() const
 }
 
 // The six ways and what is up for each: as in solyLampShadow (lighting.glsl).
-void RaylibRenderer::begin_lamp_side(int row, int side, Vector3 lamp, float range) const
+void RaylibRenderer::begin_lamp_side(int row, int side, Vector3 lamp, float range, bool cleared) const
 {
     static constexpr std::array<Vector3, 6> kWays{ { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } } };
     Vector3 const up = side == 2 || side == 3 ? Vector3{ 0.0f, 0.0f, 1.0f } : Vector3{ 0.0f, 1.0f, 0.0f };
     rlDrawRenderBatchActive();
     rlViewport(side * kLampSide, row * kLampSide, kLampSide, kLampSide);
     rlScissor(side * kLampSide, row * kLampSide, kLampSide, kLampSide);
-    rlClearScreenBuffers();
+    if (cleared)
+        rlClearScreenBuffers();
     rlSetMatrixModelview(MatrixLookAt(lamp, Vector3Add(lamp, kWays[static_cast<std::size_t>(side)]), up));
     double const near = 2.0, wide = 1.0 / (1.0 - 8.0 / kLampSide);
     rlSetMatrixProjection(MatrixPerspective(2.0 * std::atan(wide), 1.0, near, std::max(static_cast<double>(range), near * 2.0)));
 }
 
-bool RaylibRenderer::copy_lamp_side(int place, int row, int side, bool keep) const
+RaylibRenderer::LampPart RaylibRenderer::whole_lamp_side()
+{
+    return { 0, 0, kLampSide, kLampSide };
+}
+
+RaylibRenderer::LampPart RaylibRenderer::lamp_part_of(int side, glm::vec3 way, float radius)
+{
+    std::size_t const axis = static_cast<std::size_t>(side / 2);
+    glm::vec3 ahead(0.0f);
+    ahead[static_cast<int>(axis)] = side % 2 == 0 ? 1.0f : -1.0f;
+    glm::vec3 const up = axis == 1 ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+    float const deep = glm::dot(way, ahead), close = deep - radius, far = deep + radius;
+    // Around the lamp, or nearly: anywhere.
+    if (close < radius * 0.05f + 1.0f)
+        return whole_lamp_side();
+    // As in begin_lamp_side: a little wider than a quarter turn.
+    constexpr float kWide = 1.0f - 8.0f / static_cast<float>(kLampSide);
+    auto const pixel = [](float slope) { return (slope * kWide * 0.5f + 0.5f) * static_cast<float>(kLampSide); };
+    auto const within = [](float at) { return std::clamp(static_cast<int>(at), 0, kLampSide); };
+    auto const span = [&](float across, int& from, int& to) {
+        float const low = across - radius, high = across + radius;
+        from = within(std::floor(pixel(low / (low < 0.0f ? close : far))) - 2.0f);
+        to = within(std::ceil(pixel(high / (high > 0.0f ? close : far))) + 2.0f);
+    };
+    LampPart part;
+    span(glm::dot(way, glm::cross(ahead, up)), part.left, part.right);
+    span(glm::dot(way, up), part.low, part.high);
+    return part;
+}
+
+void RaylibRenderer::keep_to_lamp_part(int row, int side, LampPart part) const
+{
+    rlDrawRenderBatchActive();
+    rlScissor(side * kLampSide + part.left, row * kLampSide + part.low, std::max(part.right - part.left, 0), std::max(part.high - part.low, 0));
+}
+
+bool RaylibRenderer::copy_lamp_side(int place, int row, int side, bool keep, LampPart part) const
 {
     constexpr int kColumns = 4;
     rlDrawRenderBatchActive();
@@ -1225,16 +1282,20 @@ bool RaylibRenderer::copy_lamp_side(int place, int row, int side, bool keep) con
         if (!made)
             return false;
     }
-    int const x = place % kColumns * kLampSide, y = place / kColumns * kLampSide, to_x = side * kLampSide, to_y = row * kLampSide;
+    if (part.empty())
+        return true;
+    int const x = place % kColumns * kLampSide + part.left, y = place / kColumns * kLampSide + part.low;
+    int const to_x = side * kLampSide + part.left, to_y = row * kLampSide + part.low;
+    int const wide = part.right - part.left, high = part.high - part.low;
     // It stops a copy too. What rlgl calls the sizes goes as it is to GL, for which they are the other corners.
     rlDisableScissorTest();
     rlBindFramebuffer(RL_READ_FRAMEBUFFER, keep ? _lamp_shadows.id : _lamp_stills.id);
     rlBindFramebuffer(RL_DRAW_FRAMEBUFFER, keep ? _lamp_stills.id : _lamp_shadows.id);
     constexpr int kDepth = 0x100; // GL_DEPTH_BUFFER_BIT
     if (keep)
-        rlBlitFramebuffer(to_x, to_y, to_x + kLampSide, to_y + kLampSide, x, y, x + kLampSide, y + kLampSide, kDepth);
+        rlBlitFramebuffer(to_x, to_y, to_x + wide, to_y + high, x, y, x + wide, y + high, kDepth);
     else
-        rlBlitFramebuffer(x, y, x + kLampSide, y + kLampSide, to_x, to_y, to_x + kLampSide, to_y + kLampSide, kDepth);
+        rlBlitFramebuffer(x, y, x + wide, y + high, to_x, to_y, to_x + wide, to_y + high, kDepth);
     rlEnableFramebuffer(_lamp_shadows.id);
     rlEnableScissorTest();
     return true;

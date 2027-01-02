@@ -9,6 +9,7 @@
 #include "graphics/HiddenBoxes.hpp"
 #include "graphics/ParticleEffects.hpp"
 #include "graphics/ParticleMotion.hpp"
+#include "graphics/RenderScale.hpp"
 #include "graphics/SceneOccluders.hpp"
 #include "graphics/TextMetrics.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -513,6 +514,55 @@ void test_particles()
     CHECK(alive(none) == 0, "some of none");
 }
 
+// A card for which a frame takes `fixed` ms, and `pixels` more for the whole screen.
+void test_render_scale()
+{
+    struct Seen {
+        float last;
+        int changes; // over the last ten seconds
+    };
+    auto const play = [](renderer::RenderScale& scale, float fixed, float pixels, float seconds = 40.0f) {
+        Seen seen{ scale.now(), 0 };
+        for (float t = 0.0f; t < seconds;) {
+            float const took = fixed + pixels * seen.last * seen.last, frame = std::max(took, 1000.0f / 60.0f) / 1000.0f;
+            float const now = scale.follow(took, frame, 60.0f);
+            seen.changes += now != seen.last && t > seconds - 10.0f;
+            seen.last = now;
+            t += frame;
+        }
+        return seen;
+    };
+    renderer::RenderScale scale;
+    Seen seen = play(scale, 2.0f, 8.0f);
+    CHECK(seen.last == 1.0f, "smaller for nothing: %.1f", static_cast<double>(seen.last));
+    seen = play(scale, 4.0f, 20.0f);
+    CHECK(seen.last == 0.7f && seen.changes == 0, "%.1f, %d changes", static_cast<double>(seen.last), seen.changes);
+    // Hopeless: as small as it goes, and no less.
+    seen = play(scale, 20.0f, 20.0f);
+    CHECK(seen.last == 0.5f && seen.changes == 0, "%.1f, %d changes", static_cast<double>(seen.last), seen.changes);
+    seen = play(scale, 2.0f, 8.0f);
+    CHECK(seen.last == 1.0f && seen.changes == 0, "not back: %.1f", static_cast<double>(seen.last));
+    // One slow frame now and then changes nothing.
+    for (int i = 0; i < 2000; ++i)
+        scale.follow(i % 100 == 0 ? 60.0f : 8.0f, 1.0f / 60.0f, 60.0f);
+    CHECK(scale.now() == 1.0f, "for one frame: %.1f", static_cast<double>(scale.now()));
+    // Wherever the limit is, it settles.
+    for (float pixels = 5.0f; pixels < 60.0f; pixels += 1.0f) {
+        renderer::RenderScale other;
+        seen = play(other, 3.0f, pixels);
+        CHECK(seen.changes <= 2, "%.0f ms: %d changes", static_cast<double>(pixels), seen.changes);
+    }
+    // Mostly what doesn't depend on its size: 0.7 would do, and it stops next to it.
+    renderer::RenderScale mixed;
+    play(mixed, 4.0f, 30.0f, 5.0f);
+    seen = play(mixed, 10.0f, 8.0f);
+    CHECK(seen.last >= 0.6f, "too small: %.1f", static_cast<double>(seen.last));
+    // Not under what it is told.
+    for (int i = 0; i < 2000; ++i)
+        mixed.follow(40.0f, 1.0f / 30.0f, 60.0f, 0.65f);
+    CHECK(mixed.now() == 0.7f, "under the least: %.1f", static_cast<double>(mixed.now()));
+}
+
 }
 
 int main()
@@ -529,6 +579,7 @@ int main()
         { "frustum", test_frustum },
         { "hidden boxes", test_hidden_boxes },
         { "particles", test_particles },
+        { "render scale", test_render_scale },
         { "2D draw order", test_draw_order },
         { "text estimate", test_text_estimate },
     };

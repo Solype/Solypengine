@@ -254,6 +254,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     _renderer.reload_shaders_if_changed();
 
     BeginDrawing();
+    float const since_last = GetFrameTime();
 
     auto is_visible = [&sys_con](ecs::entity entity) {
         auto &vis = sys_con.get<components2d::Visibility>(entity);
@@ -314,6 +315,20 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     Environment environment = environment_resource.is_valid()
         ? *environment_resource.operator->().operator->()
         : Environment{};
+
+    constexpr float kLeastLines = 480.0f;
+    // How large the 3D is this time, by how long the card took for the last ones.
+    std::optional<float> const took = _card.take();
+    float scale = environment.render_scale;
+    if (environment.render_fps > 0.0f) {
+        if (took)
+            _scale.follow(*took, since_last, environment.render_fps, kLeastLines / std::max(static_cast<float>(GetRenderHeight()) * scale, 1.0f));
+        scale *= _scale.now();
+        _card.start();
+    } else
+        _scale.reset();
+    if (window_info.is_valid())
+        window_info->render_scale = scale;
 #ifdef SOLYPENGINE_EDITOR_TOOLS
     // What a tool changes of the screen's picture (the editor).
     std::optional<CameraView> tool_camera;
@@ -887,6 +902,17 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             for (int side = 0; side < 6; ++side) {
                 int const axis = side / 2;
                 float const sign = side % 2 == 0 ? 1.0f : -1.0f;
+                // What it lights on that side is out of view: as it was, until it isn't.
+                if (one_view && row.made_of[static_cast<std::size_t>(side)] != 0) {
+                    std::array<glm::vec3, 5> all{ from, from, from, from, from };
+                    for (std::size_t corner = 0; corner < 4; ++corner) {
+                        all[corner][axis] += sign * lamp.range;
+                        all[corner][(axis + 1) % 3] += (corner & 1 ? 1.05f : -1.05f) * lamp.range;
+                        all[corner][(axis + 2) % 3] += (corner & 2 ? 1.05f : -1.05f) * lamp.range;
+                    }
+                    if (!in_sight.sees_between(all))
+                        continue;
+                }
                 std::uint64_t made_of = kStart;
                 glm::vec4 const seen_from(from, lamp.range);
                 std::array<std::uint64_t, 2> parts;
@@ -900,7 +926,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                 for (Caster const& one : _casters) {
                     glm::vec3 const way = one.center - from;
                     float const ahead = way[axis] * sign, margin = one.radius * 1.5f;
-                    if (ahead < -one.radius || ahead > lamp.range + one.radius || std::abs(way[(axis + 1) % 3]) > std::max(ahead, 0.0f) * 1.02f + margin
+                    if (ahead < -one.radius || glm::dot(way, way) > (lamp.range + one.radius) * (lamp.range + one.radius) || std::abs(way[(axis + 1) % 3]) > std::max(ahead, 0.0f) * 1.02f + margin
                         || std::abs(way[(axis + 2) % 3]) > std::max(ahead, 0.0f) * 1.02f + margin)
                         continue;
                     (one.still ? resting : moving).push_back(&one);
@@ -914,23 +940,41 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
                     return;
                 drawing = true;
                 row.made_of[static_cast<std::size_t>(side)] = made_of;
-                _renderer.begin_lamp_side(rows[i], side, lamp.position, lamp.range);
-                if (moving.empty() || resting.empty()) {
-                    draw_casters(resting);
-                    draw_casters(moving);
-                    continue;
-                }
+                std::size_t const nth = static_cast<std::size_t>(side);
+                std::uint64_t const under = std::exchange(row.under[nth], 0);
+                RaylibRenderer::LampPart const moved = std::exchange(row.moved[nth], {});
+                // Worth keeping what is still if it is the same as the last time, unlike around a
+                // lamp that moves, and in place of one that no longer is of any use: else none would be.
+                bool const settled = std::exchange(row.still_of[nth], still_made_of) == still_made_of;
                 auto kept = std::ranges::find(_lamp_stills, still_made_of, &LampStill::made_of);
                 bool const known = kept != _lamp_stills.end();
                 if (!known)
                     kept = std::ranges::min_element(_lamp_stills, {}, &LampStill::used);
+                if (moving.empty() || resting.empty() || (!known && (!settled || kept->used >= _frames_drawn))) {
+                    _renderer.begin_lamp_side(rows[i], side, lamp.position, lamp.range);
+                    draw_casters(resting);
+                    draw_casters(moving);
+                    continue;
+                }
                 int const place = static_cast<int>(kept - _lamp_stills.begin());
-                if (!known || !_renderer.put_lamp_side(place, rows[i], side)) {
+                _renderer.begin_lamp_side(rows[i], side, lamp.position, lamp.range, !known);
+                // Still there but where something moved: only that is put back.
+                if (known)
+                    _renderer.put_lamp_side(place, rows[i], side, under == still_made_of ? moved : RaylibRenderer::whole_lamp_side());
+                else {
                     draw_casters(resting);
                     kept->made_of = _renderer.keep_lamp_side(place, rows[i], side) ? still_made_of : 0;
                 }
                 kept->used = _frames_drawn + 1;
+                RaylibRenderer::LampPart part = RaylibRenderer::lamp_part_of(side, moving.front()->center - from, moving.front()->radius);
+                for (Caster const* one : moving) {
+                    RaylibRenderer::LampPart const its = RaylibRenderer::lamp_part_of(side, one->center - from, one->radius);
+                    part = { std::min(part.left, its.left), std::min(part.low, its.low), std::max(part.right, its.right), std::max(part.high, its.high) };
+                }
+                _renderer.keep_to_lamp_part(rows[i], side, part);
                 draw_casters(moving);
+                row.under[nth] = kept->made_of;
+                row.moved[nth] = part;
             }
             lamp.shadow_row = rows[i];
         }
@@ -1853,7 +1897,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
     ClearBackground(clear_color);
 
     if (screen_view.active) {
-        bool const effects = _renderer.effects().begin(environment, clear_color);
+        bool const effects = _renderer.effects().begin(environment, clear_color, scale);
         render_world(screen_view, 0, nullptr, false);
         if (effects)
             _renderer.effects().finish(environment, screen_view);
@@ -1888,6 +1932,7 @@ void RaylibRenderSystem::execute(float, Accessor sys_con, ecs::Command &command)
             if (ready && _frames_drawn - ready->last_drawn > 600)
                 ready.reset();
     }
+    _card.stop();
     EndDrawing();
 
     // Handed over, not copied: the resource gets this frame's, and

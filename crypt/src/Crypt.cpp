@@ -147,7 +147,7 @@ SYSTEM(CryptSystem,
 
         // ---- what is asked
         crypt::Input input;
-        bool enter = false, leave = false, back = false;
+        bool enter = false, leave = false, back = false, smooth = false;
         int pick = 0, across_cards = 0;
         {
             using input::KeyCode;
@@ -162,6 +162,7 @@ SYSTEM(CryptSystem,
             input.toss = keys->just_pressed(KeyCode::T) || mouse->just_pressed(input::MouseButton::Right);
             enter = hit(KeyCode::Enter, KeyCode::KpEnter) || keys->just_pressed(KeyCode::Space);
             leave = keys->just_pressed(KeyCode::Escape);
+            smooth = keys->just_pressed(KeyCode::F);
             back = keys->just_pressed(KeyCode::X);
             across_cards = (hit(KeyCode::D, KeyCode::Right) ? 1 : 0) - (hit(KeyCode::A, KeyCode::Left) ? 1 : 0);
             pick = hit(KeyCode::Num1, KeyCode::Kp1) ? 1 : hit(KeyCode::Num2, KeyCode::Kp2) ? 2 : hit(KeyCode::Num3, KeyCode::Kp3) ? 3 : 0;
@@ -215,6 +216,10 @@ SYSTEM(CryptSystem,
                 anew();
                 change(Screen::Title);
                 return;
+            }
+            if (smooth) {
+                auto environment = sys.resource<renderer::Environment>();
+                environment->render_fps = environment->render_fps > 0.0f ? 0.0f : 60.0f;
             }
             if (leave || enter) {
                 go(Screen::Playing);
@@ -559,7 +564,7 @@ SYSTEM(CryptSystem,
         } else if (paused) {
             head = "Paused";
             line = "ZQSD / WASD: move    Shift: run    Space: strike    H: torch    T: throw a stone";
-            last = "Enter: go on      X: give up";
+            last = std::string("Enter: go on      X: give up\nF: ") + (sys.resource<renderer::Environment>()->render_fps > 0.0f ? "as smooth as it can (on)" : "as smooth as it can (off)");
             shade = white;
         } else if (choosing) {
             head = "Crypt " + number(world.level) + " emptied";
@@ -863,6 +868,7 @@ struct CryptGame : GameInterface {
             environment->ambient_occlusion = 0.8f;
             environment->occlusion_radius = 60.0f;
             environment->antialias = true;
+            environment->render_fps = 60.0f;
             environment->detailed = true;
             environment->bloom = 0.6f;
             environment->saturation = 1.1f;
